@@ -1,0 +1,57 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/tokens.dart';
+import '../../core/widgets/surfaces.dart';
+import '../../shell.dart';
+
+/// Phone overflow page: an icon-tile grid (OBDeleven style).
+class MoreView extends StatelessWidget {
+  const MoreView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final go = ShellNav.of(context).go;
+    Widget tile(Section s, String title, {String? sub}) => RevCard(
+          onTap: () => go(s),
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Icon(s.icon, color: t.brightness == Brightness.light ? t.text : t.accent, size: 26),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+              if (sub != null)
+                Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 12)),
+            ]),
+          ]),
+        );
+    Widget grid(List<Widget> children) => GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.35,
+          children: children,
+        );
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+      const SectionLabel('Diagnostics'),
+      grid([
+        tile(Section.live, 'Live data', sub: 'Gauges & sensors'),
+        tile(Section.codes, 'Read & clear faults', sub: 'Codes, freeze frame'),
+        tile(Section.vehicle, 'Vehicle information', sub: 'VIN, readiness, adapter'),
+        tile(Section.terminal, 'Terminal', sub: 'Raw AT/OBD console'),
+      ]),
+      const SectionLabel('Driving'),
+      grid([
+        tile(Section.dash, 'Dash', sub: '5 full-screen clusters'),
+        tile(Section.care, 'Maintenance', sub: 'Service schedule'),
+      ]),
+      const SectionLabel('App'),
+      grid([
+        tile(Section.link, 'Desktop link', sub: 'Stream to your PC'),
+        tile(Section.settings, 'Settings', sub: 'Style, units'),
+      ]),
+    ]);
+  }
+}

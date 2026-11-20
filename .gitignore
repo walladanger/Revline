@@ -1,0 +1,10 @@
+build/
+.dart_tool/
+**/build/
+**/.dart_tool/
+*.iml
+.idea/
+**/android/.gradle/
+**/android/local.properties
+**/ios/Pods/
+**/.flutter-plugins*
