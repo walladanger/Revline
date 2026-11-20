@@ -2,8 +2,11 @@
 library;
 
 export 'src/care/service_schedule.dart';
+export 'src/computed/alarms.dart';
+export 'src/computed/trip_computer.dart';
 export 'src/demo/demo_elm.dart';
 export 'src/dtc.dart';
+export 'src/elm/adapter_test.dart';
 export 'src/elm/elm_response.dart';
 export 'src/elm/elm_session.dart';
 export 'src/elm/protocols.dart';

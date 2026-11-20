@@ -91,6 +91,7 @@ class DemoElm327 {
     final echoed = echo ? '$rawCmd$eol' : '';
     if (cmd.isEmpty) return echoed;
     if (cmd.startsWith('AT')) return echoed + _at(cmd.substring(2)) + eol;
+    if (cmd.startsWith('ST')) return '$echoed?$eol'; // not an STN chip
     if (!RegExp(r'^[0-9A-F]+$').hasMatch(cmd) || cmd.length < 2) return '$echoed?$eol';
     final frames = _obd(cmd);
     if (frames.isEmpty) return '${echoed}NO DATA$eol';
@@ -111,6 +112,8 @@ class DemoElm327 {
         return 'ELM327 v2.2';
       case '@1':
         return 'EFI Demo ECU';
+      case 'IGN':
+        return rpm > 0 ? 'ON' : 'OFF';
       case 'RV':
         return '${rpm > 500 ? (14.0 + 0.1 * math.sin(_t)).toStringAsFixed(1) : '12.6'}V';
       case 'DP':

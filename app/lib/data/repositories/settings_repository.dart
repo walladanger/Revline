@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:obd_core/obd_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/core/tokens.dart';
@@ -57,6 +58,8 @@ class SettingsRepository extends ChangeNotifier {
   bool keepScreenOn = true;
   bool autoOdometer = true;
   List<GaugeSlot> slots = defaultSlots;
+  List<AlarmRule> alarmRules = defaultAlarmRules;
+  bool alarmSound = true;
 
   static const defaultSlots = [
     GaugeSlot(0x0D),
@@ -83,6 +86,15 @@ class SettingsRepository extends ChangeNotifier {
     showRpmBar = _prefs.getBool('rpmBar') ?? true;
     keepScreenOn = _prefs.getBool('keepOn') ?? true;
     autoOdometer = _prefs.getBool('autoOdo') ?? true;
+    alarmSound = _prefs.getBool('alarmSound') ?? true;
+    final rawAlarms = _prefs.getString('alarms');
+    if (rawAlarms != null) {
+      try {
+        alarmRules = [for (final j in jsonDecode(rawAlarms) as List) AlarmRule.fromJson(j as Map<String, dynamic>)];
+      } catch (_) {
+        alarmRules = defaultAlarmRules;
+      }
+    }
     final raw = _prefs.getString('slots');
     if (raw != null) {
       try {
@@ -126,6 +138,30 @@ class SettingsRepository extends ChangeNotifier {
   void setAutoOdometer(bool v) {
     autoOdometer = v;
     _prefs.setBool('autoOdo', v);
+    notifyListeners();
+  }
+
+  void setAlarmRules(List<AlarmRule> rules) {
+    alarmRules = List.unmodifiable(rules);
+    _prefs.setString('alarms', jsonEncode([for (final r in rules) r.toJson()]));
+    notifyListeners();
+  }
+
+  void upsertAlarm(int? index, AlarmRule rule) {
+    final list = [...alarmRules];
+    if (index == null) {
+      list.add(rule);
+    } else {
+      list[index] = rule;
+    }
+    setAlarmRules(list);
+  }
+
+  void removeAlarm(int index) => setAlarmRules([...alarmRules]..removeAt(index));
+
+  void setAlarmSound(bool v) {
+    alarmSound = v;
+    _prefs.setBool('alarmSound', v);
     notifyListeners();
   }
 

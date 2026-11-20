@@ -87,7 +87,9 @@ class ObdClient {
 
   /// Read the given PIDs once. On CAN, batches up to 6 PIDs per request
   /// and falls back to single requests if the ECU/adapter rejects batching.
-  Future<Map<int, PidReading>> readPids(List<PidDef> pids) async {
+  Future<Map<int, PidReading>> readPids(List<PidDef> requested) async {
+    // Computed values are derived locally and must never be sent to the car.
+    final pids = [for (final p in requested) if (p.pid <= 0xFF) p];
     final now = DateTime.now();
     final out = <int, PidReading>{};
     void absorb(List<ObdMessage> msgs) {

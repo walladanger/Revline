@@ -9,7 +9,11 @@ import '../../core/units.dart';
 import '../../core/widgets/gauges.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
+import 'hud_view.dart';
 import 'telemetry_picker.dart';
+import 'trip_view.dart';
+
+enum LiveTab { gauges, all, trip }
 
 GaugeData gaugeData(PidDef p, VehicleRepository v, Units u, RevTokens t) {
   final raw = v.values[p.pid];
@@ -24,7 +28,7 @@ GaugeData gaugeData(PidDef p, VehicleRepository v, Units u, RevTokens t) {
     lo: v.lows[p.pid] == null ? null : u.convert(p, v.lows[p.pid]!),
     hi: v.highs[p.pid] == null ? null : u.convert(p, v.highs[p.pid]!),
     decimals: u.decimals(p),
-    pidTag: '01${p.hex}',
+    pidTag: isComputedPid(p.pid) ? 'CALC' : '01${p.hex}',
   );
 }
 
@@ -35,7 +39,8 @@ class LiveView extends StatefulWidget {
 }
 
 class _LiveViewState extends State<LiveView> {
-  bool all = false;
+  LiveTab tab = LiveTab.gauges;
+  bool get all => tab == LiveTab.all;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +64,7 @@ class _LiveViewState extends State<LiveView> {
         ),
       );
     }
-    if (v.state != ConnState.connected) {
+    if (v.state != ConnState.connected && !v.stale) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           CircularProgressIndicator(color: t.accent),
@@ -69,24 +74,49 @@ class _LiveViewState extends State<LiveView> {
       );
     }
 
-    final supportedDefs = v.client?.supportedDefs ?? const <PidDef>[];
+    final computed = availableComputed(v.supported);
+    final supportedDefs = [...?v.client?.supportedDefs, ...computed];
     return LayoutBuilder(builder: (context, c) {
       final cols = (c.maxWidth / 250).floor().clamp(2, 4);
       return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-        SegmentedButton<bool>(
-          showSelectedIcon: true,
-          segments: [
-            ButtonSegment(value: false, label: Text(t.label('Gauges'))),
-            ButtonSegment(value: true, label: Text(t.label('All sensors (${supportedDefs.length})'))),
-          ],
-          selected: {all},
-          onSelectionChanged: (x) {
-            setState(() => all = x.first);
-            v.setAllSensors(all);
-          },
-        ),
+        Row(children: [
+          Expanded(
+            child: SegmentedButton<LiveTab>(
+              showSelectedIcon: c.maxWidth > 520,
+              segments: [
+                ButtonSegment(value: LiveTab.gauges, label: Text(t.label('Gauges'))),
+                ButtonSegment(value: LiveTab.all, label: Text(t.label('All (${supportedDefs.length})'))),
+                ButtonSegment(value: LiveTab.trip, label: Text(t.label('Trip'))),
+              ],
+              selected: {tab},
+              onSelectionChanged: (x) {
+                setState(() => tab = x.first);
+                v.setAllSensors(all);
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            tooltip: 'HUD (windshield) mode',
+            onPressed: () => openHud(context),
+            icon: const Icon(Icons.flip_rounded),
+          ),
+        ]),
         const SizedBox(height: 14),
-        if (!all) ...[
+        if (v.stale)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: RevCard(
+              child: Row(children: [
+                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: t.muted)),
+                const SizedBox(width: 12),
+                Expanded(child: Text('${v.status}  Showing last known values.', style: TextStyle(color: t.text))),
+              ]),
+            ),
+          ),
+        if (tab == LiveTab.trip)
+          TripView(v: v, u: u)
+        else if (!all) ...[
           if (s.showRpmBar && (v.supported.isEmpty || v.supported.contains(0x0C))) ...[
             RevCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -120,17 +150,22 @@ class _LiveViewState extends State<LiveView> {
               final slot = s.slots[i];
               final p = pidById[slot.pid];
               if (p == null) return const SizedBox();
-              return _GaugeCard(
+              // Dim (not hide) last-known values while the link is being restored.
+              return AnimatedOpacity(
+                duration: const Duration(milliseconds: 250),
+                opacity: v.stale ? 0.45 : 1,
+                child: _GaugeCard(
                 pid: p,
                 style: slot.style ?? t.defaultStyle,
                 data: gaugeData(p, v, u, t),
-                supported: v.supported.isEmpty || v.supported.contains(p.pid),
+                supported: v.supported.isEmpty || v.supported.contains(p.pid) || computed.contains(p),
                 onTap: () async {
                   final r = await showTelemetryPicker(context, supported: v.supported, initial: [p.pid], single: true);
                   if (r != null && r.isNotEmpty) s.updateSlot(i, slot.copyWith(pid: r.first));
                 },
                 onLongPress: () => s.updateSlot(i, slot.copyWith(style: (slot.style ?? t.defaultStyle).next)),
                 onResetMinMax: () => v.resetMinMax(p.pid),
+                ),
               );
             },
           ),
@@ -239,7 +274,7 @@ class _AllSensors extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(defs[i].name, style: TextStyle(color: t.text)),
-                  Text('PID ${defs[i].hex}', style: TextStyle(color: t.muted, fontSize: 12)),
+                  Text(isComputedPid(defs[i].pid) ? 'Calculated' : 'PID ${defs[i].hex}', style: TextStyle(color: t.muted, fontSize: 12)),
                 ]),
               ),
               Text(u.format(defs[i], v.values[defs[i].pid]), style: t.number(18)),

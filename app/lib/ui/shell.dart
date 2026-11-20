@@ -20,6 +20,7 @@ import 'features/more/more_view.dart';
 import 'features/settings/settings_view.dart';
 import 'features/terminal/terminal_view.dart';
 import 'features/vehicle/vehicle_view.dart';
+import 'features/settings/alarm_settings.dart';
 
 enum Section { live, codes, vehicle, care, dash, terminal, link, settings, more }
 
@@ -113,6 +114,7 @@ class _ShellState extends State<Shell> {
         final content = SafeArea(
           child: Column(children: [
             if (current != Section.dash) const _Header(),
+            if (current != Section.dash) const AlarmBanner(),
             Expanded(child: body),
           ]),
         );

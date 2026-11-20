@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,7 +22,15 @@ Future<void> main() async {
     ..onDrivenKm = (km) {
       if (settings.autoOdometer) care.addDrivenKm(km);
     }
-    ..onFrame = link.sendFrame;
+    ..onFrame = link.sendFrame
+    ..onAlarm = (_) {
+      HapticFeedback.vibrate();
+      if (settings.alarmSound) SystemSound.play(SystemSoundType.alert);
+    };
+  vehicle.setAlarmRules(settings.alarmRules);
+  settings.addListener(() {
+    if (!identical(vehicle.alarmRules, settings.alarmRules)) vehicle.setAlarmRules(settings.alarmRules);
+  });
 
   runApp(MultiProvider(
     providers: [

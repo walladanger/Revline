@@ -4,7 +4,9 @@
 /// All values are in metric base units; the UI converts for display.
 library;
 
-enum PidCategory { engine, fuel, air, temperature, emissions, electrical, distance, status }
+import '../computed/trip_computer.dart' show computedPids;
+
+enum PidCategory { engine, fuel, air, temperature, emissions, electrical, distance, status, computed }
 
 typedef PidDecoder = double Function(List<int> d);
 
@@ -179,7 +181,10 @@ double _odometer(List<int> d) =>
 /// Evap system vapour pressure (signed) — exported for completeness.
 double evapPressure(List<int> d) => _s16(d) / 4;
 
-final Map<int, PidDef> pidById = {for (final p in pidTable) p.pid: p};
+/// Real Mode 01 PIDs plus Revline's computed values (ids > 0xFF).
+final Map<int, PidDef> pidById = {for (final p in pidTable) p.pid: p, for (final p in computedPids) p.pid: p};
+
+bool isComputedPid(int pid) => pid > 0xFF;
 
 /// Decode the 4-byte "supported PIDs" bitmask returned for PID 0x00/0x20/0x40...
 /// [base] is the PID that was requested (0x00, 0x20, ...).

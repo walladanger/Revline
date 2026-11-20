@@ -14,6 +14,25 @@ class VehicleView extends StatefulWidget {
 }
 
 class _VehicleViewState extends State<VehicleView> {
+  AdapterReport? report;
+  bool testing = false;
+  String? testError;
+
+  Future<void> _runTest(VehicleRepository v) async {
+    setState(() {
+      testing = true;
+      testError = null;
+    });
+    try {
+      final r = await v.exclusive((c) => runAdapterSelfTest(c.session, supported: c.supportedPids));
+      if (mounted) setState(() => report = r);
+    } catch (e) {
+      if (mounted) setState(() => testError = '$e');
+    } finally {
+      if (mounted) setState(() => testing = false);
+    }
+  }
+
   int tab = 0;
 
   @override
@@ -138,6 +157,68 @@ class _VehicleViewState extends State<VehicleView> {
           _kv(t, 'Battery', i?.voltage == null ? '—' : '${v.voltage?.toStringAsFixed(1)} V'),
           _kv(t, 'Refresh rate', '${v.hz.toStringAsFixed(1)} Hz'),
           _kv(t, 'Reconnects', '${v.reconnects}'),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      RevCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Adapter self-test', style: TextStyle(color: t.text, fontSize: 16, fontWeight: FontWeight.w600)),
+                Text('Chip check, response time, multi-sensor and long-message support. About 5 seconds.',
+                    style: TextStyle(color: t.muted, fontSize: 13)),
+              ]),
+            ),
+            const SizedBox(width: 12),
+            testing
+                ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: t.accent))
+                : OutlinedButton(onPressed: v.isConnected ? () => _runTest(v) : null, child: Text(report == null ? 'Run test' : 'Run again')),
+          ]),
+          if (testError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(testError!, style: TextStyle(color: t.danger))),
+          if (report != null) ...[
+            const SizedBox(height: 14),
+            Row(children: [
+              Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: t.surfaceHigh, borderRadius: BorderRadius.circular(t.radius)),
+                child: Text(report!.grade, style: t.number(28, color: report!.grade == 'D' ? t.danger : t.text, weight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(report!.chip ?? '', style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+                  Text(report!.summary, style: TextStyle(color: t.muted, fontSize: 13, height: 1.35)),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            for (final c in report!.checks)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(
+                    switch (c.result) {
+                      CheckResult.pass => Icons.check_circle_outline_rounded,
+                      CheckResult.warn => Icons.error_outline_rounded,
+                      CheckResult.fail => Icons.cancel_outlined,
+                      CheckResult.info => Icons.info_outline_rounded,
+                    },
+                    size: 18,
+                    color: c.result == CheckResult.fail ? t.danger : (c.result == CheckResult.warn ? t.warn : t.muted),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: '${c.name}  ', style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+                      TextSpan(text: c.detail, style: TextStyle(color: t.muted)),
+                    ]), style: const TextStyle(fontSize: 13, height: 1.35)),
+                  ),
+                ]),
+              ),
+          ],
         ]),
       ),
       if (i?.isClone ?? false) ...[

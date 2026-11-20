@@ -6,6 +6,7 @@ import '../../../data/repositories/settings_repository.dart';
 import '../../core/tokens.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
+import 'alarm_settings.dart';
 
 class SettingsView extends StatelessWidget {
   const SettingsView({super.key});
@@ -66,6 +67,8 @@ class SettingsView extends StatelessWidget {
           ),
         ]),
       ),
+      const SectionLabel('Alarms'),
+      const AlarmSettings(),
       const SectionLabel('Maintenance'),
       RevCard(
         child: Row(children: [

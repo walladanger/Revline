@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
@@ -28,7 +29,17 @@ class VehicleRepository extends ChangeNotifier {
   TransportSpec? _spec;
   AdapterInfo? info;
   int _gen = 0;
+
+  /// Successful automatic reconnections this session.
   int reconnects = 0;
+
+  /// Attempt number of the reconnect currently in progress.
+  int reconnectAttempt = 0;
+  DateTime? droppedAt;
+  static const reconnectWindow = Duration(minutes: 3);
+
+  /// Gauges show last-known values, dimmed, while the link is being restored.
+  bool get stale => state == ConnState.reconnecting;
 
   ObdClient? get client => _client;
   bool get isConnected => state == ConnState.connected;
@@ -48,6 +59,60 @@ class VehicleRepository extends ChangeNotifier {
   DateTime? _lastSpeedAt;
   void Function(double km)? onDrivenKm;
   void Function(Map<String, Object?> frame)? onFrame;
+
+  // ── computed values, trip, alarms ──
+  final trip = TripComputer();
+  final alarms = AlarmMonitor();
+  List<AlarmRule> alarmRules = defaultAlarmRules;
+  final silencedAlarms = <String>{};
+  void Function(List<ActiveAlarm> fresh)? onAlarm;
+
+  List<ActiveAlarm> get visibleAlarms =>
+      [for (final a in alarms.active.values) if (!silencedAlarms.contains(a.rule.key)) a];
+
+  void silenceAlarm(String key) {
+    silencedAlarms.add(key);
+    notifyListeners();
+  }
+
+  void setAlarmRules(List<AlarmRule> rules) {
+    alarmRules = rules;
+    notifyListeners();
+  }
+
+  void resetTrip() {
+    trip.reset();
+    for (final id in [CPid.tripDistance, CPid.tripFuel, CPid.tripEconomy]) {
+      values.remove(id);
+      lows.remove(id);
+      highs.remove(id);
+    }
+    notifyListeners();
+  }
+
+  void resetAccel() {
+    trip.accel.reset();
+    notifyListeners();
+  }
+
+  // ── exclusive access (adapter self-test) ──
+  bool _hold = false;
+  bool _cycleRunning = false;
+
+  /// Pause polling and give [fn] the adapter to itself.
+  Future<T> exclusive<T>(Future<T> Function(ObdClient c) fn) async {
+    final c = _client;
+    if (c == null) throw StateError('Not connected');
+    _hold = true;
+    try {
+      while (_cycleRunning) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      return await fn(c);
+    } finally {
+      _hold = false;
+    }
+  }
 
   // ── codes / vehicle ──
   List<Dtc> dtcs = [];
@@ -94,6 +159,8 @@ class VehicleRepository extends ChangeNotifier {
     await disconnect(keepError: false);
     _spec = spec;
     reconnects = 0;
+    reconnectAttempt = 0;
+    droppedAt = null;
     await _open(isReconnect: false);
   }
 
@@ -123,6 +190,13 @@ class VehicleRepository extends ChangeNotifier {
       voltage = info?.voltage;
       state = ConnState.connected;
       status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
+      if (isReconnect) {
+        reconnects++;
+        final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
+        _logEvent('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
+        droppedAt = null;
+        reconnectAttempt = 0;
+      }
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
       if (!isReconnect) unawaited(_readIdentity());
@@ -132,6 +206,10 @@ class VehicleRepository extends ChangeNotifier {
         await client.transport.disconnect();
       } catch (_) {}
       if (gen != _gen) return;
+      if (isReconnect) {
+        _scheduleReconnect(gen);
+        return;
+      }
       state = ConnState.failed;
       error = _friendly(e);
       status = 'Connection failed';
@@ -156,16 +234,34 @@ class VehicleRepository extends ChangeNotifier {
   void _onDropped(int gen) {
     if (gen != _gen || state != ConnState.connected) return;
     _client = null;
-    if (reconnects < 3 && _spec != null) {
-      reconnects++;
-      Future<void>.delayed(Duration(milliseconds: 800 * reconnects), () {
-        if (gen == _gen) _open(isReconnect: true);
-      });
-    } else {
+    droppedAt = DateTime.now();
+    reconnectAttempt = 0;
+    _logEvent('link lost');
+    _scheduleReconnect(gen);
+  }
+
+  /// Keep trying with back-off (1, 2, 3, 5, 8, 13 s …) for [reconnectWindow].
+  /// The CSV log stays open throughout, so one drive = one file.
+  void _scheduleReconnect(int gen) {
+    if (gen != _gen || _spec == null) return;
+    final since = DateTime.now().difference(droppedAt ?? DateTime.now());
+    if (since > reconnectWindow) {
       state = ConnState.failed;
-      error = 'Lost connection to the adapter.';
+      error = 'Lost the adapter and could not get it back within ${reconnectWindow.inMinutes} minutes.';
+      status = 'Connection lost';
+      _logEvent('gave up reconnecting');
       notifyListeners();
+      return;
     }
+    reconnectAttempt++;
+    state = ConnState.reconnecting;
+    status = 'Link lost — reconnecting (attempt $reconnectAttempt)…';
+    notifyListeners();
+    const steps = [1, 2, 3, 5, 8, 13];
+    final wait = Duration(seconds: steps[math.min(reconnectAttempt - 1, steps.length - 1)]);
+    Future<void>.delayed(wait, () {
+      if (gen == _gen && state == ConnState.reconnecting) _open(isReconnect: true);
+    });
   }
 
   Future<void> disconnect({bool keepError = true}) async {
@@ -179,6 +275,10 @@ class VehicleRepository extends ChangeNotifier {
       } catch (_) {}
     }
     if (logging) await stopLog();
+    alarms.clear();
+    silencedAlarms.clear();
+    droppedAt = null;
+    reconnectAttempt = 0;
     state = ConnState.idle;
     status = 'Not connected';
     if (!keepError) error = null;
@@ -192,7 +292,17 @@ class VehicleRepository extends ChangeNotifier {
 
   List<PidDef> _pollSet() {
     final sup = supported;
-    final ids = <int>{..._watched, if (allSensors) ...sup, ..._logPids.map((p) => p.pid), 0x0D};
+    final ids = <int>{
+      ..._watched,
+      if (allSensors) ...sup,
+      if (allSensors) ...availableComputed(sup).map((p) => p.pid),
+      ..._logPids.map((p) => p.pid),
+      0x0D,
+      for (final r in alarmRules)
+        if (r.enabled) r.pid,
+    };
+    // Real inputs for any computed value on screen, plus the trip computer (always on).
+    ids.addAll(inputsFor([...ids.where(isComputedPid), CPid.tripFuel, CPid.tripDistance], sup));
     return [
       for (final p in pidTable)
         if (ids.contains(p.pid) && (sup.isEmpty || sup.contains(p.pid))) p,
@@ -204,6 +314,11 @@ class VehicleRepository extends ChangeNotifier {
     var lastVolt = DateTime.now();
     var slowCursor = 0;
     while (gen == _gen && _client != null && _client!.transport.isConnected) {
+      if (_hold) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        continue;
+      }
+      _cycleRunning = true;
       final client = _client!;
       final sw = Stopwatch()..start();
       final set = _pollSet();
@@ -227,6 +342,16 @@ class VehicleRepository extends ChangeNotifier {
           lows[e.key] = lows[e.key] == null ? v : (v < lows[e.key]! ? v : lows[e.key]!);
           highs[e.key] = highs[e.key] == null ? v : (v > highs[e.key]! ? v : highs[e.key]!);
         }
+        // Computed values (fuel, economy, boost, trip) and alarms.
+        for (final e in trip.update(values, now).entries) {
+          final v = e.value;
+          values[e.key] = v;
+          lows[e.key] = lows[e.key] == null ? v : math.min(v, lows[e.key]!);
+          highs[e.key] = highs[e.key] == null ? v : math.max(v, highs[e.key]!);
+        }
+        final fresh = alarms.check(alarmRules, values, now);
+        silencedAlarms.retainWhere(alarms.active.containsKey);
+        if (fresh.isNotEmpty) onAlarm?.call(fresh);
         final spd = r[0x0D]?.value;
         if (spd != null) {
           if (_lastSpeedAt != null) {
@@ -247,6 +372,8 @@ class VehicleRepository extends ChangeNotifier {
         if (!e.isBenign) await Future<void>.delayed(const Duration(milliseconds: 150));
       } catch (_) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
+      } finally {
+        _cycleRunning = false;
       }
       sw.stop();
       if (gen != _gen) break;
@@ -346,22 +473,29 @@ class VehicleRepository extends ChangeNotifier {
       'time_s',
       for (final p in pids) '${p.label} (${u.unit(p)})',
       'voltage (V)',
+      'event',
     ]);
     _log = sink;
     logStarted = ts;
     notifyListeners();
   }
 
-  void _writeLogRow() {
+  void _writeLogRow({String event = ''}) {
     final sink = _log;
     if (sink == null) return;
     final t = DateTime.now().difference(logStarted!).inMilliseconds / 1000;
+    final blank = event.isNotEmpty;
     sink.row([
       t.toStringAsFixed(3),
-      for (final p in _logPids) values[p.pid] == null ? '' : units.convert(p, values[p.pid]!).toStringAsFixed(units.decimals(p) + 1),
-      voltage?.toStringAsFixed(2) ?? '',
+      for (final p in _logPids)
+        blank || values[p.pid] == null ? '' : units.convert(p, values[p.pid]!).toStringAsFixed(units.decimals(p) + 1),
+      blank ? '' : voltage?.toStringAsFixed(2) ?? '',
+      event,
     ]);
   }
+
+  /// A marker row with no values (link lost, reconnected …).
+  void _logEvent(String event) => _writeLogRow(event: event);
 
   Future<String?> stopLog() async {
     final sink = _log;

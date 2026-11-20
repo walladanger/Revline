@@ -18,6 +18,8 @@ class Units {
       'kPa' => 'psi',
       'km' => 'mi',
       'L/h' => 'gal/h',
+      'L/100km' => 'mpg',
+      'L' => 'gal',
       'Nm' => 'lb·ft',
       _ => p.unit,
     };
@@ -31,17 +33,36 @@ class Units {
       'kPa' => v * 0.145038,
       'km' => v * 0.621371,
       'L/h' => v * 0.264172,
+      // US mpg is the inverse of L/100km; 99.9 is our "standing still" cap.
+      'L/100km' => v <= 0 || v >= 99.9 ? 0 : 235.215 / v,
+      'L' => v * 0.264172,
       'Nm' => v * 0.737562,
       _ => v,
     };
   }
 
-  double min(PidDef p) => convert(p, p.min);
-  double max(PidDef p) => convert(p, p.max);
+  /// Display value → metric (inverse of [convert]); used by the alarm editor.
+  double toMetric(PidDef p, double v) {
+    if (!imperial) return v;
+    return switch (p.unit) {
+      'km/h' || 'km' => v / 0.621371,
+      '°C' => (v - 32) * 5 / 9,
+      'kPa' => v / 0.145038,
+      'L/h' || 'L' => v / 0.264172,
+      'L/100km' => v <= 0 ? 99.9 : 235.215 / v,
+      'Nm' => v / 0.737562,
+      _ => v,
+    };
+  }
+
+  // Inverse units can't map their metric range directly; use a fixed mpg range.
+  double min(PidDef p) => imperial && p.unit == 'L/100km' ? 0 : convert(p, p.min);
+  double max(PidDef p) => imperial && p.unit == 'L/100km' ? 60 : convert(p, p.max);
   double? warn(PidDef p) => p.warnAbove == null ? null : convert(p, p.warnAbove!);
 
   int decimals(PidDef p) {
     if (imperial && p.unit == 'kPa') return 1;
+    if (imperial && p.unit == 'L/100km') return 1;
     return p.decimals;
   }
 

@@ -39,15 +39,19 @@ class _PickerState extends State<_Picker> {
     PidCategory.electrical: 'Electrical',
     PidCategory.distance: 'Distance',
     PidCategory.status: 'Status',
+    PidCategory.computed: 'Calculated',
   };
 
-  bool _ok(PidDef p) => widget.supported.isEmpty || widget.supported.contains(p.pid);
+  bool _ok(PidDef p) =>
+      widget.supported.isEmpty ||
+      widget.supported.contains(p.pid) ||
+      (isComputedPid(p.pid) && availableComputed(widget.supported).contains(p));
 
   @override
   Widget build(BuildContext context) {
     final t = context.rev;
     final query = q.toLowerCase();
-    final defs = pidTable.where((p) =>
+    final defs = [...pidTable, ...computedPids].where((p) =>
         query.isEmpty || p.name.toLowerCase().contains(query) || p.hex.toLowerCase().contains(query) || p.label.toLowerCase().contains(query));
     return Dialog(
       insetPadding: const EdgeInsets.all(20),
