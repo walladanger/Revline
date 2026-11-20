@@ -96,7 +96,8 @@ class _LiveViewState extends State<LiveView> {
             ),
           ),
           const SizedBox(width: 8),
-          IconButton.filledTonal(
+          IconButton(
+            style: IconButton.styleFrom(backgroundColor: t.surfaceHigh, foregroundColor: t.text),
             tooltip: 'HUD (windshield) mode',
             onPressed: () => openHud(context),
             icon: const Icon(Icons.flip_rounded),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +8,7 @@ import 'data/repositories/care_repository.dart';
 import 'data/repositories/link_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/vehicle_repository.dart';
+import 'data/services/reminder_service.dart';
 import 'ui/core/tokens.dart';
 import 'ui/core/units.dart';
 import 'ui/shell.dart';
@@ -32,12 +34,25 @@ Future<void> main() async {
     if (!identical(vehicle.alarmRules, settings.alarmRules)) vehicle.setAlarmRules(settings.alarmRules);
   });
 
+  // On-device maintenance notifications (ok → due soon → overdue).
+  final reminders = ReminderService(prefs);
+  Future<void> checkCare() => reminders.check(care.sorted, settings.unitsHelper.distance, enabled: settings.reminders);
+  unawaited(reminders.init().then((_) async {
+    if (settings.reminders && !(prefs.getBool('notifAsked') ?? false)) {
+      await prefs.setBool('notifAsked', true);
+      await reminders.requestPermission();
+    }
+    await checkCare();
+  }));
+  care.addListener(checkCare);
+
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: care),
       ChangeNotifierProvider.value(value: link),
       ChangeNotifierProvider.value(value: vehicle),
+      Provider.value(value: reminders),
     ],
     child: const RevlineApp(),
   ));

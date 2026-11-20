@@ -128,6 +128,17 @@ void main() {
       await go(tester, s);
       await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_${s.toLowerCase()}.png'));
     }
+    // New in 0.1.3: Trip tab (trip computer + 0–60) and the Alarms settings.
+    await go(tester, 'Live');
+    await tester.tap(find.text('Trip'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    await tester.pump(const Duration(milliseconds: 600));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_trip.png'));
+    await tester.tap(find.text('Gauges'));
+    await go(tester, 'Settings');
+    await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -1100));
+    await tester.pump(const Duration(milliseconds: 400));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_alarms.png'));
     await tester.runAsync(() => vehicle.disconnect());
     await tester.pump(const Duration(seconds: 1));
   });
@@ -139,6 +150,11 @@ void main() {
       settings.setPreset(p);
       await go(tester, 'Live');
       await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/phone_live_${p.id}.png'));
+      await tester.tap(find.text(p.id == 'telemetry' ? 'TRIP' : 'Trip'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/phone_trip_${p.id}.png'));
+      await tester.tap(find.text(p.id == 'telemetry' ? 'GAUGES' : 'Gauges'));
+      await tester.pump(const Duration(milliseconds: 300));
     }
     settings.setPreset(Presets.garage);
     await go(tester, 'Care');

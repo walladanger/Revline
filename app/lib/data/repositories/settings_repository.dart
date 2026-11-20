@@ -60,6 +60,7 @@ class SettingsRepository extends ChangeNotifier {
   List<GaugeSlot> slots = defaultSlots;
   List<AlarmRule> alarmRules = defaultAlarmRules;
   bool alarmSound = true;
+  bool reminders = true;
 
   static const defaultSlots = [
     GaugeSlot(0x0D),
@@ -87,6 +88,7 @@ class SettingsRepository extends ChangeNotifier {
     keepScreenOn = _prefs.getBool('keepOn') ?? true;
     autoOdometer = _prefs.getBool('autoOdo') ?? true;
     alarmSound = _prefs.getBool('alarmSound') ?? true;
+    reminders = _prefs.getBool('reminders') ?? true;
     final rawAlarms = _prefs.getString('alarms');
     if (rawAlarms != null) {
       try {
@@ -158,6 +160,12 @@ class SettingsRepository extends ChangeNotifier {
   }
 
   void removeAlarm(int index) => setAlarmRules([...alarmRules]..removeAt(index));
+
+  void setReminders(bool v) {
+    reminders = v;
+    _prefs.setBool('reminders', v);
+    notifyListeners();
+  }
 
   void setAlarmSound(bool v) {
     alarmSound = v;

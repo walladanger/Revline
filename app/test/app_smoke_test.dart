@@ -39,7 +39,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(vehicle.isConnected, isTrue);
     expect(vehicle.values[0x0D], isNotNull);
-    expect(find.textContaining('All sensors'), findsOneWidget);
+    expect(find.textContaining('All ('), findsOneWidget);
     expect(find.text('Demo car'), findsOneWidget);
 
     for (final p in Presets.all) {
