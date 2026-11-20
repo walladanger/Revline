@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.revline.revline"
-    compileSdk = flutter.compileSdkVersion
+    // API 37 is required by flutter_local_notifications 23 / androidx.core 1.19 (compile only;
+    // targetSdk and minSdk are unchanged).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
