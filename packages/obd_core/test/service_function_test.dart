@@ -137,6 +137,10 @@ void main() {
       'specs': [
         ['Brakes', 'Rear calliper bolt', '35 Nm', 'CC.pdf p.41'],
       ],
+      'maintenance': [
+        {'id': 'oil', 'name': 'Change oil', 'every_mi': 10000, 'every_months': 12, 'schedule': 'MY 2014 USA', 'models': ['AN'], 'source': 'svc.pdf p.107'},
+        {'id': 'brakefluid', 'name': 'Brake fluid', 'every_months': 24, 'schedule': 'MY 2014 USA', 'source': 'svc.pdf p.118'},
+      ],
     }));
     final f = pack.services.single;
     expect(f.steps.single.request, '1003');
@@ -146,5 +150,11 @@ void main() {
     expect(pack.guidesFor('epb_open').single.cautions, ['Chock wheels']);
     expect(pack.count(RefKind.specs), 1);
     expect(pack.search(RefKind.specs, 'calliper').single.title, 'Rear calliper bolt: 35 Nm');
+    expect(pack.maintenanceFor('WVWBN7AN7EE512345'), hasLength(2));
+    expect(pack.maintenanceFor('WVWZZZ3CZEE512345').single.id, 'brakefluid');
+    final oil = pack.maintenance.first.toServiceItem();
+    expect(oil.intervalKm, closeTo(16093.44, 0.01));
+    expect(oil.intervalMonths, 12);
+    expect(oil.notes, contains('svc.pdf p.107'));
   });
 }

@@ -117,7 +117,39 @@ class CareRepository extends ChangeNotifier {
     upsert(items[i].copyWith(lastKm: km, lastDate: date));
   }
 
+  /// Name of the manufacturer schedule last applied from a data pack.
+  String get scheduleSource => _prefs.getString('careScheduleSource') ?? '';
+
+  /// Merge a manufacturer schedule: matching ids get the manual's interval and
+  /// name but keep their service history; new items are added; the owner's
+  /// own items are left alone.
+  void applySchedule(List<ServiceItem> schedule, {required String label}) {
+    final next = [...items];
+    for (final s in schedule) {
+      final i = next.indexWhere((x) => x.id == s.id);
+      if (i >= 0) {
+        final old = next[i];
+        next[i] = ServiceItem(
+          id: s.id,
+          name: s.name,
+          intervalKm: s.intervalKm,
+          intervalMonths: s.intervalMonths,
+          lastKm: old.lastKm,
+          lastDate: old.lastDate,
+          notes: s.notes,
+        );
+      } else {
+        next.add(s);
+      }
+    }
+    items = next;
+    _prefs.setString('careScheduleSource', label);
+    _save();
+    notifyListeners();
+  }
+
   void resetDefaults() {
+    _prefs.remove('careScheduleSource');
     items = _defaults();
     _save();
     notifyListeners();

@@ -85,9 +85,13 @@ class PackRepository extends ChangeNotifier {
     return null;
   }
 
+  /// The last VIN seen (kept across disconnects), for car-specific pack data.
+  String? get lastVin => _vin ?? _prefs.getString('lastVin');
+
   void setVin(String? vin) {
     if (vin == _vin) return;
     _vin = vin;
+    if (vin != null) _prefs.setString('lastVin', vin);
     _registerLookups();
     notifyListeners();
   }

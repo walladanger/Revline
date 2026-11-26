@@ -111,7 +111,7 @@ class SettingsView extends StatelessWidget {
           Text('Formulas per SAE J1979; protocol per the ELM327 datasheet.', style: TextStyle(color: t.muted, height: 1.4)),
           const SizedBox(height: 10),
           TextButton(
-            onPressed: () => showLicensePage(context: context, applicationName: 'Revline', applicationVersion: '0.1.5'),
+            onPressed: () => showLicensePage(context: context, applicationName: 'Revline', applicationVersion: '0.1.6'),
             child: const Text('Open-source licences'),
           ),
         ]),

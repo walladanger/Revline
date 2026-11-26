@@ -6,6 +6,7 @@ library;
 
 import 'dart:convert';
 
+import '../care/service_schedule.dart';
 import '../uds/service_function.dart';
 
 const packFormat = 'revline-pack';
@@ -154,6 +155,10 @@ class DataPack {
         guides = [
           for (final r in (j['guides'] as List? ?? const []))
             if (r is Map<String, dynamic>) ServiceGuide.fromJson(r)
+        ],
+        maintenance = [
+          for (final r in (j['maintenance'] as List? ?? const []))
+            if (r is Map<String, dynamic>) PackMaintenanceItem.fromJson(r)
         ];
 
   static Map<String, List<List>> _modelMap(Object? rows) {
@@ -184,6 +189,11 @@ class DataPack {
       [for (final f in services) if (f.slot == slot && f.appliesToVin(vin)) f];
 
   List<ServiceGuide> guidesFor(String slot) => [for (final g in guides) if (g.slot == slot) g];
+
+  /// Manufacturer maintenance schedule entries (from the owner's manuals).
+  final List<PackMaintenanceItem> maintenance;
+
+  List<PackMaintenanceItem> maintenanceFor(String? vin) => [for (final m in maintenance) if (m.appliesToVin(vin)) m];
 
   static Map<String, String> _codeMap(Object? rows) {
     final out = <String, String>{};
@@ -285,5 +295,58 @@ class DataPack {
         }
     }
     return out;
+  }
+}
+
+/// One line of a manufacturer maintenance schedule, as printed in the manual.
+class PackMaintenanceItem {
+  const PackMaintenanceItem({
+    required this.id,
+    required this.name,
+    this.everyKm,
+    this.everyMonths,
+    this.note = '',
+    this.schedule = '',
+    this.source = '',
+    this.models = const [],
+  });
+
+  /// Matches Revline's Care ids where the item is the same (oil, air, cabin …),
+  /// so applying a schedule keeps the owner's service history.
+  final String id;
+  final String name;
+  final double? everyKm;
+  final int? everyMonths;
+  final String note;
+
+  /// Which schedule this belongs to, e.g. "MY 2014 USA".
+  final String schedule;
+  final String source;
+  final List<String> models;
+
+  bool appliesToVin(String? vin) =>
+      models.isEmpty || (vin != null && vin.length >= 8 && models.contains(vin.substring(6, 8).toUpperCase()));
+
+  ServiceItem toServiceItem() => ServiceItem(
+        id: id,
+        name: name,
+        intervalKm: everyKm,
+        intervalMonths: everyMonths,
+        notes: [note, if (source.isNotEmpty) 'Source: $source'].where((x) => x.isNotEmpty).join('\n'),
+      );
+
+  factory PackMaintenanceItem.fromJson(Map<String, dynamic> j) {
+    final mi = (j['every_mi'] as num?)?.toDouble();
+    final km = (j['every_km'] as num?)?.toDouble();
+    return PackMaintenanceItem(
+      id: (j['id'] ?? '') as String,
+      name: (j['name'] ?? '') as String,
+      everyKm: km ?? (mi == null ? null : mi * kmPerMile),
+      everyMonths: (j['every_months'] as num?)?.toInt(),
+      note: (j['note'] ?? '') as String,
+      schedule: (j['schedule'] ?? '') as String,
+      source: (j['source'] ?? '') as String,
+      models: [for (final x in (j['models'] as List? ?? const [])) '$x'.toUpperCase()],
+    );
   }
 }

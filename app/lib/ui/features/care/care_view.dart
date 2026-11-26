@@ -3,6 +3,7 @@ import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/repositories/care_repository.dart';
+import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
@@ -67,6 +68,7 @@ class CareView extends StatelessWidget {
             ),
         ]),
       ),
+      _PackScheduleCard(care: care, unit: unit),
       SectionLabel(
         'Service schedule',
         trailing: TextButton.icon(
@@ -128,6 +130,11 @@ class CareView extends StatelessWidget {
             Text(item.name, style: TextStyle(color: t.text, fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
             Text(_interval(item, unit), style: TextStyle(color: t.muted)),
+            if (item.notes.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(item.notes, style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35)),
+              ),
             if (item.hasHistory)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -309,5 +316,89 @@ class _ServiceCard extends StatelessWidget {
             style: TextStyle(color: textColor, fontSize: 13, fontWeight: FontWeight.w500)),
       ]),
     );
+  }
+}
+
+/// Offers the manufacturer schedule from the active data pack (e.g. VW's MY 2014
+/// USA intervals for this car) and merges it into Care without losing history.
+class _PackScheduleCard extends StatelessWidget {
+  const _PackScheduleCard({required this.care, required this.unit});
+  final CareRepository care;
+  final DistanceUnit unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final packs = context.watch<PackRepository>();
+    final pack = packs.active;
+    final sched = pack?.data.maintenanceFor(packs.lastVin) ?? const <PackMaintenanceItem>[];
+    if (pack == null || sched.isEmpty) return const SizedBox.shrink();
+    final label = '${pack.meta.title} · ${sched.first.schedule}';
+    final applied = care.scheduleSource == label;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: RevCard(
+        child: Row(children: [
+          Icon(Icons.menu_book_outlined, color: t.text),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(applied ? 'Using the manufacturer schedule' : 'Manufacturer schedule available',
+                  style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text('${sched.length} items · ${sched.first.schedule} · from your ${pack.meta.make} pack',
+                  style: TextStyle(color: t.muted, fontSize: 12.5)),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          applied
+              ? TextButton(onPressed: () => _confirm(context, sched, label), child: const Text('Review'))
+              : FilledButton(onPressed: () => _confirm(context, sched, label), child: const Text('Use it')),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _confirm(BuildContext context, List<PackMaintenanceItem> sched, String label) async {
+    final t = context.rev;
+    String every(PackMaintenanceItem m) {
+      final parts = <String>[
+        if (m.everyKm != null) '${groupThousands(unit.fromKm(m.everyKm!).round())} ${unit.label}',
+        if (m.everyMonths != null) m.everyMonths! % 12 == 0 ? '${m.everyMonths! ~/ 12} yr' : '${m.everyMonths} mo',
+      ];
+      return parts.isEmpty ? '—' : 'every ${parts.join(' or ')}';
+    }
+
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(sched.first.schedule),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final m in sched)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Text(m.name, style: TextStyle(color: t.text, fontSize: 13.5, height: 1.3))),
+                    const SizedBox(width: 12),
+                    Text(every(m), style: t.number(12.5, color: t.muted)),
+                  ]),
+                ),
+              const SizedBox(height: 4),
+              Text('Matching items keep their service history. Your own extra items stay. '
+                  'Source: ${sched.first.source}',
+                  style: TextStyle(color: t.muted, fontSize: 12, height: 1.35)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Use this schedule')),
+        ],
+      ),
+    );
+    if (go == true) care.applySchedule([for (final m in sched) m.toServiceItem()], label: label);
   }
 }

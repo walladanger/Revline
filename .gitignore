@@ -11,3 +11,6 @@ build/
 
 # Golden-test failure diffs
 **/test/failures/
+
+# Screenshots made with private data packs
+app/test/shots_private/

@@ -1,5 +1,11 @@
 # Revline changelog
 
+## 0.1.6 — 2026-11-26
+**Manufacturer maintenance schedule in Care.** Data packs can now carry a `maintenance` table (schema 1, optional key). When the active pack has a schedule for this car (VIN model code), Care offers it ("Use it" → review dialog listing every item and interval with its source). Applying merges it: matching items keep their service history, the owner's own extra items stay, intervals and names come from the manual. Item sheets show the manual note and source.
+- The VAG pack now carries content from the owner's VW CC manuals (private pack, not in the repo): 10 manual guides shown as *Manual notes* on every Service card (EPB pad change with the tester, EPB basic setting, service interval display reset with and without a tester for MY 2014, battery/J367 adaptation, battery types, throttle body cleaning + adaptation, OBD II drive cycle), 18 specs (brake and wheel torques, oil/coolant/DSG/brake-fluid/R134a capacities for CBFA/CCTA), and the MY 2014 USA maintenance schedule (11 items). Every quote is verbatim with file, section and page; a checker compares each line against the PDFs' text.
+- Builder (`tools/build_revline_pack.py`, private decode repo): `packs-extra/<make>/*.json` with `service`, `guides`, `specs`, `maintenance`, validated at build time.
+- Pack builder still emits no `service` procedures: none are verified for a real car yet.
+
 ## 0.1.5 — 2026-11-26
 **Service functions** (new Service screen; More → Service functions on phones): oil service reset, inspection reset, electronic parking brake *retract for pad change* and *close — normal operation*, battery registration, throttle body adaptation.
 - Procedures are data: real cars run only procedures that the active data pack lists **and marks verified**; the demo car runs a built-in demo set against simulated modules (cluster 17, EPB 53, gateway 19, engine 01). Nothing is guessed.
