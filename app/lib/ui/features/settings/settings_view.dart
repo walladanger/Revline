@@ -7,6 +7,7 @@ import '../../core/tokens.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../../data/services/reminder_service.dart';
+import '../packs/packs_view.dart';
 import 'alarm_settings.dart';
 
 class SettingsView extends StatelessWidget {
@@ -68,6 +69,8 @@ class SettingsView extends StatelessWidget {
           ),
         ]),
       ),
+      const SectionLabel('Data packs'),
+      const DataPacksSettingsCard(),
       const SectionLabel('Alarms'),
       const AlarmSettings(),
       const SectionLabel('Maintenance'),
@@ -98,7 +101,7 @@ class SettingsView extends StatelessWidget {
       const SectionLabel('About'),
       RevCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Revline 0.1.3', style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 16)),
+          Text('Revline 0.1.4', style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 16)),
           const SizedBox(height: 8),
           Text('Adapter: any ELM327-compatible OBD2 adapter over Bluetooth LE, Bluetooth Classic (Android) or Wi-Fi.',
               style: TextStyle(color: t.muted, height: 1.4)),
@@ -108,7 +111,7 @@ class SettingsView extends StatelessWidget {
           Text('Formulas per SAE J1979; protocol per the ELM327 datasheet.', style: TextStyle(color: t.muted, height: 1.4)),
           const SizedBox(height: 10),
           TextButton(
-            onPressed: () => showLicensePage(context: context, applicationName: 'Revline', applicationVersion: '0.1.3'),
+            onPressed: () => showLicensePage(context: context, applicationName: 'Revline', applicationVersion: '0.1.4'),
             child: const Text('Open-source licences'),
           ),
         ]),

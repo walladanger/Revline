@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:revline/data/repositories/care_repository.dart';
 import 'package:revline/data/repositories/link_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
+import 'package:revline/data/repositories/pack_repository.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
@@ -24,6 +25,7 @@ void main() {
         ChangeNotifierProvider(create: (_) => CareRepository(prefs, imperial: true)),
         ChangeNotifierProvider(create: (_) => LinkRepository()),
         ChangeNotifierProvider.value(value: vehicle),
+        ChangeNotifierProvider.value(value: PackRepository(prefs)),
       ],
       child: const RevlineApp(),
     ));

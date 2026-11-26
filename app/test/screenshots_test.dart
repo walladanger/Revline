@@ -3,6 +3,9 @@
 @Tags(['shots'])
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -12,6 +15,8 @@ import 'package:provider/provider.dart';
 import 'package:revline/data/repositories/care_repository.dart';
 import 'package:revline/data/repositories/link_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
+import 'package:revline/data/repositories/pack_repository.dart';
+import 'package:revline/ui/features/packs/packs_view.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
@@ -43,6 +48,7 @@ Future<void> _loadFonts() async {
 
 void main() {
   setUpAll(_loadFonts);
+  late PackRepository packs;
 
   Future<(SettingsRepository, VehicleRepository, CareRepository)> boot(WidgetTester tester, Size size) async {
     SharedPreferences.setMockInitialValues({});
@@ -58,6 +64,7 @@ void main() {
         ChangeNotifierProvider.value(value: care),
         ChangeNotifierProvider(create: (_) => LinkRepository()),
         ChangeNotifierProvider.value(value: vehicle),
+        ChangeNotifierProvider.value(value: packs = PackRepository(prefs)),
       ],
       child: const RevlineApp(),
     ));
@@ -139,6 +146,54 @@ void main() {
     await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -1100));
     await tester.pump(const Duration(milliseconds: 400));
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_alarms.png'));
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('vw packs screens', (tester) async {
+    final (settings, vehicle, _) = await boot(tester, const Size(1280, 820));
+    settings.setPreset(Presets.studio);
+    final tmp = Directory.systemTemp.createTempSync('shots_packs');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => tmp.path);
+    // Synthetic pack (real packs are personal data and never live in the repo),
+    // installed through the same path as a downloaded file.
+    final pack = gzip.encode(utf8.encode(jsonEncode({
+      'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'vag', 'make': 'VAG', 'title': 'Volkswagen Group',
+        'version': '2026.11.26', 'brands': ['Volkswagen', 'Audi', 'SEAT', 'Škoda'], 'wmi': ['WVW'],
+        'counts': {'dtc': 3, 'obd_dtc': 1, 'adaptation': 4, 'actuator': 2, 'coding': 2, 'models': 2},
+        'notice': 'Personal use only. Built from privately decoded data; do not redistribute.'},
+      'dtc': [['P0171', 'Fuel Trim,Bank1:System Too Lean'], ['P0420', 'Catalyst System,Bank1:Efficiency Below Threshold'],
+        ['U0100', 'Lost Communication With ECM/PCM "A"'], ['B1952', 'Seat Belt Switch Driver Side']],
+      'obd_dtc': [['P0300', 'Random/Multiple Cylinder Misfire Detected']],
+      'models': [['AN', 'CC (USA/CAN)', 2012], ['35', 'Passat CC', 2009]],
+      'adaptation': [['0x02600ccc', 'Activation Of Start/Stop Function', 2527], ['0x02600ccd', 'Deactivation Of Start/Stop Function', 1210],
+        ['0x026006c4', 'Production Mode', 4075], ['0x02601a11', 'Start/Stop Battery Threshold', 640]],
+      'actuator': [['0x02600ca5', 'Fan 1 Control Circuit', 2891], ['0x02600ca2', 'Fuel Pump Electronics', 2031]],
+      'coding': [['Param_StartStop', 'Start/stop system installed'], ['Param_Regio', 'Region code']],
+    })));
+    await tester.runAsync(() async {
+      await packs.installBytes(pack);
+      packs.setVin(DemoElm327.vin);
+      await vehicle.scanModules();
+    });
+    await tester.pump(const Duration(milliseconds: 300));
+    await go(tester, 'Codes');
+    await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -3000));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Engine electronics'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_modules.png'));
+    await go(tester, 'Settings');
+    unawaited(openDataPacks(tester.element(find.text('Settings').last)));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_packs.png'));
+    await tester.tap(find.text('Browse reference'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await tester.tap(find.textContaining('Adaptations ('));
+    await tester.enterText(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'TextField'), 'start stop');
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_reference.png'));
     await tester.runAsync(() => vehicle.disconnect());
     await tester.pump(const Duration(seconds: 1));
   });

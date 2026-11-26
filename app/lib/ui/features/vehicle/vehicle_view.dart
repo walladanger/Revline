@@ -6,6 +6,8 @@ import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
+import '../../../data/repositories/pack_repository.dart';
+import '../packs/packs_view.dart';
 
 class VehicleView extends StatefulWidget {
   const VehicleView({super.key});
@@ -70,7 +72,9 @@ class _VehicleViewState extends State<VehicleView> {
   List<Widget> _vehicle(RevTokens t, VehicleRepository v) {
     final vin = v.vin;
     final info = vin == null ? null : decodeVin(vin);
+    final models = context.watch<PackRepository>().active?.data.modelsForVin(vin) ?? const <String>[];
     return [
+      const PackSuggestionBanner(),
       RevCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t.label('VIN'), style: t.labelStyle),
@@ -79,6 +83,7 @@ class _VehicleViewState extends State<VehicleView> {
           if (info != null && info.valid) ...[
             const SizedBox(height: 14),
             _kv(t, 'Manufacturer', info.manufacturer),
+            if (models.isNotEmpty) _kv(t, 'Model', models.join(' / ')),
             _kv(t, 'Model year', info.modelYear?.toString() ?? '?'),
             _kv(t, 'Region', info.region),
             _kv(t, 'Plant code', info.plant),

@@ -7,6 +7,7 @@ import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
+import 'module_scan_card.dart';
 
 class CodesView extends StatefulWidget {
   const CodesView({super.key});
@@ -105,6 +106,8 @@ class _CodesViewState extends State<CodesView> {
           ]),
         ),
       ],
+      const SizedBox(height: 6),
+      const ModuleScanCard(),
     ]);
   }
 

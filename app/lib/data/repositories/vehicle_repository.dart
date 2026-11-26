@@ -95,6 +95,38 @@ class VehicleRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── VW-group module scan (read-only UDS) ──
+  List<ModuleResult>? moduleScan;
+  DateTime? moduleScanAt;
+  bool scanningModules = false;
+  int scanDone = 0, scanTotal = 0;
+  String scanStatus = '';
+  String? scanError;
+
+  Future<void> scanModules() async {
+    if (scanningModules) return;
+    scanningModules = true;
+    scanError = null;
+    scanDone = 0;
+    scanTotal = vagUdsModules.length;
+    scanStatus = 'Starting…';
+    notifyListeners();
+    try {
+      moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: (done, total, r) {
+            scanDone = done;
+            scanTotal = total;
+            scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found' : 'no answer'}';
+            notifyListeners();
+          }));
+      moduleScanAt = DateTime.now();
+    } catch (e) {
+      scanError = 'Scan failed: $e';
+    } finally {
+      scanningModules = false;
+      notifyListeners();
+    }
+  }
+
   // ── exclusive access (adapter self-test) ──
   bool _hold = false;
   bool _cycleRunning = false;

@@ -4,6 +4,12 @@
 <dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Revline connects to your OBD2 adapter over Bluetooth.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Plain-HTTP pack sources on the local network (desktop, NAS). -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Revline receives live data from the Revline phone app on your local network.</string>
 	<key>CFBundleDevelopmentRegion</key>

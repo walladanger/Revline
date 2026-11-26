@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data/repositories/care_repository.dart';
 import 'data/repositories/link_repository.dart';
 import 'data/repositories/settings_repository.dart';
+import 'data/repositories/pack_repository.dart';
 import 'data/repositories/vehicle_repository.dart';
 import 'data/services/reminder_service.dart';
 import 'ui/core/tokens.dart';
@@ -46,12 +47,18 @@ Future<void> main() async {
   }));
   care.addListener(checkCare);
 
+  // Data packs: per-make knowledge installed from a source or a file.
+  final packs = PackRepository(prefs);
+  unawaited(packs.init());
+  vehicle.addListener(() => packs.setVin(vehicle.vin));
+
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: care),
       ChangeNotifierProvider.value(value: link),
       ChangeNotifierProvider.value(value: vehicle),
+      ChangeNotifierProvider.value(value: packs),
       Provider.value(value: reminders),
     ],
     child: const RevlineApp(),

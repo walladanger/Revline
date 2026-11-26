@@ -16,7 +16,9 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Plain-HTTP pack sources on the local network (desktop, NAS). -->
     <application
+        android:usesCleartextTraffic="true"
         android:label="Revline"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
