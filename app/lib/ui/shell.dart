@@ -1,0 +1,511 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:obd_core/obd_core.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../data/repositories/care_repository.dart';
+import '../data/repositories/link_repository.dart';
+import '../data/repositories/settings_repository.dart';
+import '../data/repositories/vehicle_repository.dart';
+import 'core/tokens.dart';
+import 'core/widgets/surfaces.dart';
+import 'features/care/care_view.dart';
+import 'features/codes/codes_view.dart';
+import 'features/connect/connect_sheet.dart';
+import 'features/dash/dash_view.dart';
+import 'features/link/link_view.dart';
+import 'features/live/live_view.dart';
+import 'features/more/more_view.dart';
+import 'features/settings/settings_view.dart';
+import 'features/terminal/terminal_view.dart';
+import 'features/vehicle/vehicle_view.dart';
+import 'features/settings/alarm_settings.dart';
+
+enum Section { live, codes, vehicle, care, dash, terminal, link, settings, more }
+
+extension SectionX on Section {
+  String get label => switch (this) {
+        Section.live => 'Live',
+        Section.codes => 'Codes',
+        Section.vehicle => 'Vehicle',
+        Section.care => 'Care',
+        Section.dash => 'Dash',
+        Section.terminal => 'Terminal',
+        Section.link => 'Link',
+        Section.settings => 'Settings',
+        Section.more => 'More',
+      };
+  IconData get icon => switch (this) {
+        Section.live => Icons.speed_rounded,
+        Section.codes => Icons.warning_amber_rounded,
+        Section.vehicle => Icons.directions_car_filled_rounded,
+        Section.care => Icons.build_rounded,
+        Section.dash => Icons.dashboard_customize_rounded,
+        Section.terminal => Icons.terminal_rounded,
+        Section.link => Icons.devices_rounded,
+        Section.settings => Icons.tune_rounded,
+        Section.more => Icons.apps_rounded,
+      };
+
+  /// Thin line icons used by the Studio sidebar (efi2000 style).
+  IconData get outlinedIcon => switch (this) {
+        Section.live => Icons.speed_outlined,
+        Section.codes => Icons.warning_amber_outlined,
+        Section.vehicle => Icons.directions_car_outlined,
+        Section.care => Icons.build_outlined,
+        Section.dash => Icons.dashboard_outlined,
+        Section.terminal => Icons.terminal_outlined,
+        Section.link => Icons.devices_outlined,
+        Section.settings => Icons.tune_outlined,
+        Section.more => Icons.apps_outlined,
+      };
+}
+
+class ShellNav extends InheritedWidget {
+  const ShellNav({super.key, required this.go, required super.child});
+  final void Function(Section) go;
+  static ShellNav of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<ShellNav>()!;
+  @override
+  bool updateShouldNotify(ShellNav old) => false;
+}
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  Section current = Section.live;
+  bool _wake = false;
+  static const wide = [
+    Section.live, Section.codes, Section.vehicle, Section.care,
+    Section.dash, Section.terminal, Section.link, Section.settings,
+  ];
+  static const narrow = [Section.live, Section.codes, Section.vehicle, Section.care, Section.more];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final keepOn = context.select<SettingsRepository, bool>((s) => s.keepScreenOn);
+    final connected = context.select<VehicleRepository, bool>((v) => v.isConnected);
+    final wantWake = keepOn && connected;
+    if (wantWake != _wake) {
+      _wake = wantWake;
+      // Fire-and-forget; some platforms (tests, Linux) have no wakelock.
+      WakelockPlus.toggle(enable: wantWake).catchError((Object _) {});
+    }
+
+    final body = _page(current);
+    return ShellNav(
+      go: (s) => setState(() => current = s),
+      child: LayoutBuilder(builder: (context, c) {
+        final isWide = c.maxWidth >= 640;
+        final items = isWide ? wide : narrow;
+        final sel = items.contains(current) ? items.indexOf(current) : items.length - 1;
+        final codes = context.select<VehicleRepository, int>((v) => v.dtcs.length);
+        final care = context.select<CareRepository, int>((c) => c.attentionCount);
+        Widget badge(Section s, Widget icon) {
+          final n = s == Section.codes ? codes : (s == Section.care ? care : 0);
+          return n == 0 ? icon : Badge(label: Text('$n', style: TextStyle(color: t.mono ? t.text : Colors.white)), backgroundColor: t.mono ? t.surfaceHigh : t.danger, child: icon);
+        }
+
+        final content = SafeArea(
+          child: Column(children: [
+            if (current != Section.dash) const _Header(),
+            if (current != Section.dash) const AlarmBanner(),
+            Expanded(child: body),
+          ]),
+        );
+        if (isWide && t.isStudio && c.maxWidth >= 900) {
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Backdrop(
+              child: Row(children: [
+                _StudioSidebar(
+                  items: items,
+                  current: current,
+                  badgeFor: (s) => s == Section.codes ? codes : (s == Section.care ? care : 0),
+                  onSelect: (s) => setState(() => current = s),
+                ),
+                Expanded(child: content),
+              ]),
+            ),
+          );
+        }
+        if (isWide) {
+          final extended = t.extendedRail && c.maxWidth >= 1000;
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Backdrop(
+              child: Row(children: [
+                Container(
+                  decoration: BoxDecoration(
+                    color: t.brightness == Brightness.light ? t.surface : (t.glass ? Colors.white.withValues(alpha: 0.04) : t.surface.withValues(alpha: 0.6)),
+                    border: Border(right: BorderSide(color: t.outline)),
+                  ),
+                  child: SafeArea(
+                    right: false,
+                    child: NavigationRail(
+                      extended: extended,
+                      minExtendedWidth: 210,
+                      labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+                      leading: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+                        child: _Brand(extended: extended),
+                      ),
+                      selectedIndex: sel,
+                      onDestinationSelected: (i) => setState(() => current = items[i]),
+                      destinations: [
+                        for (final s in items)
+                          NavigationRailDestination(icon: badge(s, Icon(s.icon)), label: Text(s.label)),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(child: content),
+              ]),
+            ),
+          );
+        }
+        return Scaffold(
+          backgroundColor: Colors.transparent,
+          body: Backdrop(child: content),
+          bottomNavigationBar: NavigationBar(
+            height: 66,
+            selectedIndex: sel,
+            onDestinationSelected: (i) => setState(() => current = items[i]),
+            destinations: [
+              for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _page(Section s) => switch (s) {
+        Section.live => const LiveView(),
+        Section.codes => const CodesView(),
+        Section.vehicle => const VehicleView(),
+        Section.care => const CareView(),
+        Section.dash => const DashView(),
+        Section.terminal => const TerminalView(),
+        Section.link => const LinkView(),
+        Section.settings => const SettingsView(),
+        Section.more => const MoreView(),
+      };
+}
+
+class _Brand extends StatelessWidget {
+  const _Brand({required this.extended});
+  final bool extended;
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final logo = Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: t.selection,
+        borderRadius: BorderRadius.circular(t.radius * 0.5),
+        boxShadow: t.glass ? [BoxShadow(color: t.accent.withValues(alpha: 0.5), blurRadius: 14)] : null,
+      ),
+      child: Icon(Icons.show_chart_rounded, color: t.brightness == Brightness.dark ? t.bg : Colors.white, size: 22),
+    );
+    if (!extended) return logo;
+    return Row(children: [
+      logo,
+      const SizedBox(width: 10),
+      Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text('Revline', style: TextStyle(color: t.text, fontWeight: FontWeight.w800, fontSize: 17)),
+        Text(t.isStudio ? 'OBD2 scanner' : 'OBD scanner', style: TextStyle(color: t.muted, fontSize: 12)),
+      ])),
+    ]);
+  }
+}
+
+/// Connection status strip: dot · adapter · protocol | voltage | REC | connect.
+class _Header extends StatelessWidget {
+  const _Header();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final v = context.watch<VehicleRepository>();
+    final linked = context.select<LinkRepository, bool>((l) => l.linked);
+    final dotColor = switch (v.state) {
+      ConnState.connected => t.ok,
+      ConnState.connecting || ConnState.reconnecting => t.warn,
+      ConnState.failed => t.danger,
+      ConnState.idle => t.muted,
+    };
+    final title = v.state == ConnState.idle ? 'Not connected' : v.adapterName;
+    final sub = v.state == ConnState.failed ? (v.error ?? v.status) : v.status;
+    final idle = v.state == ConnState.idle || v.state == ConnState.failed;
+    if (t.isStudio) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 16, 6),
+        child: Row(children: [
+          _StudioRecordPill(v: v),
+          const SizedBox(width: 16),
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkWell(
+              onTap: () => showConnectSheet(context),
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: title, style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+                  TextSpan(text: '  $sub', style: TextStyle(color: t.muted)),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+          ),
+          if (linked) ...[Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2), const SizedBox(width: 8)],
+          if (v.isConnected && v.hz > 0) ...[
+            Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
+            const SizedBox(width: 10),
+          ],
+          if (v.voltage != null) ...[
+            Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
+            const SizedBox(width: 10),
+          ],
+          OutlinedButton(
+            onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+            child: Text(idle ? 'Connect' : 'Disconnect'),
+          ),
+        ]),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
+      child: Row(children: [
+        Container(width: 10, height: 10, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: InkWell(
+            onTap: () => showConnectSheet(context),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600)),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 13)),
+            ]),
+          ),
+        ),
+        if (linked) ...[Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2), const SizedBox(width: 6)],
+        if (v.isConnected && v.hz > 0) ...[
+          Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
+          const SizedBox(width: 8),
+        ],
+        if (v.voltage != null) ...[
+          Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
+          const SizedBox(width: 6),
+        ],
+        if (v.isConnected) _RecButton(v: v),
+        IconButton(
+          tooltip: v.state == ConnState.idle || v.state == ConnState.failed ? 'Connect' : 'Disconnect',
+          onPressed: () => v.state == ConnState.idle || v.state == ConnState.failed
+              ? showConnectSheet(context)
+              : v.disconnect(),
+          icon: Icon(
+            v.state == ConnState.idle || v.state == ConnState.failed ? Icons.power_settings_new_rounded : Icons.close_rounded,
+            color: v.state == ConnState.idle || v.state == ConnState.failed ? t.accent : t.muted,
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _RecButton extends StatelessWidget {
+  const _RecButton({required this.v});
+  final VehicleRepository v;
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    if (v.logging) {
+      return Pill(
+        label: 'REC ${v.logRows}',
+        icon: Icons.fiber_manual_record,
+        color: t.danger,
+        onTap: () async {
+          final path = await v.stopLog();
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Log saved: ${path ?? '(memory)'}'),
+            action: path == null || path.startsWith('(')
+                ? null
+                : SnackBarAction(label: 'Share', onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(path)]))),
+          ));
+        },
+      );
+    }
+    return IconButton(
+      tooltip: 'Record a CSV log',
+      icon: Icon(Icons.fiber_manual_record_outlined, color: t.danger),
+      onPressed: () => startGaugeLog(context, v),
+    );
+  }
+}
+
+
+/// Start a CSV log of the gauges on screen (plus RPM), or of every supported sensor.
+void startGaugeLog(BuildContext context, VehicleRepository v, {bool allSensors = false}) {
+  final s = context.read<SettingsRepository>();
+  final ids = allSensors ? {for (final p in pidTable) p.pid} : {0x0C, ...s.slots.map((x) => x.pid)};
+  v.startLog([for (final id in ids) if (v.supported.isEmpty || v.supported.contains(id)) ?pidById[id]], s.unitsHelper);
+}
+
+Future<void> stopLogAndOffer(BuildContext context, VehicleRepository v) async {
+  final path = await v.stopLog();
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text('Log saved: ${path ?? '(memory)'}'),
+    action: path == null || path.startsWith('(')
+        ? null
+        : SnackBarAction(label: 'Share', onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(path)]))),
+  ));
+}
+
+/// efi2000-style split pill: "● Record | ▾". Greyed out until an adapter is connected.
+class _StudioRecordPill extends StatelessWidget {
+  const _StudioRecordPill({required this.v});
+  final VehicleRepository v;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final enabled = v.isConnected;
+    final rec = v.logging;
+    final fg = !enabled ? t.muted : (rec ? t.danger : t.text);
+    final bg = rec ? t.danger.withValues(alpha: 0.10) : t.surfaceHigh;
+    final shape = const StadiumBorder();
+    return Material(
+      color: bg,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        InkWell(
+          onTap: !enabled ? null : () => rec ? stopLogAndOffer(context, v) : startGaugeLog(context, v),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
+            child: Row(children: [
+              Icon(Icons.circle, size: 11, color: rec ? t.danger : (enabled ? t.text.withValues(alpha: 0.75) : t.muted)),
+              const SizedBox(width: 8),
+              Text(rec ? 'Stop · ${v.logRows} rows' : 'Record',
+                  style: TextStyle(color: fg, fontWeight: FontWeight.w500, fontSize: 14)),
+            ]),
+          ),
+        ),
+        Container(width: 1, height: 22, color: t.outline),
+        PopupMenuButton<String>(
+          enabled: enabled && !rec,
+          tooltip: 'Recording options',
+          position: PopupMenuPosition.under,
+          onSelected: (k) => startGaugeLog(context, v, allSensors: k == 'all'),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'gauges', child: Text('Record the gauges on screen')),
+            PopupMenuItem(value: 'all', child: Text('Record every supported sensor')),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: fg),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Labelled sidebar with outline icons; the selected row is a pill with an accent
+/// outline and a tinted icon disc, as in the efi2000 scanner.
+class _StudioSidebar extends StatelessWidget {
+  const _StudioSidebar({required this.items, required this.current, required this.onSelect, required this.badgeFor});
+  final List<Section> items;
+  final Section current;
+  final void Function(Section) onSelect;
+  final int Function(Section) badgeFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    return Container(
+      width: 216,
+      decoration: BoxDecoration(color: t.surface, border: Border(right: BorderSide(color: t.outline))),
+      child: SafeArea(
+        right: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Padding(padding: EdgeInsets.fromLTRB(16, 14, 12, 26), child: _Brand(extended: true)),
+          for (final s in items) _StudioNavItem(section: s, selected: s == current, badge: badgeFor(s), onTap: () => onSelect(s)),
+          const Spacer(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 12, 14),
+            child: Text('Local-first · no account', style: TextStyle(color: t.muted, fontSize: 12)),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _StudioNavItem extends StatelessWidget {
+  const _StudioNavItem({required this.section, required this.selected, required this.badge, required this.onTap});
+  final Section section;
+  final bool selected;
+  final int badge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        label: section.label,
+        child: Material(
+          color: Colors.transparent,
+          shape: StadiumBorder(side: selected ? BorderSide(color: t.selection, width: 1.6) : BorderSide.none),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              height: 46,
+              child: Row(children: [
+                const SizedBox(width: 6),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? t.selection.withValues(alpha: 0.10) : Colors.transparent,
+                  ),
+                  child: Icon(section.outlinedIcon, size: 21, color: selected ? t.selection : t.text.withValues(alpha: 0.78)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(section.label,
+                      style: TextStyle(color: t.text, fontSize: 15, fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
+                ),
+                if (badge > 0)
+                  Container(
+                    margin: const EdgeInsets.only(right: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: t.mono ? t.surfaceHigh : t.danger, borderRadius: BorderRadius.circular(99)),
+                    child: Text('$badge',
+                        style: TextStyle(color: t.mono ? t.text : Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

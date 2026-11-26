@@ -1,0 +1,253 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'dtc.dart';
+import 'elm/elm_response.dart';
+import 'elm/elm_session.dart';
+import 'elm/protocols.dart';
+import 'pids/pid_table.dart';
+import 'transport.dart';
+
+/// One decoded reading.
+class PidReading {
+  PidReading(this.pid, this.value, this.at);
+  final PidDef pid;
+  final double value;
+  final DateTime at;
+}
+
+/// A batch of readings from one polling cycle.
+class LiveFrame {
+  LiveFrame(this.readings, this.at, this.cycleMs);
+  final Map<int, PidReading> readings;
+  final DateTime at;
+
+  /// Time the whole poll cycle took; shown as the "Hz" indicator.
+  final int cycleMs;
+}
+
+class FreezeFrame {
+  FreezeFrame(this.triggerDtc, this.values);
+  final String? triggerDtc;
+  final Map<PidDef, double> values;
+}
+
+/// High level OBD-II API on top of [ElmSession].
+class ObdClient {
+  ObdClient(this.transport) : session = ElmSession(transport);
+
+  final ObdTransport transport;
+  final ElmSession session;
+
+  Set<int> supportedPids = {};
+  bool _multiPidOk = true;
+
+  bool get isCan => session.protocol.isCan;
+  ObdProtocol get protocol => session.protocol;
+
+  Future<AdapterInfo> connect() async {
+    await transport.connect();
+    final info = await session.initialize();
+    supportedPids = await discoverSupportedPids();
+    return info;
+  }
+
+  Future<void> disconnect() async {
+    try {
+      await transport.disconnect();
+    } finally {
+      await session.dispose();
+    }
+  }
+
+  /// Walk the 0x00/0x20/0x40... bitmask chain, union across ECUs.
+  Future<Set<int>> discoverSupportedPids() async {
+    final out = <int>{};
+    for (var base = 0; base <= 0xC0; base += 0x20) {
+      if (base != 0 && !out.contains(base)) break;
+      try {
+        final msgs = await session.request('01${base.toRadixString(16).padLeft(2, '0').toUpperCase()}');
+        for (final m in msgs) {
+          final parts = splitMode01(m.data);
+          final d = parts[base];
+          if (d != null) out.addAll(decodeSupportedPids(base, d));
+        }
+      } on ElmException catch (e) {
+        if (!e.isBenign) rethrow;
+        break;
+      }
+    }
+    return out;
+  }
+
+  List<PidDef> get supportedDefs => [
+        for (final p in pidTable)
+          if (supportedPids.isEmpty || supportedPids.contains(p.pid)) p,
+      ];
+
+  /// Read the given PIDs once. On CAN, batches up to 6 PIDs per request
+  /// and falls back to single requests if the ECU/adapter rejects batching.
+  Future<Map<int, PidReading>> readPids(List<PidDef> requested) async {
+    // Computed values are derived locally and must never be sent to the car.
+    final pids = [for (final p in requested) if (p.pid <= 0xFF) p];
+    final now = DateTime.now();
+    final out = <int, PidReading>{};
+    void absorb(List<ObdMessage> msgs) {
+      for (final m in msgs) {
+        splitMode01(m.data).forEach((pid, data) {
+          final def = pidById[pid];
+          if (def == null || out.containsKey(pid)) return;
+          try {
+            out[pid] = PidReading(def, def.decode(data), now);
+          } catch (_) {/* malformed frame; skip */}
+        });
+      }
+    }
+
+    if (isCan && _multiPidOk && pids.length > 1) {
+      for (var i = 0; i < pids.length; i += 6) {
+        final chunk = pids.sublist(i, i + 6 > pids.length ? pids.length : i + 6);
+        final req = '01${chunk.map((p) => p.hex).join()}';
+        try {
+          absorb(await session.request(req));
+        } on ElmException catch (e) {
+          if (e.isBenign) continue;
+          rethrow;
+        }
+      }
+      // If batching silently returned only the first PID, switch it off.
+      if (out.length <= 1 && pids.length > 1) _multiPidOk = false;
+      if (out.length == pids.length) return out;
+    }
+    for (final p in pids) {
+      if (out.containsKey(p.pid)) continue;
+      try {
+        absorb(await session.request(p.request));
+      } on ElmException catch (e) {
+        if (!e.isBenign) rethrow;
+      }
+    }
+    return out;
+  }
+
+  /// Continuous polling. Fast PIDs every cycle, others every [slowEvery] cycles.
+  Stream<LiveFrame> poll(List<PidDef> pids, {int slowEvery = 5, Duration minCycle = Duration.zero}) async* {
+    var cycle = 0;
+    const fast = {0x0C, 0x0D, 0x11, 0x04, 0x0B, 0x10, 0x0E, 0x45, 0x49, 0x4C, 0x06, 0x14, 0x44, 0x62};
+    final last = <int, PidReading>{};
+    while (transport.isConnected) {
+      final sw = Stopwatch()..start();
+      final due = [
+        for (final p in pids)
+          if (fast.contains(p.pid) || cycle % slowEvery == 0 || !last.containsKey(p.pid)) p,
+      ];
+      try {
+        last.addAll(await readPids(due));
+      } on ElmException catch (e) {
+        if (session.consecutiveTimeouts >= 3) rethrow;
+        if (e.kind == ElmErrorKind.stopped || e.kind == ElmErrorKind.bufferFull) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+      sw.stop();
+      yield LiveFrame(Map.of(last), DateTime.now(), sw.elapsedMilliseconds);
+      cycle++;
+      final rest = minCycle - sw.elapsed;
+      if (rest > Duration.zero) await Future<void>.delayed(rest);
+    }
+  }
+
+  Future<List<Dtc>> readDtcs() async {
+    final out = <Dtc>[];
+    for (final kind in DtcKind.values) {
+      try {
+        final msgs = await session.request(kind.mode);
+        for (final m in msgs) {
+          for (final d in parseDtcPayload(m.data, kind, isCan: isCan, ecu: m.ecu)) {
+            if (!out.contains(d)) out.add(d);
+          }
+        }
+      } on ElmException catch (e) {
+        if (!e.isBenign && e.kind != ElmErrorKind.unknownCommand) rethrow;
+      }
+    }
+    return out;
+  }
+
+  /// Mode 04. Also turns off the MIL and resets readiness monitors.
+  Future<bool> clearDtcs() async {
+    final msgs = await session.request('04', timeout: const Duration(seconds: 8));
+    return msgs.any((m) => m.data.isNotEmpty && m.data[0] == 0x44);
+  }
+
+  Future<MonitorStatus?> readMonitorStatus() async {
+    try {
+      final msgs = await session.request('0101');
+      for (final m in msgs) {
+        final d = splitMode01(m.data)[0x01];
+        if (d != null) return MonitorStatus.decode(d);
+      }
+    } on ElmException catch (e) {
+      if (!e.isBenign) rethrow;
+    }
+    return null;
+  }
+
+  Future<String?> readVin() => _readMode09String('02', 17);
+  Future<String?> readCalibrationId() => _readMode09String('04', null);
+  Future<String?> readEcuName() => _readMode09String('0A', null);
+
+  Future<String?> _readMode09String(String infoType, int? expectedLen) async {
+    try {
+      final msgs = await session.request('09$infoType', timeout: const Duration(seconds: 6));
+      final bytes = <int>[];
+      for (final m in msgs) {
+        if (m.data.length < 3 || m.data[0] != 0x49) continue;
+        // CAN: 49 02 01 <data...>; K-line: 49 02 <seq> <4 bytes> per message.
+        bytes.addAll(m.data.sublist(3));
+        if (isCan) break;
+      }
+      var s = latin1
+          .decode(bytes.where((b) => b >= 0x20 && b < 0x7F).toList())
+          .trim();
+      if (expectedLen != null && s.length > expectedLen) {
+        s = s.substring(s.length - expectedLen);
+      }
+      return s.isEmpty ? null : s;
+    } on ElmException catch (e) {
+      if (e.isBenign) return null;
+      rethrow;
+    }
+  }
+
+  /// Mode 02 frame 0 for the given PIDs.
+  Future<FreezeFrame?> readFreezeFrame(List<PidDef> pids) async {
+    String? trigger;
+    try {
+      final t = await session.request('020200');
+      for (final m in t) {
+        if (m.data.length >= 5 && m.data[0] == 0x42) {
+          final code = decodeDtcBytes(m.data[3], m.data[4]);
+          if (code != 'P0000') trigger = code;
+        }
+      }
+    } on ElmException catch (e) {
+      if (!e.isBenign) rethrow;
+    }
+    if (trigger == null) return null;
+    final values = <PidDef, double>{};
+    for (final p in pids) {
+      try {
+        final msgs = await session.request('02${p.hex}00');
+        for (final m in msgs) {
+          if (m.data.length >= 3 + p.bytes && m.data[0] == 0x42 && m.data[1] == p.pid) {
+            values[p] = p.decode(m.data.sublist(3, 3 + p.bytes));
+          }
+        }
+      } on ElmException catch (e) {
+        if (!e.isBenign) rethrow;
+      }
+    }
+    return FreezeFrame(trigger, values);
+  }
+}
