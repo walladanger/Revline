@@ -17,18 +17,20 @@ import 'features/dash/dash_view.dart';
 import 'features/link/link_view.dart';
 import 'features/live/live_view.dart';
 import 'features/more/more_view.dart';
+import 'features/service/service_view.dart';
 import 'features/settings/settings_view.dart';
 import 'features/terminal/terminal_view.dart';
 import 'features/vehicle/vehicle_view.dart';
 import 'features/settings/alarm_settings.dart';
 
-enum Section { live, codes, vehicle, care, dash, terminal, link, settings, more }
+enum Section { live, codes, vehicle, service, care, dash, terminal, link, settings, more }
 
 extension SectionX on Section {
   String get label => switch (this) {
         Section.live => 'Live',
         Section.codes => 'Codes',
         Section.vehicle => 'Vehicle',
+        Section.service => 'Service',
         Section.care => 'Care',
         Section.dash => 'Dash',
         Section.terminal => 'Terminal',
@@ -40,6 +42,7 @@ extension SectionX on Section {
         Section.live => Icons.speed_rounded,
         Section.codes => Icons.warning_amber_rounded,
         Section.vehicle => Icons.directions_car_filled_rounded,
+        Section.service => Icons.handyman_rounded,
         Section.care => Icons.build_rounded,
         Section.dash => Icons.dashboard_customize_rounded,
         Section.terminal => Icons.terminal_rounded,
@@ -53,6 +56,7 @@ extension SectionX on Section {
         Section.live => Icons.speed_outlined,
         Section.codes => Icons.warning_amber_outlined,
         Section.vehicle => Icons.directions_car_outlined,
+        Section.service => Icons.handyman_outlined,
         Section.care => Icons.build_outlined,
         Section.dash => Icons.dashboard_outlined,
         Section.terminal => Icons.terminal_outlined,
@@ -80,7 +84,7 @@ class _ShellState extends State<Shell> {
   Section current = Section.live;
   bool _wake = false;
   static const wide = [
-    Section.live, Section.codes, Section.vehicle, Section.care,
+    Section.live, Section.codes, Section.vehicle, Section.service, Section.care,
     Section.dash, Section.terminal, Section.link, Section.settings,
   ];
   static const narrow = [Section.live, Section.codes, Section.vehicle, Section.care, Section.more];
@@ -189,6 +193,7 @@ class _ShellState extends State<Shell> {
         Section.live => const LiveView(),
         Section.codes => const CodesView(),
         Section.vehicle => const VehicleView(),
+        Section.service => const ServiceView(),
         Section.care => const CareView(),
         Section.dash => const DashView(),
         Section.terminal => const TerminalView(),

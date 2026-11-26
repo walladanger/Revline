@@ -83,4 +83,31 @@ void main() {
     await v.disconnect();
     expect(v.state, ConnState.idle);
   });
+
+  test('service functions: gates refuse with the engine running, run once it is off', () async {
+    final v = VehicleRepository();
+    late DemoTransport car;
+    await v.connect(TransportSpec('Demo car', () => car = DemoTransport(latency: const Duration(milliseconds: 1))));
+    expect(v.isDemo, isTrue);
+    final oil = demoServiceFunctions.firstWhere((f) => f.slot == 'oil_reset');
+
+    final blocked = await v.runService(oil);
+    expect(blocked!.blocked, isTrue);
+    expect(car.elm.oilServiceKm, 640);
+
+    v.setDemoEngine(false);
+    expect(v.demoEngineRunning, isFalse);
+    await v.checkServiceConditions();
+    expect(v.serviceConditions!.rpm, 0);
+
+    final run = await v.runService(oil);
+    expect(run!.success, isTrue, reason: v.serviceLog.map((l) => l.text).join('\n'));
+    expect(car.elm.oilServiceKm, 15000);
+    expect(v.lastServiceSlot, 'oil_reset');
+    expect(v.runningService, isNull);
+
+    // Live polling carries on afterwards on normal OBD addressing.
+    await waitFor(() => v.values.containsKey(0x0D));
+    await v.disconnect();
+  });
 }

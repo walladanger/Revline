@@ -40,6 +40,7 @@ class MoreView extends StatelessWidget {
         tile(Section.live, 'Live data', sub: 'Gauges & sensors'),
         tile(Section.codes, 'Read & clear faults', sub: 'Codes, freeze frame'),
         tile(Section.vehicle, 'Vehicle information', sub: 'VIN, readiness, adapter'),
+        tile(Section.service, 'Service functions', sub: 'Resets, EPB, battery'),
         tile(Section.terminal, 'Terminal', sub: 'Raw AT/OBD console'),
       ]),
       const SectionLabel('Driving'),

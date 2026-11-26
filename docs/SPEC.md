@@ -131,4 +131,7 @@ Licensing: clean-room. OpenOBD (GPLv3), OBDGauge (GPLv2), FoxTune (GPLv3) and Li
 
 - **v0.1 (this build):** P0 list. Android APK built here; iOS/macOS builds need a Mac or CI (`flutter build ipa`).
 - **v0.1.x:** P1 reconnect, mDNS, alarms, notifications, USB.
+- **v0.1.4 (done):** data packs (per-make, VIN-matched, install from file/source), read-only VW module scan.
+- **v0.1.5 (done):** Service screen — oil/inspection reset, EPB retract/close, battery registration, throttle adaptation; gated runner; pack `service`/`guides`/`specs`; install from link.
+- **Next (VAG data pack):** add workshop-manual content (maintenance intervals, specs, procedure prerequisites/cautions with page citations) to the pack builder; source and verify real procedures (cluster service reset, EPB 53 basic settings, battery registration in 19/61) per car before marking them verified; decode CarApp communication layer (LdsLib/Gfs*) for live module data; TP2.0 transport (STN adapters) for pre-MQB modules.
 - **v0.2:** `tune_core` + desktop tuner for Speeduino/rusEFI (TunerStudio-compatible INI/MSQ/MLG).

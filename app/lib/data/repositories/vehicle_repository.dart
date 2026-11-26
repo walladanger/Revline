@@ -127,6 +127,70 @@ class VehicleRepository extends ChangeNotifier {
     }
   }
 
+  // ── service functions (writes: EPB, service reset, battery …) ──
+  ServiceConditions? serviceConditions;
+  bool checkingConditions = false;
+  ServiceFunction? runningService;
+  final serviceLog = <ServiceLogLine>[];
+  ServiceRun? lastServiceRun;
+  String? lastServiceSlot;
+  String? serviceError;
+
+  /// Demo car only: the simulated engine (service functions need it off).
+  bool get demoEngineRunning {
+    final t = _client?.transport;
+    return t is DemoTransport ? t.elm.engineRunning : false;
+  }
+
+  void setDemoEngine(bool running) {
+    final t = _client?.transport;
+    if (t is! DemoTransport) return;
+    t.elm.engineRunning = running;
+    serviceConditions = null;
+    notifyListeners();
+  }
+
+  Future<void> checkServiceConditions() async {
+    if (checkingConditions || runningService != null || !isConnected) return;
+    checkingConditions = true;
+    notifyListeners();
+    try {
+      serviceConditions = await exclusive((c) => readServiceConditions(c.session));
+    } catch (_) {
+      serviceConditions = null;
+    } finally {
+      checkingConditions = false;
+      notifyListeners();
+    }
+  }
+
+  /// Run [fn] with the adapter to itself. The core re-reads the conditions and
+  /// refuses to write anything unless every gate passes.
+  Future<ServiceRun?> runService(ServiceFunction fn) async {
+    if (runningService != null || !isConnected) return null;
+    runningService = fn;
+    lastServiceSlot = fn.slot;
+    lastServiceRun = null;
+    serviceError = null;
+    serviceLog.clear();
+    notifyListeners();
+    try {
+      final run = await exclusive((c) => runServiceFunction(c.session, fn, onLog: (l) {
+            serviceLog.add(l);
+            notifyListeners();
+          }));
+      lastServiceRun = run;
+      serviceConditions = run.conditions;
+      return run;
+    } catch (e) {
+      serviceError = e is StateError ? e.message : 'Service function failed: $e';
+      return null;
+    } finally {
+      runningService = null;
+      notifyListeners();
+    }
+  }
+
   // ── exclusive access (adapter self-test) ──
   bool _hold = false;
   bool _cycleRunning = false;

@@ -37,18 +37,19 @@ Future<void> _addSource(BuildContext context) async {
   final url = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Add pack source'),
+      title: const Text('Add source or link'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(
           controller: ctl,
           autofocus: true,
           keyboardType: TextInputType.url,
-          decoration: const InputDecoration(hintText: '192.168.1.20:8765  or  https://…/index.json'),
+          decoration: const InputDecoration(hintText: '192.168.1.20:8765  ·  https://…/revline-vag.pack'),
         ),
         const SizedBox(height: 10),
         const Text(
-          'Any folder with a Revline index.json: your desktop (serve-packs.bat), your NAS, or a private web server. '
-          'Keep personal-use packs on private sources.',
+          'A source is any folder with a Revline index.json — your desktop (serve-packs.bat), your NAS or a private '
+          'server — and offers updates. A link straight to a .pack file (also Google Drive, Dropbox or GitHub share '
+          'links) installs that one file. Keep personal-use packs on private storage.',
           style: TextStyle(fontSize: 12.5),
         ),
       ]),
@@ -59,8 +60,18 @@ Future<void> _addSource(BuildContext context) async {
     ),
   );
   if (url == null || url.trim().isEmpty || !context.mounted) return;
+  final repo = context.read<PackRepository>();
+  if (PackRepository.looksLikePackLink(url)) {
+    try {
+      final m = await repo.installFromLink(url);
+      if (context.mounted) _snack(context, 'Installed ${m.title} pack (${m.version})');
+    } catch (e) {
+      if (context.mounted) _snack(context, '$e'.replaceFirst('PackFormatException: ', ''));
+    }
+    return;
+  }
   try {
-    final s = await context.read<PackRepository>().addSource(url);
+    final s = await repo.addSource(url);
     if (context.mounted) _snack(context, 'Added ${s.name.isEmpty ? s.url : s.name}: ${s.packs.length} packs');
   } catch (e) {
     if (context.mounted) _snack(context, '$e'.replaceFirst('PackFormatException: ', ''));
@@ -134,7 +145,17 @@ class DataPacksView extends StatelessWidget {
               ],
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(onPressed: () => _addSource(context), icon: const Icon(Icons.add_rounded), label: const Text('Add source')),
+                child: packs.linkBusy
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(children: [
+                          Expanded(child: LinearProgressIndicator(value: packs.linkProgress)),
+                          const SizedBox(width: 10),
+                          Text('Downloading pack…', style: TextStyle(color: t.muted, fontSize: 13)),
+                        ]),
+                      )
+                    : TextButton.icon(
+                        onPressed: () => _addSource(context), icon: const Icon(Icons.add_rounded), label: const Text('Add source or link')),
               ),
               if (packs.lastError != null)
                 Padding(padding: const EdgeInsets.only(top: 8), child: Text(packs.lastError!, style: TextStyle(color: t.danger))),

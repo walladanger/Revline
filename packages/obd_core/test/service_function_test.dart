@@ -1,0 +1,150 @@
+import 'dart:convert';
+
+import 'package:obd_core/obd_core.dart';
+import 'package:test/test.dart';
+
+ServiceFunction demo(String slot) => demoServiceFunctions.firstWhere((f) => f.slot == slot);
+
+final sent = <String>[];
+
+Future<(ObdClient, DemoElm327)> demoCar() async {
+  final elm = DemoElm327();
+  final client = ObdClient(DemoTransport(elm: elm, latency: const Duration(milliseconds: 1)));
+  await client.connect();
+  sent.clear();
+  client.session.traffic.listen((t) {
+    if (t.dir == TrafficDir.tx) sent.add(t.text);
+  });
+  return (client, elm);
+}
+
+void main() {
+  group('gates', () {
+    test('unknown readings fail safe', () {
+      final g = checkGates(const ServiceRequirements(), ServiceConditions(at: DateTime(2026)));
+      expect(gatesPass(g), isFalse);
+      expect(g.where((c) => c.ok == null), isNotEmpty);
+    });
+
+    test('engine off, parked, healthy battery passes; low battery or running engine fails', () {
+      ServiceConditions c({double rpm = 0, double kmh = 0, double volts = 12.6}) =>
+          ServiceConditions(rpm: rpm, kmh: kmh, volts: volts, at: DateTime(2026));
+      const r = ServiceRequirements();
+      expect(gatesPass(checkGates(r, c())), isTrue);
+      expect(gatesPass(checkGates(r, c(rpm: 780))), isFalse);
+      expect(gatesPass(checkGates(r, c(kmh: 12))), isFalse);
+      expect(gatesPass(checkGates(r, c(volts: 11.7))), isFalse);
+      expect(gatesPass(checkGates(const ServiceRequirements(needsStn: true), c())), isFalse);
+    });
+  });
+
+  group('runner on the demo car', () {
+    test('refuses to start with the engine running and writes nothing', () async {
+      final (client, elm) = await demoCar();
+      final run = await runServiceFunction(client.session, demo('oil_reset'));
+      expect(run.blocked, isTrue);
+      expect(run.success, isFalse);
+      expect(elm.oilServiceKm, 640);
+      expect(sent.where((t) => t.startsWith('2E')), isEmpty);
+      await client.disconnect();
+    });
+
+    test('oil reset, inspection reset, battery registration with read-back', () async {
+      final (client, elm) = await demoCar();
+      elm.engineRunning = false;
+      final lines = <String>[];
+      final oil = await runServiceFunction(client.session, demo('oil_reset'), onLog: (l) => lines.add(l.text));
+      expect(oil.success, isTrue, reason: lines.join('\n'));
+      expect(elm.oilServiceKm, 15000);
+      expect(lines, contains('OK — 15000'));
+
+      expect((await runServiceFunction(client.session, demo('inspection_reset'))).success, isTrue);
+      expect(elm.inspectionKm, 30000);
+
+      final bat = await runServiceFunction(client.session, demo('battery_register'));
+      expect(bat.success, isTrue);
+      expect(elm.batteryData, [0x01, 0x46, 0x00]);
+      expect(bat.log.map((l) => l.text), contains('OK — 014600'));
+
+      // Back to normal OBD addressing afterwards.
+      expect(elm.txHeader, '7DF');
+      expect((await client.readPids([pidById[0x0D]!]))[0x0D], isNotNull);
+      await client.disconnect();
+    });
+
+    test('EPB open then close survives "response pending" and checks the result', () async {
+      final (client, elm) = await demoCar();
+      elm.engineRunning = false;
+      final open = await runServiceFunction(client.session, demo('epb_open'));
+      expect(open.success, isTrue, reason: open.log.map((l) => l.text).join('\n'));
+      expect(elm.epbState, 'open');
+      final close = await runServiceFunction(client.session, demo('epb_close'));
+      expect(close.success, isTrue);
+      expect(elm.epbState, 'closed');
+      await client.disconnect();
+    });
+
+    test('a refused step stops the run and names the reason', () async {
+      final (client, elm) = await demoCar();
+      elm.engineRunning = false;
+      final bad = ServiceFunction.fromJson({
+        'id': 'bad', 'slot': 'oil_reset', 'title': 'Skips the session', 'source': 'demo', 'verified': true,
+        'module': {'address': '17', 'name': 'Instrument cluster', 'tx': '714', 'rx': '77E'},
+        'steps': [
+          {'say': 'Write without extended session', 'req': '2E22030000', 'expect': '6E2203'},
+          {'say': 'Never sent', 'req': '2E22040000', 'expect': '6E2204'},
+        ],
+      });
+      final run = await runServiceFunction(client.session, bad);
+      expect(run.success, isFalse);
+      expect(run.log.map((l) => l.text), contains(startsWith('Refused: Service not supported in the active session')));
+      expect(sent, contains('2E22030000'));
+      expect(sent, isNot(contains('2E22040000')));
+      expect(elm.oilServiceKm, 640);
+      await client.disconnect();
+    });
+
+    test('pack procedures never run on the demo car; unverified never run at all', () async {
+      final (client, elm) = await demoCar();
+      elm.engineRunning = false;
+      final pack = ServiceFunction.fromJson({
+        'id': 'p', 'slot': 'oil_reset', 'title': 'x', 'source': 'manual:test', 'verified': true,
+        'module': {'address': '17', 'name': 'Cluster', 'tx': '714', 'rx': '77E'},
+        'steps': [{'say': 's', 'req': '1003', 'expect': '5003'}],
+      });
+      expect(serviceRefusal(client.session, pack), contains('real cars'));
+      expect(() => runServiceFunction(client.session, pack), throwsStateError);
+      final unverified = ServiceFunction.fromJson({...{'id': 'u', 'source': 'demo', 'verified': false}, 'module': {'tx': '714', 'rx': '77E'}});
+      expect(serviceRefusal(client.session, unverified), contains('not marked verified'));
+      await client.disconnect();
+    });
+  });
+
+  test('packs carry service procedures, manual guides and specs', () {
+    final pack = DataPack.parse(jsonEncode({
+      'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'vag', 'make': 'VAG', 'title': 'VW', 'version': '1', 'wmi': ['WVW']},
+      'service': [
+        {
+          'id': 'cc_oil', 'slot': 'oil_reset', 'title': 'Oil reset', 'source': 'manual:CC.pdf p.12', 'verified': false,
+          'models': ['an'],
+          'module': {'address': '17', 'name': 'Cluster', 'tx': '714', 'rx': '77E'},
+          'steps': [{'say': 'Session', 'req': '10 03', 'expect': '50 03'}],
+        },
+      ],
+      'guides': [
+        {'slot': 'epb_open', 'title': 'Replacing rear pads', 'steps': ['Switch ignition on', 'Run retract'], 'cautions': ['Chock wheels'], 'source': 'CC.pdf p.40'},
+      ],
+      'specs': [
+        ['Brakes', 'Rear calliper bolt', '35 Nm', 'CC.pdf p.41'],
+      ],
+    }));
+    final f = pack.services.single;
+    expect(f.steps.single.request, '1003');
+    expect(f.verified, isFalse);
+    expect(pack.servicesFor('oil_reset', 'WVWBN7AN7EE512345'), hasLength(1));
+    expect(pack.servicesFor('oil_reset', 'WVWZZZ3CZEE512345'), isEmpty);
+    expect(pack.guidesFor('epb_open').single.cautions, ['Chock wheels']);
+    expect(pack.count(RefKind.specs), 1);
+    expect(pack.search(RefKind.specs, 'calliper').single.title, 'Rear calliper bolt: 35 Nm');
+  });
+}

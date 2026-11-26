@@ -166,6 +166,71 @@ class PackRepository extends ChangeNotifier {
 
   Future<PackMeta> installFile(String path) async => installBytes(await readFileBytes(path));
 
+  /// Turn a share link into a direct download: Google Drive, Dropbox and
+  /// GitHub "blob" pages; anything else is used as-is.
+  static Uri directPackUrl(String raw) {
+    var u = raw.trim();
+    if (!u.contains('://')) u = 'https://$u';
+    final uri = Uri.parse(u);
+    final host = uri.host.toLowerCase();
+    if (host == 'drive.google.com') {
+      final m = RegExp(r'/file/d/([^/]+)').firstMatch(uri.path);
+      final id = m?.group(1) ?? uri.queryParameters['id'];
+      if (id != null) return Uri.https('drive.google.com', '/uc', {'export': 'download', 'id': id});
+    }
+    if (host.endsWith('dropbox.com')) {
+      return uri.replace(queryParameters: {...uri.queryParameters, 'dl': '1'});
+    }
+    if (host == 'github.com') {
+      final seg = uri.pathSegments;
+      if (seg.length > 4 && seg[2] == 'blob') {
+        return Uri.https('raw.githubusercontent.com', '/${seg[0]}/${seg[1]}/${seg.sublist(3).join('/')}');
+      }
+    }
+    return uri;
+  }
+
+  /// True when [raw] looks like a single pack file rather than a source folder.
+  static bool looksLikePackLink(String raw) {
+    final l = raw.trim().toLowerCase();
+    final path = l.split('?').first;
+    return path.endsWith('.pack') ||
+        l.contains('drive.google.com/') ||
+        l.contains('dropbox.com/') ||
+        (l.contains('github.com/') && l.contains('/blob/'));
+  }
+
+  /// Progress of an "Install from link" download (null = unknown size).
+  double? linkProgress;
+  bool linkBusy = false;
+
+  /// Download one `.pack` from any URL (web server, NAS, Drive, Dropbox …),
+  /// check it really is a Revline pack, and install it.
+  Future<PackMeta> installFromLink(String raw) async {
+    if (!supported) throw PackFormatException('Data packs are not available on this platform.');
+    linkBusy = true;
+    linkProgress = null;
+    lastError = null;
+    notifyListeners();
+    try {
+      final bytes = await httpGetBytes(directPackUrl(raw), onProgress: (got, total) {
+        linkProgress = total == null || total == 0 ? null : (got / total).clamp(0.0, 1.0);
+        notifyListeners();
+      });
+      if (bytes.length > 2 && bytes[0] == 0x3C) {
+        // '<' — an HTML page (sign-in, sharing or virus-scan notice), not the file.
+        throw PackFormatException('That link opened a web page, not the pack file. Make the file link-shareable, or download it and use Install from file.');
+      }
+      return await installBytes(bytes);
+    } catch (e) {
+      lastError = e is PackFormatException ? e.message : 'Download failed: $e';
+      rethrow;
+    } finally {
+      linkBusy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> remove(String id) async {
     final p = installed.remove(id);
     if (p != null) await deleteFile(p.path);

@@ -40,7 +40,21 @@ class DemoElm327 {
     '714': _DemoModule('77E', '3AA920870B', '0207', 'H08', 'KOMBI', '0D1F0400E0', []),
     '710': _DemoModule('77A', '7N0907530', '1204', 'H07', 'J533 Gateway', '', []),
     '70E': _DemoModule('778', '3AA937049C', '0262', 'H52', 'BCM PQ46', '18A00A042C0D0480', [(0x90, 0x52, 0x13, 0x08)]),
+    '752': _DemoModule('7BC', '3AA907801A', '0410', 'H11', 'EPB PQ46', '', []),
   };
+
+  /// Demo-only: switch the simulated engine off so service functions can run.
+  /// With the engine off the car coasts to a stop and RPM reads 0.
+  bool engineRunning = true;
+
+  // Simulated service state (demo identifiers, not real VW values).
+  final _sessions = <String, int>{}; // module tx → active UDS session
+  int oilServiceKm = 640;
+  int inspectionKm = 2150;
+  String epbState = 'closed';
+  List<int> batteryData = [0x01, 0x3C, 0x00]; // type 01, 60 Ah
+  bool throttleAdapted = false;
+  final _routineDone = <String>{};
 
   // Simulated vehicle state.
   double _speed = 0; // km/h
@@ -56,6 +70,7 @@ class DemoElm327 {
 
   /// Throttle follows a repeating 40 s drive cycle: idle → pull → cruise → WOT → coast.
   double get throttle {
+    if (!engineRunning) return 0;
     final p = _t % 40;
     final wobble = 2 * math.sin(_t * 1.7);
     if (p < 5) return 0;
@@ -85,6 +100,7 @@ class DemoElm327 {
   }
 
   double get rpm {
+    if (!engineRunning) return 0;
     if (_speed < 3) return 780 + 20 * math.sin(_t * 3);
     const ratios = [0, 115.0, 64.0, 43.0, 33.0, 26.5, 22.0];
     return (_speed * ratios[_gear]).clamp(900, 6800);
@@ -120,6 +136,7 @@ class DemoElm327 {
     switch (c) {
       case 'Z':
         txHeader = '7DF';
+        _sessions.clear();
         echo = true;
         linefeeds = false;
         spaces = true;
@@ -165,7 +182,7 @@ class DemoElm327 {
   List<String> _obd(String cmd) {
     final mode = cmd.substring(0, 2);
     final uds = udsModules[txHeader];
-    if (txHeader != '7DF' && (mode == '22' || mode == '19' || mode == '3E')) {
+    if (txHeader != '7DF' && const {'10', '22', '19', '2E', '31', '3E'}.contains(mode)) {
       if (uds == null) return const []; // nothing at this address
       return _udsReply(uds, cmd);
     }
@@ -320,7 +337,63 @@ class DemoElm327 {
   List<String> _udsReply(_DemoModule m, String cmd) {
     List<int> ascii(String s) => s.codeUnits;
     List<int> hex(String s) => [for (var i = 0; i + 1 < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)];
+    List<int> u16(int v) => [(v >> 8) & 0xFF, v & 0xFF];
+    List<String> neg(int sid, int nrc) => _isoTp(m.rx, [0x7F, sid, nrc]);
+    final extended = (_sessions[txHeader] ?? 1) == 3;
+    final parked = rpm < 50 && _speed < 1;
     if (cmd.startsWith('3E')) return _isoTp(m.rx, [0x7E, 0x00]);
+    if (cmd.startsWith('10')) {
+      if (cmd.length < 4) return neg(0x10, 0x13);
+      final sub = int.parse(cmd.substring(2, 4), radix: 16);
+      if (sub != 1 && sub != 3) return neg(0x10, 0x12);
+      _sessions[txHeader] = sub;
+      return _isoTp(m.rx, [0x50, sub, 0x00, 0x32, 0x01, 0xF4]);
+    }
+    if (cmd.startsWith('2E')) {
+      if (cmd.length < 8) return neg(0x2E, 0x13);
+      if (!extended) return neg(0x2E, 0x7F);
+      if (!parked) return neg(0x2E, 0x22);
+      final did = cmd.substring(2, 6);
+      final body = hex(cmd.substring(6));
+      switch ((txHeader, did)) {
+        case ('714', '2203'):
+          oilServiceKm = 15000;
+        case ('714', '2204'):
+          inspectionKm = 30000;
+        case ('710', '04F2'):
+          if (body.length != 3) return neg(0x2E, 0x13);
+          batteryData = body;
+        default:
+          return neg(0x2E, 0x31);
+      }
+      return _isoTp(m.rx, [0x6E, ...hex(did)]);
+    }
+    if (cmd.startsWith('31')) {
+      if (cmd.length < 8) return neg(0x31, 0x13);
+      if (!extended) return neg(0x31, 0x7F);
+      final sub = cmd.substring(2, 4);
+      final rid = cmd.substring(4, 8);
+      final key = '$txHeader:$rid';
+      final known = const {'752:0320', '752:0321', '7E0:0060'}.contains(key);
+      if (!known) return neg(0x31, 0x31);
+      if (sub == '03') {
+        if (!_routineDone.contains(key)) return neg(0x31, 0x24);
+        return _isoTp(m.rx, [0x71, 0x03, ...hex(rid), 0x00]); // 00 = completed OK
+      }
+      if (sub != '01') return neg(0x31, 0x12);
+      if (!parked) return neg(0x31, 0x22);
+      switch (key) {
+        case '752:0320':
+          epbState = 'open';
+        case '752:0321':
+          epbState = 'closed';
+        case '7E0:0060':
+          throttleAdapted = true;
+      }
+      _routineDone.add(key);
+      // The motors take a moment: answer "response pending" first, like a real module.
+      return [...neg(0x31, 0x78), ..._isoTp(m.rx, [0x71, 0x01, ...hex(rid)])];
+    }
     if (cmd.startsWith('19')) {
       return _isoTp(m.rx, [0x59, 0x02, 0xFF, for (final d in m.dtcs) ...[d.$1, d.$2, d.$3, d.$4]]);
     }
@@ -331,6 +404,9 @@ class DemoElm327 {
       'F191' => ascii(m.hw),
       'F197' => ascii(m.name),
       '0600' => m.coding.isEmpty ? null : hex(m.coding),
+      '2203' when txHeader == '714' => u16(oilServiceKm),
+      '2204' when txHeader == '714' => u16(inspectionKm),
+      '04F2' when txHeader == '710' => batteryData,
       _ => null,
     };
     if (data == null) return _isoTp(m.rx, [0x7F, 0x22, 0x31]); // requestOutOfRange

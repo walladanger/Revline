@@ -1,5 +1,18 @@
 # Revline changelog
 
+## 0.1.5 — 2026-11-26
+**Service functions** (new Service screen; More → Service functions on phones): oil service reset, inspection reset, electronic parking brake *retract for pad change* and *close — normal operation*, battery registration, throttle body adaptation.
+- Procedures are data: real cars run only procedures that the active data pack lists **and marks verified**; the demo car runs a built-in demo set against simulated modules (cluster 17, EPB 53, gateway 19, engine 01). Nothing is guessed.
+- Safety gates enforced in the core runner, not just the UI: ignition on, engine off (RPM < 50), car stationary, battery ≥ 12.0 V (configurable per procedure), optional STN-adapter requirement. Fresh readings are taken right before every run; unknown values fail safe.
+- Confirm dialog lists the warning and every step with its exact request; a tick-box is required.
+- Each step states the expected answer; any other answer stops the run (negative responses named, "response pending" handled). The module is always returned to the default session and OBD addressing restored.
+- Live run log per card; "Manual notes" per card when the pack carries workshop-manual guides for that function.
+- Demo car: switch the simulated engine off/on from the Service screen.
+
+**Pack format additions** (schema 1, optional keys — older apps ignore them): `service` (scripted procedures), `guides` (manual instructions + cautions + source page), `specs` (`[topic, item, value, source]`, searchable in the reference browser).
+
+**Install from link**: Settings → Data packs → *Add source or link* accepts a direct link to a `.pack` (web server, NAS, Google Drive / Dropbox / GitHub share links are converted to direct downloads); refuses HTML sign-in pages.
+
 ## 0.1.4 — 2026-11-26
 **Data packs** — per-make databases installed into the base app (VW now; Honda, Toyota … later) and picked automatically from the car's VIN.
 - Pack store (Settings → Data packs): add a source (any URL serving a Revline `index.json` — your desktop, NAS or private server), download with progress, SHA-256 verify, install, update detection, remove; or install a downloaded `.pack` file. When a connected car's VIN matches a pack you don't have, Revline offers it.

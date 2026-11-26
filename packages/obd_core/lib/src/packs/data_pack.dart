@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import '../uds/service_function.dart';
+
 const packFormat = 'revline-pack';
 const packIndexFormat = 'revline-pack-index';
 const packSchema = 1;
@@ -114,7 +116,7 @@ class PackIndex {
   }
 }
 
-enum RefKind { codes, adaptations, outputTests, coding, models, formulas }
+enum RefKind { codes, adaptations, outputTests, coding, models, formulas, specs }
 
 extension RefKindX on RefKind {
   String get label => switch (this) {
@@ -124,6 +126,7 @@ extension RefKindX on RefKind {
         RefKind.coding => 'Coding',
         RefKind.models => 'Models',
         RefKind.formulas => 'Formulas',
+        RefKind.specs => 'Specs',
       };
 }
 
@@ -142,7 +145,16 @@ class DataPack {
         _adaptation = [for (final r in (j['adaptation'] as List? ?? const [])) r as List],
         _actuator = [for (final r in (j['actuator'] as List? ?? const [])) r as List],
         _coding = [for (final r in (j['coding'] as List? ?? const [])) r as List],
-        _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List];
+        _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List],
+        _specs = [for (final r in (j['specs'] as List? ?? const [])) r as List],
+        services = [
+          for (final r in (j['service'] as List? ?? const []))
+            if (r is Map<String, dynamic>) ServiceFunction.fromJson(r)
+        ],
+        guides = [
+          for (final r in (j['guides'] as List? ?? const []))
+            if (r is Map<String, dynamic>) ServiceGuide.fromJson(r)
+        ];
 
   static Map<String, List<List>> _modelMap(Object? rows) {
     final out = <String, List<List>>{};
@@ -157,6 +169,21 @@ class DataPack {
   final Map<String, String> _obd;
   final Map<String, List<List>> _models;
   final List<List> _adaptation, _actuator, _coding, _formulas;
+
+  /// Manual-derived specifications: [topic, item, value, source].
+  final List<List> _specs;
+
+  /// Scripted service functions (EPB, service reset, battery …).
+  final List<ServiceFunction> services;
+
+  /// Workshop-manual instructions keyed to a service slot or topic.
+  final List<ServiceGuide> guides;
+
+  /// Verified procedures for [slot] that apply to [vin].
+  List<ServiceFunction> servicesFor(String slot, String? vin) =>
+      [for (final f in services) if (f.slot == slot && f.appliesToVin(vin)) f];
+
+  List<ServiceGuide> guidesFor(String slot) => [for (final g in guides) if (g.slot == slot) g];
 
   static Map<String, String> _codeMap(Object? rows) {
     final out = <String, String>{};
@@ -201,6 +228,7 @@ class DataPack {
         RefKind.coding => _coding.length,
         RefKind.models => _models.values.fold(0, (a, b) => a + b.length),
         RefKind.formulas => _formulas.length,
+        RefKind.specs => _specs.length,
       };
 
   /// Case-insensitive search; every word in [query] must appear.
@@ -247,6 +275,12 @@ class DataPack {
       case RefKind.formulas:
         for (final r in _formulas) {
           add('${r[1]}', 'Formula ${r[0]}');
+          if (out.length >= limit) break;
+        }
+      case RefKind.specs:
+        for (final r in _specs) {
+          final src = r.length > 3 && r[3] != null ? ' · ${r[3]}' : '';
+          add('${r[1]}: ${r[2]}', '${r[0]}$src');
           if (out.length >= limit) break;
         }
     }

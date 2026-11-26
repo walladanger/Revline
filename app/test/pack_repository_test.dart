@@ -61,6 +61,10 @@ void main() {
           }));
       } else if (req.uri.path.endsWith('revline-vag.pack')) {
         req.response.add(served);
+      } else if (req.uri.path.endsWith('share.html')) {
+        req.response
+          ..headers.contentType = ContentType.html
+          ..write('<!doctype html><title>Sign in</title>');
       } else {
         req.response.statusCode = 404;
       }
@@ -131,5 +135,27 @@ void main() {
     await again.remove('vag');
     expect(again.installed, isEmpty);
     expect(Directory('${tmp.path}/packs').listSync().whereType<File>().where((f) => f.path.endsWith('.pack')), isEmpty);
+  });
+
+  test('install from a direct link; share links become direct downloads; web pages are refused', () async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = PackRepository(await SharedPreferences.getInstance());
+    await repo.init();
+
+    expect(PackRepository.looksLikePackLink('http://nas.local/packs/revline-vag.pack'), isTrue);
+    expect(PackRepository.looksLikePackLink('192.168.1.20:8765'), isFalse);
+    expect(PackRepository.directPackUrl('https://drive.google.com/file/d/AbC123/view?usp=sharing').toString(),
+        'https://drive.google.com/uc?export=download&id=AbC123');
+    expect(PackRepository.directPackUrl('https://www.dropbox.com/s/xyz/revline-vag.pack?dl=0').queryParameters['dl'], '1');
+    expect(PackRepository.directPackUrl('https://github.com/me/packs/blob/main/revline-vag.pack').toString(),
+        'https://raw.githubusercontent.com/me/packs/main/revline-vag.pack');
+
+    final m = await repo.installFromLink('http://127.0.0.1:${server.port}/files/revline-vag.pack');
+    expect(m.id, 'vag');
+    expect(repo.installed['vag'], isNotNull);
+    expect(repo.linkBusy, isFalse);
+
+    await expectLater(repo.installFromLink('http://127.0.0.1:${server.port}/share.html'), throwsA(isA<PackFormatException>()));
+    expect(repo.lastError, contains('web page'));
   });
 }

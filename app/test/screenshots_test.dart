@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
@@ -17,6 +18,7 @@ import 'package:revline/data/repositories/link_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
 import 'package:revline/data/repositories/pack_repository.dart';
 import 'package:revline/ui/features/packs/packs_view.dart';
+import 'package:revline/ui/features/service/service_view.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
@@ -194,6 +196,57 @@ void main() {
     await tester.enterText(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'TextField'), 'start stop');
     await tester.pump(const Duration(milliseconds: 300));
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_reference.png'));
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('vw service screens', (tester) async {
+    final (settings, vehicle, _) = await boot(tester, const Size(1280, 820));
+    settings.setPreset(Presets.studio);
+    final tmp = Directory.systemTemp.createTempSync('shots_service');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => tmp.path);
+    // Test fixture only: shows where manual notes appear. Real notes come from the owner's manuals.
+    final pack = gzip.encode(utf8.encode(jsonEncode({
+      'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'vag', 'make': 'VAG', 'title': 'Volkswagen Group',
+        'version': '2026.11.26', 'wmi': ['WVW']},
+      'guides': [
+        {'slot': 'epb_open', 'title': 'Sample manual note (test fixture)',
+         'cautions': ['Cautions from your workshop manual appear here.'],
+         'steps': ['Manual steps appear here, in order.', 'Each note keeps its page reference.'],
+         'source': 'sample.pdf p.1'},
+      ],
+    })));
+    await tester.runAsync(() async {
+      await packs.installBytes(pack);
+      packs.setVin(DemoElm327.vin);
+      vehicle.setDemoEngine(false);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await vehicle.checkServiceConditions();
+      await vehicle.runService(demoServiceFunctions.firstWhere((f) => f.slot == 'oil_reset'));
+    });
+    await go(tester, 'Service');
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service.png'));
+    final list = find.descendant(
+        of: find.byType(ServiceView), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable'));
+    await tester.scrollUntilVisible(find.text('Manual notes'), 200, scrollable: list.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Manual notes'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.text('Battery registration'), 200, scrollable: list.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_epb.png'));
+    final epbRun = find.byKey(const ValueKey('run-epb_open'));
+    await tester.ensureVisible(epbRun);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(epbRun);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await tester.tap(find.textContaining('I’ve read the warning'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_confirm.png'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
     await tester.runAsync(() => vehicle.disconnect());
     await tester.pump(const Duration(seconds: 1));
   });
