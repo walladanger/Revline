@@ -46,6 +46,8 @@ dependencies:
   obd_core:
     path: ../packages/obd_core
   flutter_local_notifications: ^23.0.3
+  file_selector: ^1.1.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

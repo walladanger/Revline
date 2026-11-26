@@ -76,9 +76,18 @@ String dtcSystem(String code) => switch (code[0]) {
       _ => 'Unknown',
     };
 
+/// Extra text sources consulted before the built-in table — installed data
+/// packs register here (make-specific wording first, then generic).
+typedef DtcTextLookup = String? Function(String code);
+final List<DtcTextLookup> dtcTextLookups = [];
+
 /// Built-in descriptions for the most common generic codes. Unknown codes fall
 /// back to a category description derived from the code's structure.
 String describeDtc(String code) {
+  for (final lookup in dtcTextLookups) {
+    final t = lookup(code);
+    if (t != null && t.isNotEmpty) return t;
+  }
   final known = _common[code];
   if (known != null) return known;
   final misfire = RegExp(r'^P030([1-9])$|^P031([0-2])$').firstMatch(code);

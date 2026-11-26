@@ -28,6 +28,20 @@ class DemoElm327 {
   bool spaces = true;
   bool headers = false;
 
+  /// Request header set with ATSH (7DF = functional OBD broadcast).
+  String txHeader = '7DF';
+
+  /// Simulated VW-group UDS control modules: request id → (response id, data).
+  static const udsModules = <String, _DemoModule>{
+    '7E0': _DemoModule('7E8', '06J906027DN', '8270', 'H13', 'MED17.5.2', '0100250A2D07600000', [(0x01, 0x71, 0x00, 0x09), (0x04, 0x20, 0x00, 0x08)]),
+    '7E1': _DemoModule('7E9', '02E300051T', '4108', 'H01', 'GSG DQ250-6F', '0000000000000000', []),
+    '713': _DemoModule('77D', '3AA614109AF', '0130', 'H03', 'ESP MK60EC1', '00A01E3C00620F', [(0xC1, 0x00, 0x87, 0x28)]),
+    '715': _DemoModule('77F', '3AA959655', '0712', 'H05', 'AirbagVW10', '12341200001410', []),
+    '714': _DemoModule('77E', '3AA920870B', '0207', 'H08', 'KOMBI', '0D1F0400E0', []),
+    '710': _DemoModule('77A', '7N0907530', '1204', 'H07', 'J533 Gateway', '', []),
+    '70E': _DemoModule('778', '3AA937049C', '0262', 'H52', 'BCM PQ46', '18A00A042C0D0480', [(0x90, 0x52, 0x13, 0x08)]),
+  };
+
   // Simulated vehicle state.
   double _speed = 0; // km/h
   double _distanceKm = 0;
@@ -99,8 +113,13 @@ class DemoElm327 {
   }
 
   String _at(String c) {
+    if (c.startsWith('SH')) {
+      txHeader = c.substring(2);
+      return 'OK';
+    }
     switch (c) {
       case 'Z':
+        txHeader = '7DF';
         echo = true;
         linefeeds = false;
         spaces = true;
@@ -145,6 +164,11 @@ class DemoElm327 {
   /// Returns formatted lines for the request, or [] for NO DATA.
   List<String> _obd(String cmd) {
     final mode = cmd.substring(0, 2);
+    final uds = udsModules[txHeader];
+    if (txHeader != '7DF' && (mode == '22' || mode == '19' || mode == '3E')) {
+      if (uds == null) return const []; // nothing at this address
+      return _udsReply(uds, cmd);
+    }
     var rest = cmd.substring(2);
     // Optional trailing "expected responses" digit (e.g. 010C1).
     if (mode == '01' && rest.length.isOdd) rest = rest.substring(0, rest.length - 1);
@@ -293,6 +317,26 @@ class DemoElm327 {
     }
   }
 
+  List<String> _udsReply(_DemoModule m, String cmd) {
+    List<int> ascii(String s) => s.codeUnits;
+    List<int> hex(String s) => [for (var i = 0; i + 1 < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)];
+    if (cmd.startsWith('3E')) return _isoTp(m.rx, [0x7E, 0x00]);
+    if (cmd.startsWith('19')) {
+      return _isoTp(m.rx, [0x59, 0x02, 0xFF, for (final d in m.dtcs) ...[d.$1, d.$2, d.$3, d.$4]]);
+    }
+    final id = cmd.substring(2);
+    final data = switch (id) {
+      'F187' => ascii(m.part),
+      'F189' => ascii(m.sw),
+      'F191' => ascii(m.hw),
+      'F197' => ascii(m.name),
+      '0600' => m.coding.isEmpty ? null : hex(m.coding),
+      _ => null,
+    };
+    if (data == null) return _isoTp(m.rx, [0x7F, 0x22, 0x31]); // requestOutOfRange
+    return _isoTp(m.rx, [0x62, int.parse(id.substring(0, 2), radix: 16), int.parse(id.substring(2), radix: 16), ...data]);
+  }
+
   List<int> _dtcPayload(int sid, List<String> codes) {
     final out = <int>[sid, codes.length];
     for (final c in codes) {
@@ -404,4 +448,18 @@ class DemoTransport implements ObdTransport {
     _connected = false;
     if (!_done.isCompleted) _done.complete();
   }
+}
+
+
+class _DemoModule {
+  const _DemoModule(this.rx, this.part, this.sw, this.hw, this.name, this.coding, this.dtcs);
+  final String rx;
+  final String part;
+  final String sw;
+  final String hw;
+  final String name;
+  final String coding;
+
+  /// (DTC high, DTC mid, failure type, status) — e.g. 01 71 00 = P0171.
+  final List<(int, int, int, int)> dtcs;
 }
