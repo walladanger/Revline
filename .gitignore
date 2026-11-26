@@ -8,3 +8,6 @@ build/
 **/android/local.properties
 **/ios/Pods/
 **/.flutter-plugins*
+
+# Golden-test failure diffs
+**/test/failures/
