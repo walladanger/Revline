@@ -88,8 +88,19 @@ class RedactPass {
     final seen = <String>{};
     for (final n in notes) {
       if (!_kinds.contains(n.kind)) continue;
-      final key = n.value.toLowerCase();
+      final mac = n.stem == 'MAC' ? _macKey(n.value) : null;
+      final key =
+          mac ??
+          (n.stem == 'VIN' ? n.value.toUpperCase() : n.value.toLowerCase());
       if (!seen.add(key)) continue;
+      if (mac != null) {
+        final b = [for (var i = 0; i < 12; i += 2) mac.substring(i ~/ 2 * 3, i ~/ 2 * 3 + 2)];
+        _rules
+          ..add(_rule(b.join(':'), n.stem, key, 17))
+          ..add(_rule(b.join('-'), n.stem, key, 17))
+          ..add(_rule(b.join(), n.stem, key, 12));
+        continue;
+      }
       _rules.add(_rule(RegExp.escape(n.value), n.stem, key, n.value.length));
       if (n.kind == RedactKind.vin && n.value.length == 17) {
         final bytes = n.value.codeUnits
@@ -128,6 +139,20 @@ class RedactPass {
     }
   }
 
+  /// `AA:BB:CC:DD:EE:FF` for a MAC written with `:`, `-` or no separator.
+  static String? _macKey(String v) {
+    final m = RegExp(r'^([0-9A-Fa-f]{2})(?:[:-]?([0-9A-Fa-f]{2})){5}$').hasMatch(v)
+        ? v.replaceAll(RegExp(r'[:-]'), '').toUpperCase()
+        : null;
+    if (m == null) return null;
+    return [for (var i = 0; i < 12; i += 2) m.substring(i, i + 2)].join(':');
+  }
+
+  static String _maskHex(Match m) {
+    final n = m[0]!.length;
+    return '**' * (n ~/ 2) + (n.isOdd ? '*' : '');
+  }
+
   static _Rule _rule(String source, String stem, String key, int length) =>
       _Rule(RegExp(source, caseSensitive: false), stem, key, length);
 
@@ -136,7 +161,9 @@ class RedactPass {
   );
   static final RegExp _vinOpen = RegExp(r'^TX 09 ?02');
   static const _transports = {'ble', 'classic', 'wifi', 'usb', 'serial'};
-  static final RegExp _hexByte = RegExp(r'\b[0-9A-Fa-f]{2}\b');
+  static final RegExp _hexRun = RegExp(
+    r'(?<![0-9A-Za-z])[0-9A-Fa-f]{2,}(?![0-9A-Za-z])',
+  );
   static final RegExp _vinPattern = RegExp(r'\b[A-HJ-NPR-Z0-9]{17}\b');
   static final RegExp _macPattern = RegExp(
     r'(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f]|[:-][0-9A-Fa-f])',
@@ -215,7 +242,7 @@ class RedactPass {
         '<SECRET>',
       );
     }
-    if (maskHex) s = s.replaceAll(_hexByte, '**');
+    if (maskHex) s = s.replaceAllMapped(_hexRun, _maskHex);
     final noted = _noted;
     if (noted != null) {
       s = s.replaceAllMapped(noted, (m) {

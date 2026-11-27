@@ -58,7 +58,7 @@ void main() {
     expect(out[0], endsWith('elm      TX 0902'));
     expect(out[1], endsWith('ble      <hidden: VIN reply>'));
     expect(out[2], endsWith('RX 0902 (40 ms)'));
-    expect(out.sublist(3, 5), ['  014', '  0: ** ** ** ** ** **']);
+    expect(out.sublist(3, 5), ['  ***', '  0: ** ** ** ** ** **']);
     expect(out[6], endsWith('rx 9 bytes 34 31 20 30 43'));
   });
 
@@ -183,5 +183,38 @@ void main() {
     expect(a.line('${p}BBBB-2 AAAA-1'), '${p}<DEV-1> <DEV-2>');
     final b = r.pass({RedactKind.adapterId});
     expect(b.line('${p}AAAA-1'), '${p}<DEV-1>');
+  });
+
+  test('noted MAC is one token whatever separator or case', () {
+    final r = Redactor()..note(RedactKind.adapterId, '00-1D-A5-68-98-8B', tag: 'MAC');
+    final pass = r.pass({RedactKind.adapterId});
+    expect(
+      pass.line('${p}00:1D:A5:68:98:8B and 00-1D-A5-68-98-8B and 001da568988b DEV_001DA568988B'),
+      '${p}<MAC-1> and <MAC-1> and <MAC-1> DEV_<MAC-1>',
+    );
+    expect(pass.line('${p}other 00:1D:A5:68:98:8C'), '${p}other <MAC-2>');
+    expect(pass.counts['MAC'], 2);
+  });
+
+  test('noted VIN and pattern VIN share a key', () {
+    final r = Redactor()..note(RedactKind.vin, '1hgcm82633a004352');
+    final pass = r.pass({RedactKind.vin});
+    expect(pass.line('${p}1HGCM82633A004352 1hgcm82633a004352'), '${p}<VIN-1> <VIN-1>');
+    expect(pass.counts['VIN'], 1);
+  });
+
+  test('VIN block RX continuation masks packed and spaced hex runs', () {
+    final pass = Redactor().pass({RedactKind.vin});
+    final out = pass.text([
+      '2026-11-27 14:31:05.100  V  elm      TX 0902',
+      '2026-11-27 14:31:05.140  V  elm      RX 0902 (40 ms)',
+      '  0: 490201575657',
+      '  1: 5A5A5A33435A45',
+      '  2: 5A5 12 words',
+    ].join('\n')).split('\n');
+    expect(out[1], endsWith('RX 0902 (40 ms)'));
+    expect(out[2], '  0: ************');
+    expect(out[3], '  1: **************');
+    expect(out[4], '  2: *** ** words');
   });
 }
