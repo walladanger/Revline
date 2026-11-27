@@ -26,7 +26,6 @@ Car people juggle three kinds of tool: a phone OBD2 scanner (Car Scanner, Torque
 | Manufacturer UDS coding/adaptations (VAG long coding etc.) | Needs STN-class adapters, backups and undo; later |
 | SFD/SGW unlocks, immobiliser, odometer edits, emissions-defeat tuning | Never. We detect and explain gated features; we don't bypass them |
 | Cloud accounts/sync | Local-first by design; LAN Link only |
-| USB serial adapters | v0.1.x. Plugin landscape is unstable (usb_serial is broken on AGP 9) |
 
 ## 4. Users & stories
 
@@ -52,7 +51,7 @@ Car people juggle three kinds of tool: a phone OBD2 scanner (Car Scanner, Torque
 ### P0 — must ship
 | # | Requirement | Acceptance |
 |---|---|---|
-| P0-1 | Transports: Demo, BLE (universal_ble), Classic SPP (Android), Wi-Fi TCP | Each connects, runs init, reaches the Live screen. Demo needs no hardware |
+| P0-1 | Transports: Demo, BLE (universal_ble), Classic SPP (Android; desktop via the OS serial port), Wi-Fi TCP (with Find), USB serial (Android OTG via usb-serial-for-android; desktop COM/tty via `serial_ffi`) with line-speed detection | Each connects, runs init, reaches the Live screen. Demo needs no hardware |
 | P0-2 | ELM init: ATZ E0 L0 S1 H1 AT1 SP0 → I, @1, RV → 0100 → DPN/DP | Protocol shown like "ISO 15765-4 (CAN 11/500)". Voltage pill updates every 5 s |
 | P0-3 | Supported-PID discovery (00/20/40… chain, union across ECUs) | "All sensors (N)" lists only supported PIDs |
 | P0-4 | Live: 4–8 gauge cards, tap to pick the PID, long-press to cycle the style; RPM LED bar; min/max; Hz | Cards show `--` until data arrives. Min/max can be reset |
@@ -103,9 +102,10 @@ Gauge styles (all presets): **Arc** (240° sweep from 150°, round caps, stroke 
 efi/ (repo "revline")
 ├─ packages/obd_core     pure Dart: transport iface, ElmSession, ISO-TP parser, PID table,
 │                        DTCs, VIN, Care math, Demo ELM327 emulator   (20 unit tests)
+├─ packages/serial_ffi   pure Dart (dart:ffi): Windows COM, Linux tty, macOS cu.* ports + listing
 ├─ packages/tune_core    (v0.2) msEnvelope, INI, MSQ, MLG
 └─ app/                  Flutter, MVVM per official guide (provider + ChangeNotifier)
-   lib/data/services     transports (ble, classic, wifi, demo), link server/client, storage
+   lib/data/services     transports (ble, classic, wifi, usb_otg, desktop serial, demo), link server/client, storage
    lib/data/repositories vehicle_repository (connection + polling + logging), care, settings
    lib/ui/core           tokens/presets, gauges, cards, shell (nav rail)
    lib/ui/features       connect, live, codes, vehicle, care, terminal, link, settings
@@ -135,5 +135,6 @@ Licensing: clean-room. OpenOBD (GPLv3), OBDGauge (GPLv2), FoxTune (GPLv3) and Li
 - **v0.1.5 (done):** Service screen — oil/inspection reset, EPB retract/close, battery registration, throttle adaptation; gated runner; pack `service`/`guides`/`specs`; install from link.
 - **v0.1.6 (done):** manufacturer maintenance schedule from packs into Care; VAG pack filled from the owner's VW CC manuals (guides, specs, MY 2014 USA schedule).
 - **v0.1.7 (done):** capture importer (candump, PCAN .trc, Android btsnoop for ELM over BLE/SPP, ELM transcripts) → unverified draft procedures in packs; read-only check of a draft's reads against the car; drive-cycle guide under Readiness; CC model code AN.
+- **v0.1.8 (done):** USB on Android (OTG) and desktop, Bluetooth Classic on desktop (OS serial ports), line-speed detection remembered per adapter, Wi-Fi Find + Android Wi-Fi pinning, CI builds for Windows / Linux / macOS / Android.
 - **Next:** first read-only real-car test (adapters, live data, codes, module scan); capture-and-verify loop for service procedures (Android HCI snoop for ELM-style apps, PCAN-USB listen-only on a splitter for OBDeleven/VCDS → import as draft → read-only replay → supervised run → mark verified); TP2.0 transport (STN/PCAN) for pre-MQB modules; decode CarApp LdsLib/Gfs*. Checkable roadmap: "Revline Roadmap" sheet (https://claude.ai/artifact/2zHJjyP5ANWKnaRxVQftAX); spec sheet: https://claude.ai/artifact/BDRbxW1G7QHXSNAfPmV2oF.
 - **v0.2:** `tune_core` + desktop tuner for Speeduino/rusEFI (TunerStudio-compatible INI/MSQ/MLG).

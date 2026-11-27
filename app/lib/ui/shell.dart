@@ -1,18 +1,23 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/repositories/care_repository.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
+import '../data/services/usb_otg.dart';
 import 'core/tokens.dart';
 import 'core/widgets/surfaces.dart';
 import 'features/care/care_view.dart';
 import 'features/codes/codes_view.dart';
 import 'features/connect/connect_sheet.dart';
+import 'features/connect/transport_specs.dart';
 import 'features/dash/dash_view.dart';
 import 'features/link/link_view.dart';
 import 'features/live/live_view.dart';
@@ -83,6 +88,38 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   Section current = Section.live;
   bool _wake = false;
+  StreamSubscription<OtgDevice>? _usbAttach;
+
+  @override
+  void initState() {
+    super.initState();
+    // Android: an OBD adapter plugged in over OTG offers a one-tap connect.
+    UsbOtg.ready().then((ok) {
+      if (ok && mounted) _usbAttach = UsbOtg.attached.listen(_onUsbAttached);
+    });
+  }
+
+  @override
+  void dispose() {
+    _usbAttach?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _onUsbAttached(OtgDevice d) async {
+    final v = context.read<VehicleRepository>();
+    if (!mounted || !d.supported || v.state == ConnState.connected || v.state == ConnState.connecting) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final b = prefs.getInt('baudChoice');
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text('${d.label} plugged in'),
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(
+        label: 'Connect',
+        onPressed: () => v.connect(otgSpec(d, repo: v, prefs: prefs, baud: baudChoices.contains(b) ? b : null)),
+      ),
+    ));
+  }
   static const wide = [
     Section.live, Section.codes, Section.vehicle, Section.service, Section.care,
     Section.dash, Section.terminal, Section.link, Section.settings,

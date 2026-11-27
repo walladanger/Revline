@@ -1,0 +1,130 @@
+# Builds every Revline version from the one Flutter codebase:
+#   Windows (zip), macOS (zipped .app), Linux (tar.gz), Android (APK).
+# Run it from GitHub → Actions → "Builds" → Run workflow, or push a v* tag.
+# Each finished run has the files under "Artifacts".
+name: Builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build macOS (macOS runners use 10x the free minutes)
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: obd_core tests
+        working-directory: packages/obd_core
+        run: dart pub get && dart test
+      - name: serial_ffi tests (real pty on Linux)
+        working-directory: packages/serial_ffi
+        run: dart pub get && dart test
+      - name: app tests (screenshots excluded; they are captures, not checks)
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test test/app_smoke_test.dart test/vehicle_repository_test.dart test/pack_repository_test.dart test/reminders_test.dart test/real_pack_test.dart test/transports_test.dart
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: serial_ffi tests on Windows
+        working-directory: packages/serial_ffi
+        run: dart pub get; dart test
+      - name: Build
+        working-directory: app
+        run: flutter build windows --release
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath Revline-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Revline-windows-x64
+          path: Revline-windows-x64.zip
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libbluetooth-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: app
+        run: flutter build linux --release
+      - name: Tar
+        run: tar -C app/build/linux/x64/release -czf Revline-linux-x64.tar.gz bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Revline-linux-x64
+          path: Revline-linux-x64.tar.gz
+
+  macos:
+    needs: test
+    if: github.event_name == 'push' || inputs.macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: app
+        run: flutter build macos --release
+      - name: 'Zip (unsigned, so the first launch needs right-click → Open)'
+        run: ditto -c -k --keepParent app/build/macos/Build/Products/Release/revline.app Revline-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Revline-macos
+          path: Revline-macos.zip
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: app
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Revline-android
+          path: app/build/app/outputs/flutter-apk/app-release.apk

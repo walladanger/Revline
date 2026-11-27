@@ -54,4 +54,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // USB OTG serial drivers: FTDI, CH340, CP210x, PL2303, CDC-ACM (MIT licence).
+    implementation("com.github.mik3y:usb-serial-for-android:v3.9.0")
 }

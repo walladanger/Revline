@@ -14,5 +14,11 @@
 	<true/>
 	<key>com.apple.security.device.camera</key>
 	<true/>
+	<!-- USB-serial and Bluetooth serial adapters (/dev/cu.*). -->
+	<key>com.apple.security.device.serial</key>
+	<true/>
+	<!-- Open/save files the user picks (data packs, logs). -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
 </dict>
 </plist>

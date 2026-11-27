@@ -1,0 +1,64 @@
+import 'package:obd_core/obd_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../data/repositories/vehicle_repository.dart';
+import '../../../data/services/platform/serial_bits.dart';
+import '../../../data/services/usb_otg.dart';
+
+/// Line speeds offered in "Setup & adapter options". null = detect.
+const baudChoices = <int?>[null, 9600, 19200, 38400, 57600, 115200, 230400, 500000];
+
+/// Builds the connection recipe for a serial adapter (OTG, desktop USB,
+/// desktop Bluetooth COM port). The speed that answered is remembered per
+/// adapter and tried first next time, so reconnects skip the probe.
+TransportSpec serialSpec({
+  required String label,
+  required String rememberKey,
+  required SerialLink Function() link,
+  required TransportKind kind,
+  required VehicleRepository repo,
+  required SharedPreferences prefs,
+  int? baud,
+  ObdProtocol? force,
+}) {
+  final key = 'baud:$rememberKey';
+  return TransportSpec(
+    label,
+    () => SerialObdTransport(
+      link(),
+      name: label,
+      kind: kind,
+      baud: baud,
+      // Read at every (re)connect so a speed found a moment ago is used.
+      preferredBaud: prefs.getInt(key),
+      onBaudFound: (b) => prefs.setInt(key, b),
+      onStatus: repo.reportProgress,
+    ),
+    forceProtocol: force,
+  );
+}
+
+TransportSpec otgSpec(OtgDevice d, {required VehicleRepository repo, required SharedPreferences prefs, int? baud, ObdProtocol? force}) =>
+    serialSpec(
+      label: d.label,
+      rememberKey: d.rememberKey,
+      link: () => UsbOtgLink(d),
+      kind: TransportKind.usb,
+      repo: repo,
+      prefs: prefs,
+      baud: baud,
+      force: force,
+    );
+
+TransportSpec desktopPortSpec(DesktopPort p,
+        {required VehicleRepository repo, required SharedPreferences prefs, int? baud, ObdProtocol? force}) =>
+    serialSpec(
+      label: p.label,
+      rememberKey: p.rememberKey,
+      link: () => createDesktopSerialLink(p.path),
+      kind: p.kind == DesktopPortKind.bluetooth ? TransportKind.bluetoothClassic : TransportKind.usb,
+      repo: repo,
+      prefs: prefs,
+      baud: baud,
+      force: force,
+    );

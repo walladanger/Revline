@@ -126,8 +126,21 @@ class ElmSession {
     }
     _rx.clear();
     final w = _waiting = Completer<String>();
+    // If the link drops later, attach() fails this waiter. Nobody may be
+    // listening by then (the write failed, or we timed out), and that must
+    // not surface as an unhandled error.
+    w.future.ignore();
     _traffic.add(TrafficEntry(TrafficDir.tx, cmd));
-    await transport.write(Uint8List.fromList(ascii.encode('$cmd\r')));
+    try {
+      await transport.write(Uint8List.fromList(ascii.encode('$cmd\r')));
+    } catch (e) {
+      // Cable pulled / port gone: report it like a dead link so the
+      // repository's reconnect logic takes over.
+      if (identical(_waiting, w)) _waiting = null;
+      consecutiveTimeouts++;
+      _traffic.add(TrafficEntry(TrafficDir.error, 'write failed: $e'));
+      throw ElmException(ElmErrorKind.timeout, cmd, 'link closed');
+    }
     try {
       final text = await w.future.timeout(timeout);
       consecutiveTimeouts = 0;

@@ -13,6 +13,8 @@ export 'src/elm/protocols.dart';
 export 'src/obd_client.dart';
 export 'src/packs/data_pack.dart';
 export 'src/pids/pid_table.dart';
+export 'src/serial/demo_serial_link.dart';
+export 'src/serial/serial_link.dart';
 export 'src/transport.dart';
 export 'src/uds/module_scan.dart';
 export 'src/uds/service_function.dart';

@@ -273,6 +273,13 @@ class VehicleRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Progress text from a transport while it connects (e.g. the baud probe).
+  void reportProgress(String text) {
+    if (state != ConnState.connecting && state != ConnState.reconnecting) return;
+    status = text;
+    notifyListeners();
+  }
+
   Future<void> connect(TransportSpec spec) async {
     await disconnect(keepError: false);
     _spec = spec;
