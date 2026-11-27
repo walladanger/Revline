@@ -107,11 +107,34 @@ jobs:
           name: Revline-macos
           path: Revline-macos.zip
 
+  # Signed with the one permanent Revline key (repo secrets, set by tools/make-signing-key.ps1),
+  # so every APK installs over the previous one and the phone keeps its data. The build stops
+  # if a secret is missing, and the APK is checked against the key's certificate fingerprint.
   android:
     needs: test
     runs-on: ubuntu-latest
+    env:
+      REVLINE_REQUIRE_RELEASE_KEY: 'true'
     steps:
       - uses: actions/checkout@v4
+      - name: Release key from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.REVLINE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+        run: |
+          missing=""
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD CERT_SHA256; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Release signing secrets missing:$missing. Run tools/make-signing-key.ps1 on the PC; it sets them."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/revline-release.jks"
+          echo "REVLINE_KEYSTORE=$RUNNER_TEMP/revline-release.jks" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -121,10 +144,34 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Build
+      - name: Build (release key)
         working-directory: app
+        env:
+          REVLINE_KEYSTORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
+          REVLINE_KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
+          REVLINE_KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
         run: flutter build apk --release
+      - name: Check the APK is signed with the Revline key
+        env:
+          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-release.apk
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          # apksigner prints "Signer #1 certificate SHA-256 digest: ..." (older) or
+          # "V3.0 Signer: certificate SHA-256 digest: ..." (newer); every signer must be the Revline key.
+          got=$("$signer" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: *//p' | tr -d ': \r' | tr 'A-F' 'a-f' | sort -u)
+          want=$(printf '%s' "$CERT_SHA256" | tr -d ': \r\n' | tr 'A-F' 'a-f')
+          if [ -z "$got" ] || [ "$got" != "$want" ]; then
+            echo "::error::The APK is not signed with the Revline release key."
+            exit 1
+          fi
+          version=$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')
+          mkdir -p out && cp "$apk" "out/Revline-$version.apk"
+          echo "Signed with the Revline release key: Revline-$version.apk"
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/revline-release.jks"
       - uses: actions/upload-artifact@v4
         with:
           name: Revline-android
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          path: out/Revline-*.apk

@@ -13,4 +13,6 @@ Android: compileSdk 37 (needed by flutter_local_notifications 23), targetSdk 36,
 Desktop and Android builds: GitHub → Actions → **Builds** → *Run workflow* (Windows zip, Linux tar.gz, Android APK; tick macOS for a zipped .app). Or locally: `flutter build windows` / `linux` / `macos` in `app/`.
 iOS / macOS builds need a Mac (or the macOS CI runner).
 
+**Android signing:** every APK is signed with one permanent release key, so a new version installs over the old one and keeps the app's data (Android refuses an update signed with a different key). Make the key once on the PC with `tools/make-signing-key.cmd`: it creates `C:\Users\<you>\Revline-signing\revline-release.jks` (never overwritten), backs it up, puts it into the repo's secrets and can start the build. The *Builds* workflow stops if a secret is missing and checks the APK's certificate against `REVLINE_CERT_SHA256`. Local builds read `app/android/key.properties` (git-ignored); without it they fall back to the debug key with a warning. Keep the key safe: losing it means the next install has to wipe the app.
+
 Licence: MIT (see `LICENSE`). Bundled DM Sans font: SIL Open Font License (`app/assets/fonts/DMSans-OFL.txt`). Dependencies are MIT, BSD or Apache-2.0 and are listed under Settings → Licences.

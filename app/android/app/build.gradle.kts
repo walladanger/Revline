@@ -1,8 +1,43 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing. One permanent key signs every Revline APK, so a new version installs over the
+// old one and the app keeps its data (Android refuses an update signed with a different key).
+// The key is never in the repo. It comes from, in this order:
+//   CI  environment: REVLINE_KEYSTORE (file path), REVLINE_KEYSTORE_PASSWORD, REVLINE_KEY_ALIAS,
+//       REVLINE_KEY_PASSWORD (the Builds workflow fills these from the repo's secrets)
+//   PC  android/key.properties: storeFile, storePassword, keyAlias, keyPassword
+//       (written by tools/make-signing-key.ps1; git-ignored)
+// With neither, a release build falls back to the debug key and says so, unless
+// REVLINE_REQUIRE_RELEASE_KEY=true (set in CI), which stops the build instead.
+val signingProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+// Trimmed: a secret pasted or piped in may carry a trailing newline. The key script only allows
+// passwords without spaces at either end, so trimming never changes a real password.
+fun signingValue(env: String, prop: String): String? =
+    System.getenv(env)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: signingProps.getProperty(prop)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = signingValue("REVLINE_KEYSTORE", "storeFile")
+val releaseStorePassword = signingValue("REVLINE_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("REVLINE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("REVLINE_KEY_PASSWORD", "keyPassword")
+val missingSigning = listOf(
+    "keystore file" to releaseStoreFile,
+    "keystore password" to releaseStorePassword,
+    "key alias" to releaseKeyAlias,
+    "key password" to releaseKeyPassword,
+).filter { it.second == null }.map { it.first }
+val hasReleaseKey = missingSigning.isEmpty()
+val requireReleaseKey = System.getenv("REVLINE_REQUIRE_RELEASE_KEY") == "true"
 
 android {
     namespace = "com.revline.revline"
@@ -33,11 +68,38 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                val ks = file(releaseStoreFile!!)
+                if (!ks.isFile) {
+                    throw GradleException("Revline release keystore not found: ${ks.path}")
+                }
+                storeFile = ks
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKey -> signingConfigs.getByName("release")
+                requireReleaseKey -> throw GradleException(
+                    "REVLINE_REQUIRE_RELEASE_KEY is set but the release key is incomplete " +
+                        "(missing: ${missingSigning.joinToString()}). Run tools/make-signing-key.ps1 " +
+                        "on the PC; it sets the repo secrets the Builds workflow reads."
+                )
+                else -> {
+                    logger.warn(
+                        "Revline: no release key (missing: ${missingSigning.joinToString()}); release " +
+                            "build signed with the DEBUG key. It will not install over a properly signed Revline."
+                    )
+                    signingConfigs.getByName("debug")
+                }
+            }
         }
     }
 }
