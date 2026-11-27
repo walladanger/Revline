@@ -10,6 +10,7 @@ export 'src/elm/adapter_test.dart';
 export 'src/elm/elm_response.dart';
 export 'src/elm/elm_session.dart';
 export 'src/elm/protocols.dart';
+export 'src/log/redact.dart';
 export 'src/log/rev_log.dart';
 export 'src/obd_client.dart';
 export 'src/packs/data_pack.dart';
