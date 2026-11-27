@@ -241,12 +241,26 @@ class ServiceFunction {
 /// Human instructions for a slot taken from workshop manuals (no bus traffic):
 /// what to do before/after, cautions, and where it came from.
 class ServiceGuide {
-  const ServiceGuide({required this.slot, required this.title, this.steps = const [], this.cautions = const [], this.source = ''});
+  const ServiceGuide({
+    required this.slot,
+    required this.title,
+    this.steps = const [],
+    this.cautions = const [],
+    this.source = '',
+    this.models = const [],
+  });
   final String slot;
   final String title;
   final List<String> steps;
   final List<String> cautions;
   final String source;
+
+  /// VIN model codes (chars 7–8) the manual was written for; empty = any car the pack covers.
+  /// The CC manuals' notes carry `["AN"]`, so they never show on another model.
+  final List<String> models;
+
+  bool appliesToVin(String? vin) =>
+      models.isEmpty || (vin != null && vin.length >= 8 && models.contains(vin.substring(6, 8).toUpperCase()));
 
   factory ServiceGuide.fromJson(Map<String, dynamic> j) => ServiceGuide(
         slot: (j['slot'] ?? '') as String,
@@ -254,6 +268,7 @@ class ServiceGuide {
         steps: [for (final s in (j['steps'] as List? ?? const [])) '$s'],
         cautions: [for (final s in (j['cautions'] as List? ?? const [])) '$s'],
         source: (j['source'] ?? '') as String,
+        models: [for (final x in (j['models'] as List? ?? const [])) '$x'.toUpperCase()],
       );
 }
 

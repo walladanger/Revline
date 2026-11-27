@@ -266,7 +266,8 @@ class _DriveCycleGuideState extends State<_DriveCycleGuide> {
   @override
   Widget build(BuildContext context) {
     final packs = context.watch<PackRepository>();
-    final guides = packs.active?.data.guidesFor('readiness') ?? const <ServiceGuide>[];
+    final vin = context.watch<VehicleRepository>().vin ?? packs.lastVin;
+    final guides = packs.active?.data.guidesFor('readiness', vin) ?? const <ServiceGuide>[];
     if (guides.isEmpty) return const SizedBox(height: 0);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 6),

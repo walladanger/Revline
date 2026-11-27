@@ -344,7 +344,7 @@ class _ReferenceViewState extends State<ReferenceView> {
                       ),
                     ),
                   for (final k in RefKind.values)
-                    if (pack.data.count(k) > 0)
+                    if (k.browsable && pack.data.count(k) > 0)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                         child: ChoiceChip(

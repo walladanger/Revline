@@ -62,6 +62,23 @@ void main() {
       expect(p.count(RefKind.models), 2);
     });
 
+    test('Audi model codes (4th column = brand) resolve from the VIN', () {
+      final p = DataPack.parse(jsonEncode({
+        'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'vag', 'make': 'VAG', 'version': '1', 'wmi': ['WVW', 'WAU', 'WA1']},
+        'models': [
+          ['AN', 'CC (USA/CAN)', 2012, 'Volkswagen'],
+          ['FR', 'A5 / S5 (8T)', null, 'Audi'],
+          ['8T', 'A5 / S5 (8T)', null, 'Audi'],
+          ['FY', 'Q5 / SQ5 / Q5 Sportback (FY)', null, 'Audi'],
+        ],
+      }));
+      expect(p.modelsForVin('WAULFAFR4EA054648'), ['A5 / S5 (8T)'], reason: "the owner's 2014 A5 (US code FR)");
+      expect(p.modelsForVin('WAUZZZ8T9EA000000'), ['A5 / S5 (8T)'], reason: 'European VIN, ROW code 8T');
+      expect(p.modelsForVin('WA1BNAFY0K2000000'), ['Q5 / SQ5 / Q5 Sportback (FY)']);
+      expect(p.modelsForVin('WVWBN7AN7EE512345'), ['CC (USA/CAN) (2012 >)']);
+      expect(p.search(RefKind.models, 'A5').first.detail, 'Model code FR · Audi');
+    });
+
     test('rejects foreign or future files', () {
       expect(() => DataPack.parse('{"meta":{"format":"other"}}'), throwsA(isA<PackFormatException>()));
       expect(() => DataPack.parse('{"meta":{"format":"revline-pack","schema":99}}'), throwsA(isA<PackFormatException>()));

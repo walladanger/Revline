@@ -132,7 +132,8 @@ void main() {
         },
       ],
       'guides': [
-        {'slot': 'epb_open', 'title': 'Replacing rear pads', 'steps': ['Switch ignition on', 'Run retract'], 'cautions': ['Chock wheels'], 'source': 'CC.pdf p.40'},
+        {'slot': 'epb_open', 'title': 'Replacing rear pads', 'steps': ['Switch ignition on', 'Run retract'], 'cautions': ['Chock wheels'], 'source': 'CC.pdf p.40', 'models': ['an']},
+        {'slot': 'epb_open', 'title': 'Any model', 'steps': ['Generic step']},
       ],
       'specs': [
         ['Brakes', 'Rear calliper bolt', '35 Nm', 'CC.pdf p.41'],
@@ -147,8 +148,15 @@ void main() {
     expect(f.verified, isFalse);
     expect(pack.servicesFor('oil_reset', 'WVWBN7AN7EE512345'), hasLength(1));
     expect(pack.servicesFor('oil_reset', 'WVWZZZ3CZEE512345'), isEmpty);
-    expect(pack.guidesFor('epb_open').single.cautions, ['Chock wheels']);
+    // CC manual notes only for the CC (VIN chars 7-8 "AN"); unscoped notes for every car.
+    expect(pack.guidesFor('epb_open', 'WVWBN7AN7EE512345').map((g) => g.title), ['Replacing rear pads', 'Any model']);
+    expect(pack.guidesFor('epb_open', 'WVWBN7AN7EE512345').first.cautions, ['Chock wheels']);
+    expect(pack.guidesFor('epb_open', 'WAULFAFR4EA054648').map((g) => g.title), ['Any model']);
+    expect(pack.guidesFor('epb_open', null).map((g) => g.title), ['Any model']);
+    // Specs stay in the pack and searchable in core, but the reference browser doesn't list them.
     expect(pack.count(RefKind.specs), 1);
+    expect(RefKind.specs.browsable, isFalse);
+    expect([for (final k in RefKind.values) if (k.browsable) k], isNot(contains(RefKind.specs)));
     expect(pack.search(RefKind.specs, 'calliper').single.title, 'Rear calliper bolt: 35 Nm');
     expect(pack.maintenanceFor('WVWBN7AN7EE512345'), hasLength(2));
     expect(pack.maintenanceFor('WVWZZZ3CZEE512345').single.id, 'brakefluid');

@@ -242,7 +242,7 @@ class _SlotCardState extends State<_SlotCard> {
     final v = widget.v;
     final s = widget.slot;
     final (fn, status) = resolveServiceFunction(s, v, widget.pack);
-    final guides = widget.pack?.data.guidesFor(s.slot) ?? const <ServiceGuide>[];
+    final guides = widget.pack?.data.guidesFor(s.slot, v.vin) ?? const <ServiceGuide>[];
     final draft = draftFor(s, v, widget.pack);
     final running = v.runningService?.slot == s.slot;
     final showLog = v.lastServiceSlot == s.slot && (running || v.lastServiceRun != null || v.serviceError != null);

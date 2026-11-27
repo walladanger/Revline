@@ -129,6 +129,10 @@ extension RefKindX on RefKind {
         RefKind.formulas => 'Formulas',
         RefKind.specs => 'Specs',
       };
+
+  /// Shown in the reference browser. Specs stay in the pack (and in [DataPack.search]) but
+  /// Revline is not a workshop manual, so they are not listed (Warwick, 2026-11-27).
+  bool get browsable => this != RefKind.specs;
 }
 
 class RefHit {
@@ -188,7 +192,10 @@ class DataPack {
   List<ServiceFunction> servicesFor(String slot, String? vin) =>
       [for (final f in services) if (f.slot == slot && f.appliesToVin(vin)) f];
 
-  List<ServiceGuide> guidesFor(String slot) => [for (final g in guides) if (g.slot == slot) g];
+  /// Manual notes for [slot] written for this car's model ([vin] chars 7–8); none without a VIN
+  /// when the note is model-specific.
+  List<ServiceGuide> guidesFor(String slot, String? vin) =>
+      [for (final g in guides) if (g.slot == slot && g.appliesToVin(vin)) g];
 
   /// Manufacturer maintenance schedule entries (from the owner's manuals).
   final List<PackMaintenanceItem> maintenance;
@@ -224,7 +231,8 @@ class DataPack {
   /// Generic SAE text shipped in the pack (used for any make).
   String? genericText(String code) => _obd[code];
 
-  /// VW-group VINs carry the model code in characters 7–8.
+  /// VW-group VINs carry the model code in characters 7–8. Rows are
+  /// `[code, name, year_from|null, brand?]`; the brand is informational.
   List<String> modelsForVin(String? vin) {
     if (vin == null || vin.length < 8 || !meta.coversVin(vin)) return const [];
     final rows = _models[vin.substring(6, 8).toUpperCase()] ?? const [];
@@ -278,7 +286,8 @@ class DataPack {
       case RefKind.models:
         for (final e in _models.entries) {
           for (final r in e.value) {
-            add('${r[1]}', 'Model code ${e.key}${r[2] == null ? '' : ' · from ${r[2]}'}');
+            final brand = r.length > 3 && r[3] != null ? ' · ${r[3]}' : '';
+            add('${r[1]}', 'Model code ${e.key}${r[2] == null ? '' : ' · from ${r[2]}'}$brand');
           }
           if (out.length >= limit) break;
         }
