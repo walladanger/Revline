@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../log/rev_log.dart';
 import '../transport.dart';
 import 'elm_response.dart';
 import 'protocols.dart';
+
+final _log = RevLog.of('elm');
 
 enum TrafficDir { tx, rx, info, error }
 
@@ -131,6 +134,8 @@ class ElmSession {
     // not surface as an unhandled error.
     w.future.ignore();
     _traffic.add(TrafficEntry(TrafficDir.tx, cmd));
+    final sw = Stopwatch()..start();
+    _log.finest(() => 'TX $cmd');
     try {
       await transport.write(Uint8List.fromList(ascii.encode('$cmd\r')));
     } catch (e) {
@@ -138,17 +143,24 @@ class ElmSession {
       // repository's reconnect logic takes over.
       if (identical(_waiting, w)) _waiting = null;
       consecutiveTimeouts++;
+      _log.warning('write failed on $cmd: $e');
       _traffic.add(TrafficEntry(TrafficDir.error, 'write failed: $e'));
       throw ElmException(ElmErrorKind.timeout, cmd, 'link closed');
     }
     try {
       final text = await w.future.timeout(timeout);
       consecutiveTimeouts = 0;
+      final ms = sw.elapsedMilliseconds;
+      _log.finest(() {
+        final body = text.trim();
+        return body.isEmpty ? 'RX $cmd ($ms ms)' : 'RX $cmd ($ms ms)\n$body';
+      });
       final shown = text.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
       if (shown.isNotEmpty) _traffic.add(TrafficEntry(TrafficDir.rx, shown));
       return text;
     } on TimeoutException {
       consecutiveTimeouts++;
+      _log.fine('timeout after ${timeout.inMilliseconds} ms on $cmd');
       _traffic.add(TrafficEntry(TrafficDir.error, 'timeout: $cmd'));
       throw ElmException(ElmErrorKind.timeout, cmd);
     } finally {
@@ -162,36 +174,50 @@ class ElmSession {
     attach();
     _traffic.add(TrafficEntry(TrafficDir.info, 'Initialising adapter…'));
     // ATZ resets; some clones need a moment and print garbage first.
-    final z = await send('ATZ', timeout: const Duration(seconds: 5), checkErrors: false);
-    await send('ATE0', checkErrors: false);
-    await send('ATL0', checkErrors: false);
-    await send('ATS1', checkErrors: false);
-    await send('ATH1', checkErrors: false);
-    headers = true;
-    await send('ATAT1', checkErrors: false);
-    await send('ATSP${(forceProtocol ?? ObdProtocol.auto).code}', checkErrors: false);
+    // Same as [send], plus one FINE line per bring-up step.
+    Future<List<String>> step(String cmd, {Duration? timeout, bool checkErrors = true}) async {
+      try {
+        final lines = await send(cmd, timeout: timeout, checkErrors: checkErrors);
+        _log.fine('$cmd → ${lines.isEmpty ? '' : lines.first}');
+        return lines;
+      } on ElmException catch (e) {
+        _log.fine('$cmd → ${e.kind.name}');
+        rethrow;
+      }
+    }
 
-    final version = (await send('ATI', checkErrors: false)).join(' ').trim();
+    final z = await step('ATZ', timeout: const Duration(seconds: 5), checkErrors: false);
+    await step('ATE0', checkErrors: false);
+    await step('ATL0', checkErrors: false);
+    await step('ATS1', checkErrors: false);
+    await step('ATH1', checkErrors: false);
+    headers = true;
+    await step('ATAT1', checkErrors: false);
+    await step('ATSP${(forceProtocol ?? ObdProtocol.auto).code}', checkErrors: false);
+
+    final version = (await step('ATI', checkErrors: false)).join(' ').trim();
     var description = '';
     try {
-      description = (await send('AT@1', timeout: const Duration(seconds: 2))).join(' ').trim();
+      description = (await step('AT@1', timeout: const Duration(seconds: 2))).join(' ').trim();
     } on ElmException {
       description = '';
     }
     double? voltage;
     try {
-      voltage = parseVoltage((await send('ATRV')).join(' '));
+      voltage = parseVoltage((await step('ATRV')).join(' '));
     } on ElmException {
       voltage = null;
     }
 
     // Trigger the protocol search with a request every car must answer.
-    await send('0100', timeout: const Duration(seconds: 12));
-    final dpn = (await send('ATDPN', checkErrors: false)).join();
+    await step('0100', timeout: const Duration(seconds: 12));
+    final dpn = (await step('ATDPN', checkErrors: false)).join();
     protocol = ObdProtocol.fromDpn(dpn);
-    final dp = (await send('ATDP', checkErrors: false)).join(' ').trim();
+    final dp = (await step('ATDP', checkErrors: false)).join(' ').trim();
 
     final clone = (version.contains('v1.5') || version.contains('v2.1')) && description.isEmpty;
+    _log.fine('adapter $version, ${description.isEmpty ? 'no @1' : description}, '
+        '${voltage ?? '?'} V, protocol $dpn/$dp, clone: $clone');
     return info = AdapterInfo(
       version: version.isEmpty ? z.join(' ') : version,
       description: description,

@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../log/rev_log.dart';
 import '../transport.dart';
+
+final _log = RevLog.of('serial');
 
 /// A byte pipe whose line speed can be set: a USB-serial chip on a PC
 /// (COM port, /dev/ttyUSB0, /dev/cu.usbserial-…), a Bluetooth serial port
@@ -121,6 +124,7 @@ Future<BaudProbeResult?> probeElmBaud(
       // Let the rest of a reply that is still arriving land.
       if (buf.contains(0x3E)) await Future<void>.delayed(const Duration(milliseconds: 20));
       final verdict = judgeProbeReply(List.of(buf));
+      _log.fine('try $baud baud: ${verdict == null ? 'no answer' : 'answered'}');
       if (verdict != null) return BaudProbeResult(baud, verdict.text, strong: verdict.strong);
     }
     return null;
@@ -200,15 +204,22 @@ class SerialObdTransport implements ObdTransport {
       for (final b in elmBaudCandidates)
         if (b != preferredBaud) b,
     ];
-    await link.open(fixed ?? order.first);
+    try {
+      await link.open(fixed ?? order.first);
+    } catch (e) {
+      _log.warning('open ${link.id} failed: $e');
+      rethrow;
+    }
     try {
       if (fixed != null) {
         activeBaud = fixed;
+        _log.fine('using $fixed baud');
       } else {
         final r = await probeElmBaud(link,
             candidates: order, onTry: (b) => onStatus?.call('Finding adapter speed… $b baud'));
         if (r == null) throw BaudNotFound(link.id, order);
         activeBaud = r.baud;
+        _log.fine('using ${r.baud} baud');
         probeReply = r.reply;
         onBaudFound?.call(r.baud);
       }
