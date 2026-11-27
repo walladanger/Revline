@@ -213,11 +213,16 @@ IconData _slotIcon(String icon) => switch (icon) {
   }
   if (pack == null) return (null, 'Needs the VAG pack');
   final all = pack.data.servicesFor(slot.slot, v.vin);
-  final ok = all.where((f) => f.verified).firstOrNull;
+  final ok = all.where((f) => f.verified && f.blocked.isEmpty).firstOrNull;
   if (ok != null) return (ok, 'Ready');
-  if (all.isNotEmpty) return (null, 'Not verified yet');
+  if (all.any((f) => f.blocked.isNotEmpty)) return (null, 'Needs security access');
+  if (all.isNotEmpty) return (null, 'Draft — not verified');
   return (null, 'Not in your pack yet');
 }
+
+/// An unverified (captured) procedure for [slot] from the active pack, if any.
+ServiceFunction? draftFor(ServiceSlot slot, VehicleRepository v, InstalledPack? pack) =>
+    pack?.data.servicesFor(slot.slot, v.vin).where((f) => f.isDraft).firstOrNull;
 
 class _SlotCard extends StatefulWidget {
   const _SlotCard({required this.slot, required this.v, required this.pack});
@@ -238,6 +243,7 @@ class _SlotCardState extends State<_SlotCard> {
     final s = widget.slot;
     final (fn, status) = resolveServiceFunction(s, v, widget.pack);
     final guides = widget.pack?.data.guidesFor(s.slot) ?? const <ServiceGuide>[];
+    final draft = draftFor(s, v, widget.pack);
     final running = v.runningService?.slot == s.slot;
     final showLog = v.lastServiceSlot == s.slot && (running || v.lastServiceRun != null || v.serviceError != null);
     final run = v.lastServiceSlot == s.slot ? v.lastServiceRun : null;
@@ -284,8 +290,9 @@ class _SlotCardState extends State<_SlotCard> {
               ),
             ),
           ),
+        if (draft != null) _DraftCheck(fn: draft, v: v),
         if (_showGuide)
-          for (final g in guides) _GuideBlock(g),
+          for (final g in guides) ManualGuideBlock(g),
         if (showLog) ...[
           const SizedBox(height: 10),
           _RunLog(lines: v.serviceLog, error: v.serviceError),
@@ -302,8 +309,10 @@ class _SlotCardState extends State<_SlotCard> {
   }
 }
 
-class _GuideBlock extends StatelessWidget {
-  const _GuideBlock(this.g);
+/// A workshop-manual guide from a data pack: title, cautions, numbered steps
+/// and the page it came from. Used on Service cards and under Readiness.
+class ManualGuideBlock extends StatelessWidget {
+  const ManualGuideBlock(this.g, {super.key});
   final ServiceGuide g;
   @override
   Widget build(BuildContext context) {
@@ -453,6 +462,90 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         FilledButton(onPressed: _ack ? () => Navigator.pop(context, true) : null, child: const Text('Run')),
       ],
+    );
+  }
+}
+
+/// A captured draft procedure: lets the owner check its read steps against the car
+/// (reads only, nothing written), and says what is still needed before it can run.
+class _DraftCheck extends StatelessWidget {
+  const _DraftCheck({required this.fn, required this.v});
+  final ServiceFunction fn;
+  final VehicleRepository v;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final reads = fn.steps.where((s) => s.isRead).length;
+    final results = v.draftChecks[fn.slot];
+    final busy = v.checkingDraftSlot == fn.slot;
+    final same = results?.where((r) => r.verdict == ReplayVerdict.same).length ?? 0;
+    (IconData, Color, String) look(ReplayVerdict r) => switch (r) {
+          ReplayVerdict.same => (Icons.check_rounded, t.ok, 'same as the recording'),
+          ReplayVerdict.differs => (Icons.change_history_rounded, t.warn, 'different from the recording'),
+          ReplayVerdict.refused => (Icons.block_rounded, t.danger, 'refused by the module'),
+          ReplayVerdict.noAnswer => (Icons.close_rounded, t.danger, 'no answer'),
+          ReplayVerdict.notCaptured => (Icons.help_outline_rounded, t.muted, 'not in the recording'),
+        };
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(border: Border.all(color: t.outline), borderRadius: BorderRadius.circular(t.radius * 0.6)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.science_outlined, size: 18, color: t.text),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Captured draft · ${fn.steps.length} steps, $reads reads · not verified',
+                style: TextStyle(color: t.text, fontWeight: FontWeight.w600, fontSize: 13.5)),
+          ),
+          busy
+              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: t.accent))
+              : TextButton(
+                  onPressed: reads == 0 || v.runningService != null ? null : () => v.checkDraftReads(fn),
+                  child: Text(results == null ? 'Check reads against car' : 'Check again'),
+                ),
+        ]),
+        if (fn.blocked.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(fn.blocked, style: TextStyle(color: t.danger, fontSize: 12.5, height: 1.35)),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            'Sends only the read steps and compares each answer with the recording. Nothing is written, so it works '
+            'at any battery level. The write steps still need a supervised run before this can be marked verified.',
+            style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
+          ),
+        ),
+        if (results != null && results.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          for (final r in results)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(look(r.verdict).$1, size: 16, color: look(r.verdict).$2),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('${r.step.say} — ${look(r.verdict).$3}',
+                      style: TextStyle(color: t.text, fontSize: 13)),
+                ),
+                if (r.verdict == ReplayVerdict.differs)
+                  Flexible(
+                    child: Text('${r.live ?? '—'}\nwas ${r.captured ?? '—'}',
+                        textAlign: TextAlign.end, style: t.number(11.5, color: t.muted)),
+                  ),
+              ]),
+            ),
+          if (!busy)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('$same of ${results.length} reads match the recording.',
+                  style: TextStyle(color: t.muted, fontSize: 12.5)),
+            ),
+        ],
+      ]),
     );
   }
 }

@@ -191,6 +191,28 @@ class VehicleRepository extends ChangeNotifier {
     }
   }
 
+  /// Read-only check of a captured draft procedure: results per slot.
+  final draftChecks = <String, List<ReplayResult>>{};
+  String? checkingDraftSlot;
+
+  Future<void> checkDraftReads(ServiceFunction fn) async {
+    if (checkingDraftSlot != null || runningService != null || !isConnected) return;
+    checkingDraftSlot = fn.slot;
+    draftChecks[fn.slot] = [];
+    notifyListeners();
+    try {
+      await exclusive((c) => replayReads(c.session, fn, onResult: (r) {
+            draftChecks[fn.slot]!.add(r);
+            notifyListeners();
+          }));
+    } catch (_) {
+      // Partial results stay visible.
+    } finally {
+      checkingDraftSlot = null;
+      notifyListeners();
+    }
+  }
+
   // ── exclusive access (adapter self-test) ──
   bool _hold = false;
   bool _cycleRunning = false;

@@ -186,4 +186,38 @@ void main() {
     expect(elm.oilServiceKm, 15000);
     await client.disconnect();
   });
+
+  test('read-only replay of a captured draft: sends reads only and compares with the capture', () async {
+    final (client, elm) = await demoCar();
+    final draft = ServiceFunction.fromJson({
+      'id': 'capture_oil', 'slot': 'oil_reset', 'title': 'Oil reset (captured)', 'verified': false,
+      'source': 'capture:test.log', 'blocked': '',
+      'module': {'address': '17', 'name': 'Instrument cluster', 'tx': '714', 'rx': '77E'},
+      'steps': [
+        {'say': 'Extended diagnostic session', 'req': '1003', 'expect': '5003', 'kind': 'session'},
+        {'say': 'Read data 0x2203', 'req': '222203', 'expect': '622203', 'kind': 'read'},
+        {'say': 'Read data 0xF187', 'req': '22F187', 'expect': '62F187', 'kind': 'read'},
+        {'say': 'Write data 0x2203 = 0000', 'req': '2E22030000', 'expect': '6E2203', 'kind': 'read'},
+        {'say': 'Read data 0xF1A0', 'req': '22F1A0', 'expect': '62F1A0', 'kind': 'read'},
+      ],
+      'captured': [
+        {'t': 0, 'req': '1003', 'resp': ['5003003201F4']},
+        {'t': 0.1, 'req': '222203', 'resp': ['6222030280']},
+        {'t': 0.2, 'req': '22F187', 'resp': ['62F187' '3343303932303931304B']},
+        {'t': 0.3, 'req': '2E22030000', 'resp': ['6E2203']},
+      ],
+    });
+    expect(draft.isDraft, isTrue);
+    expect(draft.captured[1].finalResponse, '6222030280');
+    sent.clear();
+    final res = await replayReads(client.session, draft);
+    expect(res.map((r) => r.step.request), ['222203', '22F187', '22F1A0'], reason: 'mislabelled write never sent');
+    expect(res[0].verdict, ReplayVerdict.same);
+    expect(res[1].verdict, ReplayVerdict.differs);
+    expect(res[2].verdict, ReplayVerdict.refused);
+    expect(sent.where((t) => t.startsWith('10') || t.startsWith('2E') || t.startsWith('31')), isEmpty);
+    expect(elm.oilServiceKm, 640);
+    expect(elm.txHeader, '7DF');
+    await client.disconnect();
+  });
 }

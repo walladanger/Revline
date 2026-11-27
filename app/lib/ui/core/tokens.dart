@@ -124,6 +124,13 @@ class RevTokens extends ThemeExtension<RevTokens> {
       onSurfaceVariant: muted,
     );
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius * 0.6));
+    final textTheme = Typography.material2021(platform: TargetPlatform.android)
+        .englishLike
+        .apply(bodyColor: text, displayColor: text, fontFamily: fontFamily ?? debugFontFamily);
+    // Button labels are always complete (inherit: false) styles built on labelLarge, in every preset,
+    // so a preset switch can animate between them (Flutter cannot lerp inherit:true <-> inherit:false).
+    TextStyle label({FontWeight weight = FontWeight.w500, double? size}) =>
+        textTheme.labelLarge!.copyWith(fontWeight: weight, fontSize: size, fontFamily: fontFamily ?? debugFontFamily);
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
@@ -132,9 +139,7 @@ class RevTokens extends ThemeExtension<RevTokens> {
       canvasColor: bg,
       dividerColor: outline,
       extensions: [this],
-      textTheme: Typography.material2021(platform: TargetPlatform.android)
-          .englishLike
-          .apply(bodyColor: text, displayColor: text, fontFamily: fontFamily ?? debugFontFamily),
+      textTheme: textTheme,
       fontFamily: fontFamily ?? debugFontFamily,
       appBarTheme: AppBarTheme(backgroundColor: Colors.transparent, foregroundColor: text, elevation: 0),
       cardTheme: CardThemeData(color: surface, elevation: 0, shape: shape),
@@ -152,7 +157,7 @@ class RevTokens extends ThemeExtension<RevTokens> {
           foregroundColor: mono ? text : scheme.onPrimary,
           disabledBackgroundColor: mono ? surfaceHigh.withValues(alpha: 0.6) : null,
           shape: isStudio ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)) : shape,
-          textStyle: isStudio ? TextStyle(fontWeight: FontWeight.w600, fontFamily: fontFamily) : null,
+          textStyle: label(weight: isStudio ? FontWeight.w600 : FontWeight.w500),
         ),
       ),
       // Studio (efi2000-style) secondary buttons are flat grey slabs, not outlines.
@@ -163,11 +168,13 @@ class RevTokens extends ThemeExtension<RevTokens> {
                 backgroundColor: surfaceHigh,
                 side: BorderSide.none,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-                textStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, fontFamily: fontFamily),
+                textStyle: label(weight: FontWeight.w600, size: 13),
               )
-            : OutlinedButton.styleFrom(foregroundColor: text, side: BorderSide(color: outline), shape: shape),
+            : OutlinedButton.styleFrom(
+                foregroundColor: text, side: BorderSide(color: outline), shape: shape, textStyle: label()),
       ),
-      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: mono ? accent2 : accent)),
+      textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(foregroundColor: mono ? accent2 : accent, textStyle: label())),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surfaceHigh,
@@ -205,7 +212,7 @@ class RevTokens extends ThemeExtension<RevTokens> {
                 selectedForegroundColor: text,
                 side: BorderSide(color: surfaceHigh, width: 3),
                 shape: const StadiumBorder(),
-                textStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 14, fontFamily: fontFamily),
+                textStyle: label(size: 14),
               ).copyWith(
                 elevation: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? 1 : 0),
                 shadowColor: const WidgetStatePropertyAll(Color(0x22000000)),

@@ -8,6 +8,7 @@ import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../packs/packs_view.dart';
+import '../service/service_view.dart' show ManualGuideBlock;
 
 class VehicleView extends StatefulWidget {
   const VehicleView({super.key});
@@ -132,6 +133,7 @@ class _VehicleViewState extends State<VehicleView> {
           ),
         ]),
       ),
+      const _DriveCycleGuide(),
       const SizedBox(height: 12),
       RevCard(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -248,4 +250,33 @@ class _VehicleViewState extends State<VehicleView> {
           Expanded(child: SelectableText(v, style: TextStyle(color: t.text, fontWeight: FontWeight.w500))),
         ]),
       );
+}
+
+/// The manufacturer's OBD drive cycle (from the active data pack), which sets
+/// incomplete readiness monitors. Hidden when the pack has none.
+class _DriveCycleGuide extends StatefulWidget {
+  const _DriveCycleGuide();
+  @override
+  State<_DriveCycleGuide> createState() => _DriveCycleGuideState();
+}
+
+class _DriveCycleGuideState extends State<_DriveCycleGuide> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final packs = context.watch<PackRepository>();
+    final guides = packs.active?.data.guidesFor('readiness') ?? const <ServiceGuide>[];
+    if (guides.isEmpty) return const SizedBox(height: 0);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 6),
+      TextButton.icon(
+        onPressed: () => setState(() => _open = !_open),
+        icon: Icon(_open ? Icons.expand_less_rounded : Icons.menu_book_outlined, size: 18),
+        label: Text(_open ? 'Hide the drive cycle' : 'How to complete the monitors (manual drive cycle)'),
+      ),
+      if (_open)
+        for (final g in guides) ManualGuideBlock(g),
+    ]);
+  }
 }

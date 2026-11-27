@@ -1,5 +1,13 @@
 # Revline changelog
 
+## 0.1.7 — 2026-11-27
+**Capture → draft → check, step 1 of the verify loop.**
+- Pack procedures may now be *drafts* imported from a recorded session (`tools/capture_to_procedure.py` in the private decode repo). Service cards show their state: *Draft — not verified* or *Needs security access* (a capture that used SecurityAccess 0x27 is blocked; Revline never replays another tool's login). Drafts never run on a real car.
+- **Check reads against car:** sends only a draft's read steps (0x22 / 0x19 / 0x1A / 0x21, checked by service id, whatever the step is labelled), in the default session, and compares each answer with the recording: same / different / refused / no answer. Nothing is written, so no battery or engine gates apply.
+- **Readiness → manual drive cycle:** the OBD II drive-cycle procedure from the pack (verbatim, with source) under Vehicle → Readiness.
+- VAG pack: US CC model code `AN` (2014 VIN decoder, CC Body QSB p.16), so the Vehicle screen shows the model for 2014 CCs.
+- Fix: every preset now builds button labels as complete text styles, so switching presets no longer trips Flutter's "cannot interpolate TextStyles with different inherit values" assertion mid-animation.
+
 ## 0.1.6 — 2026-11-26
 **Manufacturer maintenance schedule in Care.** Data packs can now carry a `maintenance` table (schema 1, optional key). When the active pack has a schedule for this car (VIN model code), Care offers it ("Use it" → review dialog listing every item and interval with its source). Applying merges it: matching items keep their service history, the owner's own extra items stay, intervals and names come from the manual. Item sheets show the manual note and source.
 - The VAG pack now carries content from the owner's VW CC manuals (private pack, not in the repo): 10 manual guides shown as *Manual notes* on every Service card (EPB pad change with the tester, EPB basic setting, service interval display reset with and without a tester for MY 2014, battery/J367 adaptation, battery types, throttle body cleaning + adaptation, OBD II drive cycle), 18 specs (brake and wheel torques, oil/coolant/DSG/brake-fluid/R134a capacities for CBFA/CCTA), and the MY 2014 USA maintenance schedule (11 items). Every quote is verbatim with file, section and page; a checker compares each line against the PDFs' text.

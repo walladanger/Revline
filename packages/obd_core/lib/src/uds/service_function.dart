@@ -109,7 +109,13 @@ Future<ServiceConditions> readServiceConditions(ElmSession s) async {
 }
 
 class ServiceStep {
-  const ServiceStep(this.say, this.request, this.expect, {this.show, this.timeoutMs = 4000});
+  const ServiceStep(this.say, this.request, this.expect, {this.show, this.timeoutMs = 4000, this.kind = ''});
+
+  /// session, read, write or security (from a capture import); empty for hand-written steps.
+  final String kind;
+
+  /// True when the request is a pure read (by its service id, whatever [kind] says).
+  bool get isRead => request.length >= 2 && readOnlyServices.contains(int.parse(request.substring(0, 2), radix: 16));
 
   /// Human description shown in the log.
   final String say;
@@ -130,7 +136,26 @@ class ServiceStep {
         ((j['expect'] ?? '') as String).replaceAll(' ', '').toUpperCase(),
         show: j['show'] as String?,
         timeoutMs: ((j['timeout_ms'] as num?) ?? 4000).toInt(),
+        kind: (j['kind'] ?? '') as String,
       );
+}
+
+/// Service ids that only read: 0x22 read data, 0x19 read fault memory, and the KWP2000 reads 0x1A / 0x21.
+const readOnlyServices = {0x22, 0x19, 0x1A, 0x21};
+
+/// One request and its responses exactly as recorded by another tool.
+class CapturedExchange {
+  const CapturedExchange(this.request, this.responses);
+  final String request;
+  final List<String> responses;
+
+  /// The last response that is not "response pending".
+  String? get finalResponse {
+    for (final r in responses.reversed) {
+      if (!(r.length >= 6 && r.startsWith('7F') && r.substring(4, 6) == '78')) return r;
+    }
+    return null;
+  }
 }
 
 class ServiceFunction {
@@ -146,9 +171,19 @@ class ServiceFunction {
     this.verified = false,
     this.source = '',
     this.models = const [],
+    this.blocked = '',
+    this.captured = const [],
   });
 
   final String id;
+
+  /// Why this draft can never be verified as recorded (e.g. it needs security access).
+  final String blocked;
+
+  /// What the original tool sent and received, for [replayReads].
+  final List<CapturedExchange> captured;
+
+  bool get isDraft => !verified;
 
   /// Which catalogue entry this implements ([serviceSlots]).
   final String slot;
@@ -192,6 +227,13 @@ class ServiceFunction {
       verified: (j['verified'] as bool?) ?? false,
       source: (j['source'] ?? '') as String,
       models: [for (final x in (j['models'] as List? ?? const [])) '$x'.toUpperCase()],
+      blocked: (j['blocked'] ?? '') as String,
+      captured: [
+        for (final c in (j['captured'] as List? ?? const []))
+          if (c is Map<String, dynamic>)
+            CapturedExchange(((c['req'] ?? '') as String).toUpperCase(),
+                [for (final r in (c['resp'] as List? ?? const [])) '$r'.toUpperCase()])
+      ],
     );
   }
 }
@@ -382,6 +424,63 @@ Future<ServiceRun> runServiceFunction(ElmSession s, ServiceFunction f,
   say(ok ? ServiceLogKind.ok : ServiceLogKind.fail,
       ok ? 'Finished successfully.' : 'Stopped. Nothing further was sent.');
   return ServiceRun(ok, log, cond, gates);
+}
+
+enum ReplayVerdict { same, differs, refused, noAnswer, notCaptured }
+
+class ReplayResult {
+  ReplayResult(this.step, this.verdict, {this.captured, this.live});
+  final ServiceStep step;
+  final ReplayVerdict verdict;
+  final String? captured;
+  final String? live;
+}
+
+/// Send ONLY the read steps of [f] (0x22 / 0x19 / 0x1A / 0x21, checked by service id) and compare each
+/// answer with what the original tool received. Changes nothing on the car, so no gates apply; the
+/// diagnostic session is not changed either, so a read that needs the extended session shows as refused.
+Future<List<ReplayResult>> replayReads(ElmSession s, ServiceFunction f, {void Function(ReplayResult r)? onResult}) async {
+  final out = <ReplayResult>[];
+  final reads = [for (final st in f.steps) if (st.isRead) st];
+  if (reads.isEmpty) return out;
+  Future<void> at(String c) => s.send(c, checkErrors: false, timeout: const Duration(seconds: 2));
+  try {
+    await at('ATFCSD300000');
+    await at('ATFCSM1');
+    await at('ATSH${f.module.txHex}');
+    await at('ATCRA${f.module.rxHex}');
+    await at('ATFCSH${f.module.txHex}');
+    for (final st in reads) {
+      final cap = f.captured.where((c) => c.request == st.request).map((c) => c.finalResponse).firstOrNull;
+      String? live;
+      ReplayVerdict v;
+      try {
+        final msgs = await s.request(st.request, timeout: Duration(milliseconds: st.timeoutMs));
+        final hexes = [for (final m in msgs) _hex(m.data)];
+        live = hexes.where((h) => !(h.startsWith('7F') && h.length >= 6 && h.substring(4, 6) == '78')).lastOrNull;
+        if (live == null) {
+          v = ReplayVerdict.noAnswer;
+        } else if (live.startsWith('7F')) {
+          v = ReplayVerdict.refused;
+        } else if (cap == null) {
+          v = ReplayVerdict.notCaptured;
+        } else {
+          v = live == cap ? ReplayVerdict.same : ReplayVerdict.differs;
+        }
+      } on ElmException {
+        v = ReplayVerdict.noAnswer;
+      }
+      final r = ReplayResult(st, v, captured: cap, live: live);
+      out.add(r);
+      onResult?.call(r);
+    }
+  } finally {
+    await at('ATSH7DF');
+    await at('ATCRA');
+    await at('ATFCSM0');
+    await at('ATAR');
+  }
+  return out;
 }
 
 /// Procedures that only work against Revline's demo car (its simulated

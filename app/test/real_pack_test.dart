@@ -21,6 +21,8 @@ void main() {
     expect(pack.search(RefKind.specs, 'wheel bolts').single.title, contains('120 Nm'));
     expect(pack.search(RefKind.specs, 'CBFA').first.title, contains('4.6 L (4.9 qt)'));
     expect(pack.services, isEmpty, reason: 'no real procedures until verified');
+    expect(pack.modelsForVin(vin).join(' '), contains('CC'), reason: 'US CC model code AN');
+    expect(pack.guidesFor('readiness').single.title, contains('drive cycle'));
 
     final sched = pack.maintenanceFor(vin);
     expect(sched.map((m) => m.id), containsAll(['oil', 'rotate', 'cabin', 'trans', 'air', 'plugs', 'brakefluid']));

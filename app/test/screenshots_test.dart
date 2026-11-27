@@ -215,6 +215,27 @@ void main() {
          'cautions': ['Cautions from your workshop manual appear here.'],
          'steps': ['Manual steps appear here, in order.', 'Each note keeps its page reference.'],
          'source': 'sample.pdf p.1'},
+        {'slot': 'readiness', 'title': 'Sample drive cycle (test fixture)',
+         'cautions': ['Requirements from the manual appear here.'],
+         'steps': ['Idle 2-3 minutes.', 'Drive steadily, then idle again.'], 'source': 'sample.pdf p.2'},
+      ],
+      // Test fixture only: a captured draft (not verified) to show the read-only check.
+      'service': [
+        {'id': 'capture_inspection', 'slot': 'inspection_reset', 'title': 'Inspection reset (captured)', 'verified': false,
+         'source': 'capture:sample.log', 'models': ['AN'],
+         'module': {'address': '17', 'name': 'Instrument cluster', 'tx': '714', 'rx': '77E'},
+         'steps': [
+           {'say': 'Extended diagnostic session', 'req': '1003', 'expect': '5003', 'kind': 'session'},
+           {'say': 'Read data 0x2204', 'req': '222204', 'expect': '622204', 'kind': 'read'},
+           {'say': 'Read data 0xF187', 'req': '22F187', 'expect': '62F187', 'kind': 'read'},
+           {'say': 'Write data 0x2204 = 0000', 'req': '2E22040000', 'expect': '6E2204', 'kind': 'write'},
+         ],
+         'captured': [
+           {'t': 0, 'req': '1003', 'resp': ['5003003201F4']},
+           {'t': 0.1, 'req': '222204', 'resp': ['6222040866']},
+           {'t': 0.2, 'req': '22F187', 'resp': ['62F1873343303932303931304B']},
+           {'t': 0.3, 'req': '2E22040000', 'resp': ['6E2204']},
+         ]},
       ],
     })));
     await tester.runAsync(() async {
@@ -247,6 +268,20 @@ void main() {
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_confirm.png'));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    // Captured draft: read-only check against the (demo) car.
+    final draft = packs.active!.data.services.single;
+    await tester.runAsync(() => vehicle.checkDraftReads(draft));
+    await tester.scrollUntilVisible(find.textContaining('Captured draft'), 200, scrollable: list.first);
+    await tester.drag(list.first, const Offset(0, 160));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_draft.png'));
+    // Readiness: manual drive cycle from the pack.
+    await go(tester, 'Vehicle');
+    await tester.tap(find.text('Readiness'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.textContaining('manual drive cycle'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_readiness_drivecycle.png'));
     await tester.runAsync(() => vehicle.disconnect());
     await tester.pump(const Duration(seconds: 1));
   });
