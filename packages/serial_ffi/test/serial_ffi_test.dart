@@ -86,7 +86,10 @@ void main() {
     });
   });
 
-  group('Linux listing (fake sysfs)', () {
+  // Real sysfs names contain ':' (e.g. 1-1:1.0), which Windows does not allow in
+  // file names, and the fake tree also needs symlinks; the parser is
+  // Linux-only, so this runs on Linux and macOS.
+  group('Linux listing (fake sysfs)', skip: Platform.isWindows ? 'fake sysfs names use ":", not allowed on Windows' : false, () {
     test('finds USB and rfcomm ports with USB details, skips ttyS', () {
       final root = Directory.systemTemp.createTempSync('sysfs');
       final sys = '${root.path}/sys/class/tty';
