@@ -26,7 +26,7 @@ class StorageBridge(private val activity: Activity, messenger: BinaryMessenger) 
     }
 
     private fun granted(): Boolean =
-        Build.VERSION.SDK_INT >= 29 ||
+        Build.VERSION.SDK_INT >= 30 ||
             ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

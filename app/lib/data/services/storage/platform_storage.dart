@@ -50,11 +50,11 @@ class PlatformStorage {
     }
   }
 
-  /// True when Revline may write to shared storage: always on API 29+, asks on 28 and older.
+  /// True when Revline may write to shared storage: always on API 30+, asks on 29 and older.
   Future<bool> ensureWritePermission() async {
     try {
       final info = await androidInfo();
-      if (info == null || info.sdk >= 29) return true;
+      if (info == null || info.sdk >= 30) return true;
       if (await channel.invokeMethod<bool>('checkWritePermission') == true) {
         return true;
       }

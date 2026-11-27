@@ -110,17 +110,22 @@ void main() {
     );
   }, skip: Platform.isLinux ? false : 'Linux host only');
 
-  test('ensureWritePermission on API 34 is true without asking', () async {
+  test('ensureWritePermission on API 30+ is true without asking', () async {
+    for (final sdk in [30, 34]) {
+      mock(pixel(sdk: sdk));
+      expect(await PlatformStorage().ensureWritePermission(), isTrue);
+      expect(calls, ['info']);
+    }
     mock(pixel(sdk: 34));
     expect(await PlatformStorage().ensureWritePermission(), isTrue);
     expect(calls, ['info']);
   });
 
-  test('ensureWritePermission on API 28 asks, and honours a refusal', () async {
-    mock(pixel(sdk: 28), granted: false, requestResult: false);
+  test('ensureWritePermission on API 29 asks, and honours a refusal', () async {
+    mock(pixel(sdk: 29), granted: false, requestResult: false);
     expect(await PlatformStorage().ensureWritePermission(), isFalse);
     expect(calls, ['info', 'checkWritePermission', 'requestWritePermission']);
-    mock(pixel(sdk: 28), granted: true);
+    mock(pixel(sdk: 29), granted: true);
     expect(await PlatformStorage().ensureWritePermission(), isTrue);
     expect(calls, ['info', 'checkWritePermission']);
   });
