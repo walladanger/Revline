@@ -38,7 +38,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze
-          flutter test test/app_smoke_test.dart test/vehicle_repository_test.dart test/pack_repository_test.dart test/reminders_test.dart test/real_pack_test.dart test/transports_test.dart
+          flutter test test/app_smoke_test.dart test/vehicle_repository_test.dart test/pack_repository_test.dart test/reminders_test.dart test/real_pack_test.dart test/transports_test.dart test/drives_test.dart
 
   windows:
     needs: test

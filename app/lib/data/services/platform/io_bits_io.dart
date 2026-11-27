@@ -8,6 +8,7 @@ import 'package:obd_core/obd_core.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../net_pin.dart';
+import 'line_file_io.dart';
 import 'io_api.dart';
 
 const bool platformHasIo = true;
@@ -344,8 +345,7 @@ LinkClient createLinkClient() => _IoLinkClient();
 // ───────────── CSV log files ─────────────
 
 class _IoLogSink implements LogSink {
-  IOSink? _sink;
-  String? _path;
+  final _file = LineFile();
   int _rows = 0;
 
   @override
@@ -354,29 +354,20 @@ class _IoLogSink implements LogSink {
   @override
   Future<String> open(String fileName, List<String> header) async {
     final base = await getApplicationDocumentsDirectory();
-    final dir = Directory('${base.path}${Platform.pathSeparator}Revline${Platform.pathSeparator}logs');
-    await dir.create(recursive: true);
-    final f = File('${dir.path}${Platform.pathSeparator}$fileName');
-    _sink = f.openWrite();
-    _path = f.path;
-    _sink!.writeln(header.map(_esc).join(','));
-    return f.path;
+    final sep = Platform.pathSeparator;
+    final path = await _file.open('${base.path}${sep}Revline${sep}logs$sep$fileName');
+    _file.add(header.map(_esc).join(','));
+    return path;
   }
 
   @override
   void row(List<String> cells) {
-    _sink?.writeln(cells.map(_esc).join(','));
+    _file.add(cells.map(_esc).join(','));
     _rows++;
-    if (_rows % 50 == 0) _sink?.flush();
   }
 
   @override
-  Future<String?> close() async {
-    await _sink?.flush();
-    await _sink?.close();
-    _sink = null;
-    return _path;
-  }
+  Future<String?> close() => _file.close();
 
   static String _esc(String s) => s.contains(',') || s.contains('"') ? '"${s.replaceAll('"', '""')}"' : s;
 }

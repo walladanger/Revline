@@ -101,17 +101,17 @@ Gauge styles (all presets): **Arc** (240° sweep from 150°, round caps, stroke 
 ```
 efi/ (repo "revline")
 ├─ packages/obd_core     pure Dart: transport iface, ElmSession, ISO-TP parser, PID table,
-│                        DTCs, VIN, Care math, Demo ELM327 emulator   (20 unit tests)
+│                        DTCs, VIN, Care math, Demo ELM327 emulator, drive sessions (.revline)
 ├─ packages/serial_ffi   pure Dart (dart:ffi): Windows COM, Linux tty, macOS cu.* ports + listing
 ├─ packages/tune_core    (v0.2) msEnvelope, INI, MSQ, MLG
 └─ app/                  Flutter, MVVM per official guide (provider + ChangeNotifier)
    lib/data/services     transports (ble, classic, wifi, usb_otg, desktop serial, demo), link server/client, storage
-   lib/data/repositories vehicle_repository (connection + polling + logging), care, settings
+   lib/data/repositories vehicle_repository (connection + polling + recording), drive_library, care, settings
    lib/ui/core           tokens/presets, gauges, cards, shell (nav rail)
-   lib/ui/features       connect, live, codes, vehicle, care, terminal, link, settings
+   lib/ui/features       connect, live, codes, vehicle, care, drives (library + viewer), terminal, link, settings
 ```
 
-Packages: `universal_ble` (BSD-3; `flutter_blue_plus` is now paid for commercial use), `flutter_classic_bluetooth` (MIT), `provider`, `shared_preferences`, `path_provider`, `share_plus`, `qr_flutter`, `mobile_scanner`. Gauges are drawn with `CustomPainter` (Syncfusion gauges are commercial).
+Packages: `universal_ble` (BSD-3; `flutter_blue_plus` is now paid for commercial use), `flutter_classic_bluetooth` (MIT), `provider`, `shared_preferences`, `path_provider`, `share_plus`, `qr_flutter`, `mobile_scanner`, `file_selector`, `desktop_drop` (Apache-2.0). Gauges and drive charts are drawn with `CustomPainter` (Syncfusion gauges are commercial). Allowed licences for dependencies: MIT, BSD and Apache-2.0, credited under Settings → Licences.
 
 Licensing: clean-room. OpenOBD (GPLv3), OBDGauge (GPLv2), FoxTune (GPLv3) and LibreTune (GPLv2) are used for ideas and UX only. Formulas come from SAE J1979 and the ELM327 datasheet. DTC descriptions are our own text.
 
@@ -136,5 +136,6 @@ Licensing: clean-room. OpenOBD (GPLv3), OBDGauge (GPLv2), FoxTune (GPLv3) and Li
 - **v0.1.6 (done):** manufacturer maintenance schedule from packs into Care; VAG pack filled from the owner's VW CC manuals (guides, specs, MY 2014 USA schedule).
 - **v0.1.7 (done):** capture importer (candump, PCAN .trc, Android btsnoop for ELM over BLE/SPP, ELM transcripts) → unverified draft procedures in packs; read-only check of a draft's reads against the car; drive-cycle guide under Readiness; CC model code AN.
 - **v0.1.8 (done):** USB on Android (OTG) and desktop, Bluetooth Classic on desktop (OS serial ports), line-speed detection remembered per adapter, Wi-Fi Find + Android Wi-Fi pinning, CI builds for Windows / Linux / macOS / Android.
+- **v0.1.9 (built, on branch feature/session-viewer):** `.revline` drive file (live data + identity, codes, freeze frame, readiness, module scan), Drives library per car with import (Open… / drag-and-drop / own folder), stacked-strip viewer with cursor, zoom, link-drop shading, compare overlay with time shift, CSV export. Transfer phone → desktop by share/copy for now; LAN sync comes with the phone↔desktop link.
 - **Next:** first read-only real-car test (adapters, live data, codes, module scan); capture-and-verify loop for service procedures (Android HCI snoop for ELM-style apps, PCAN-USB listen-only on a splitter for OBDeleven/VCDS → import as draft → read-only replay → supervised run → mark verified); TP2.0 transport (STN/PCAN) for pre-MQB modules; decode CarApp LdsLib/Gfs*. Checkable roadmap: "Revline Roadmap" sheet (https://claude.ai/artifact/2zHJjyP5ANWKnaRxVQftAX); spec sheet: https://claude.ai/artifact/BDRbxW1G7QHXSNAfPmV2oF.
 - **v0.2:** `tune_core` + desktop tuner for Speeduino/rusEFI (TunerStudio-compatible INI/MSQ/MLG).

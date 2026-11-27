@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 
 import '../../ui/core/units.dart';
+import '../../version.dart';
+import '../services/drives/drive_io.dart';
 import '../services/platform/io_bits.dart';
 
 enum ConnState { idle, connecting, connected, reconnecting, failed }
@@ -119,6 +122,7 @@ class VehicleRepository extends ChangeNotifier {
             notifyListeners();
           }));
       moduleScanAt = DateTime.now();
+      _snap(SnapKind.modules, encodeModules(moduleScan!));
     } catch (e) {
       scanError = 'Scan failed: $e';
     } finally {
@@ -244,7 +248,7 @@ class VehicleRepository extends ChangeNotifier {
   final traffic = <TrafficEntry>[];
   StreamSubscription<TrafficEntry>? _trafficSub;
 
-  // ── logging ──
+  // ── logging: one drive = one CSV (display units) + one .revline session (metric) ──
   LogSink? _log;
   String? logPath;
   DateTime? logStarted;
@@ -252,6 +256,18 @@ class VehicleRepository extends ChangeNotifier {
   Units units = const Units(UnitSystem.metric);
   bool get logging => _log != null;
   int get logRows => _log?.rows ?? 0;
+
+  SessionWriter? _session;
+  LineSink? _sessionSink;
+
+  /// The `.revline` file of the current (or last) drive.
+  String? sessionPath;
+
+  /// Why the session file could not be written (the CSV still is).
+  String? sessionError;
+
+  /// Where `.revline` files go; the drive library sets this. Default: Documents/Revline/drives.
+  Future<String> Function()? drivesDir;
 
   void setWatched(Iterable<int> pids) {
     _watched = {...pids};
@@ -528,6 +544,8 @@ class VehicleRepository extends ChangeNotifier {
       calId = await c.readCalibrationId();
       monitors = await c.readMonitorStatus();
     } catch (_) {}
+    _snapIdentity();
+    if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
     notifyListeners();
   }
 
@@ -545,6 +563,7 @@ class VehicleRepository extends ChangeNotifier {
           ? null
           : await c.readFreezeFrame([for (final id in [0x0C, 0x0D, 0x05, 0x04, 0x06, 0x07, 0x0F, 0x11]) pidById[id]!]);
       dtcsLoaded = true;
+      _snapCodes();
     } catch (e) {
       error = _friendly(e);
     } finally {
@@ -585,30 +604,95 @@ class VehicleRepository extends ChangeNotifier {
     return c.session.sendRaw(cmd.trim().toUpperCase(), timeout: const Duration(seconds: 6));
   }
 
-  // ── CSV logging ──
+  // ── recording ──
+  bool _starting = false;
+
   Future<void> startLog(List<PidDef> pids, Units u) async {
-    if (logging) return;
+    if (logging || _starting) return;
+    _starting = true;
+    try {
+      await _startLog(pids, u);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _startLog(List<PidDef> pids, Units u) async {
     units = u;
     _logPids = pids;
     final sink = createLogSink();
     final ts = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    final name = 'revline_${ts.year}${two(ts.month)}${two(ts.day)}_${two(ts.hour)}${two(ts.minute)}${two(ts.second)}.csv';
-    logPath = await sink.open(name, [
+    final base = sessionBaseName(ts);
+    logPath = await sink.open('$base.csv', [
       'time_s',
       for (final p in pids) '${p.label} (${u.unit(p)})',
       'voltage (V)',
       'event',
     ]);
-    _log = sink;
     logStarted = ts;
+    await _openSession(ts, base, pids);
+    // Rows start only once both files are open, so they hold the same samples.
+    _log = sink;
     notifyListeners();
+  }
+
+  Future<void> _openSession(DateTime ts, String base, List<PidDef> pids) async {
+    sessionPath = null;
+    sessionError = null;
+    try {
+      final dir = await (drivesDir?.call() ?? defaultDrivesDir());
+      final sink = createLineSink();
+      sessionPath = await sink.open('$dir$pathSeparator$base$sessionExtension');
+      _sessionSink = sink;
+      _session = SessionWriter(
+        sink.line,
+        SessionHeader(
+          started: ts,
+          app: appVersion,
+          source: kIsWeb ? 'web' : defaultTargetPlatform.name,
+          car: SessionCar(vin: vin, ecu: ecuName, calId: calId),
+          adapter: SessionAdapter(
+            name: adapterName,
+            kind: transportKind?.name ?? '',
+            version: info?.version ?? '',
+            protocol: info?.protocolText.replaceFirst('AUTO, ', '') ?? '',
+          ),
+          demo: isDemo,
+          channels: [for (final p in pids) SessionChannel.forPid(p), SessionChannel.voltage],
+        ),
+      );
+      // What was already read this connection goes in at the start.
+      _snapIdentity();
+      if (dtcsLoaded) _snapCodes();
+      if (!dtcsLoaded && monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
+      if (moduleScan != null) _snap(SnapKind.modules, encodeModules(moduleScan!));
+    } catch (e) {
+      _session = null;
+      _sessionSink = null;
+      sessionPath = null;
+      sessionError = 'Could not write the drive file: $e';
+    }
+  }
+
+  double get _logSeconds => logStarted == null ? 0 : DateTime.now().difference(logStarted!).inMilliseconds / 1000;
+
+  void _snap(String kind, Map<String, Object?> data) => _session?.snapshot(_logSeconds, kind, data);
+
+  void _snapIdentity() {
+    if ((vin ?? '').isEmpty && (ecuName ?? '').isEmpty && (calId ?? '').isEmpty) return;
+    _snap(SnapKind.identity, encodeIdentity(vin: vin, ecu: ecuName, calId: calId));
+  }
+
+  void _snapCodes() {
+    _snap(SnapKind.codes, encodeCodes(dtcs));
+    if (freezeFrame != null) _snap(SnapKind.freeze, encodeFreeze(freezeFrame!));
+    if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
   }
 
   void _writeLogRow({String event = ''}) {
     final sink = _log;
     if (sink == null) return;
-    final t = DateTime.now().difference(logStarted!).inMilliseconds / 1000;
+    final t = _logSeconds;
     final blank = event.isNotEmpty;
     sink.row([
       t.toStringAsFixed(3),
@@ -617,16 +701,30 @@ class VehicleRepository extends ChangeNotifier {
       blank ? '' : voltage?.toStringAsFixed(2) ?? '',
       event,
     ]);
+    if (blank) {
+      _session?.event(t, event);
+    } else {
+      _session?.sample(t, [for (final p in _logPids) values[p.pid], voltage]);
+    }
   }
 
   /// A marker row with no values (link lost, reconnected …).
   void _logEvent(String event) => _writeLogRow(event: event);
 
+  /// Stop recording; returns the CSV path ([sessionPath] has the drive file).
   Future<String?> stopLog() async {
     final sink = _log;
+    final t = _logSeconds;
     _log = null;
     _logPids = [];
     final path = await sink?.close();
+    _session?.end(t);
+    _session = null;
+    final ss = _sessionSink;
+    _sessionSink = null;
+    try {
+      await ss?.close();
+    } catch (_) {}
     notifyListeners();
     return path ?? logPath;
   }

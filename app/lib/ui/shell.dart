@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/repositories/care_repository.dart';
+import '../data/repositories/drive_library.dart';
+import '../data/services/drives/drive_io.dart' show isDesktopPlatform;
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
@@ -19,6 +21,7 @@ import 'features/codes/codes_view.dart';
 import 'features/connect/connect_sheet.dart';
 import 'features/connect/transport_specs.dart';
 import 'features/dash/dash_view.dart';
+import 'features/drives/drives_view.dart';
 import 'features/link/link_view.dart';
 import 'features/live/live_view.dart';
 import 'features/more/more_view.dart';
@@ -28,7 +31,7 @@ import 'features/terminal/terminal_view.dart';
 import 'features/vehicle/vehicle_view.dart';
 import 'features/settings/alarm_settings.dart';
 
-enum Section { live, codes, vehicle, service, care, dash, terminal, link, settings, more }
+enum Section { live, codes, vehicle, service, care, drives, dash, terminal, link, settings, more }
 
 extension SectionX on Section {
   String get label => switch (this) {
@@ -37,6 +40,7 @@ extension SectionX on Section {
         Section.vehicle => 'Vehicle',
         Section.service => 'Service',
         Section.care => 'Care',
+        Section.drives => 'Drives',
         Section.dash => 'Dash',
         Section.terminal => 'Terminal',
         Section.link => 'Link',
@@ -49,6 +53,7 @@ extension SectionX on Section {
         Section.vehicle => Icons.directions_car_filled_rounded,
         Section.service => Icons.handyman_rounded,
         Section.care => Icons.build_rounded,
+        Section.drives => Icons.stacked_line_chart_rounded,
         Section.dash => Icons.dashboard_customize_rounded,
         Section.terminal => Icons.terminal_rounded,
         Section.link => Icons.devices_rounded,
@@ -63,6 +68,7 @@ extension SectionX on Section {
         Section.vehicle => Icons.directions_car_outlined,
         Section.service => Icons.handyman_outlined,
         Section.care => Icons.build_outlined,
+        Section.drives => Icons.stacked_line_chart_outlined,
         Section.dash => Icons.dashboard_outlined,
         Section.terminal => Icons.terminal_outlined,
         Section.link => Icons.devices_outlined,
@@ -122,7 +128,7 @@ class _ShellState extends State<Shell> {
   }
   static const wide = [
     Section.live, Section.codes, Section.vehicle, Section.service, Section.care,
-    Section.dash, Section.terminal, Section.link, Section.settings,
+    Section.drives, Section.dash, Section.terminal, Section.link, Section.settings,
   ];
   static const narrow = [Section.live, Section.codes, Section.vehicle, Section.care, Section.more];
 
@@ -232,6 +238,7 @@ class _ShellState extends State<Shell> {
         Section.vehicle => const VehicleView(),
         Section.service => const ServiceView(),
         Section.care => const CareView(),
+        Section.drives => const DrivesView(),
         Section.dash => const DashView(),
         Section.terminal => const TerminalView(),
         Section.link => const LinkView(),
@@ -375,16 +382,7 @@ class _RecButton extends StatelessWidget {
         label: 'REC ${v.logRows}',
         icon: Icons.fiber_manual_record,
         color: t.danger,
-        onTap: () async {
-          final path = await v.stopLog();
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Log saved: ${path ?? '(memory)'}'),
-            action: path == null || path.startsWith('(')
-                ? null
-                : SnackBarAction(label: 'Share', onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(path)]))),
-          ));
-        },
+        onTap: () => stopLogAndOffer(context, v),
       );
     }
     return IconButton(
@@ -403,14 +401,39 @@ void startGaugeLog(BuildContext context, VehicleRepository v, {bool allSensors =
   v.startLog([for (final id in ids) if (v.supported.isEmpty || v.supported.contains(id)) ?pidById[id]], s.unitsHelper);
 }
 
+/// Stop recording and offer the drive: open it (desktop) or share it (phone).
 Future<void> stopLogAndOffer(BuildContext context, VehicleRepository v) async {
-  final path = await v.stopLog();
+  final csv = await v.stopLog();
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text('Log saved: ${path ?? '(memory)'}'),
-    action: path == null || path.startsWith('(')
-        ? null
-        : SnackBarAction(label: 'Share', onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(path)]))),
+  final drive = v.sessionPath;
+  final lib = context.read<DriveLibrary>();
+  final go = ShellNav.of(context).go;
+  final real = drive != null && !drive.startsWith('(');
+  final csvReal = csv != null && !csv.startsWith('(');
+  void share(String p) => SharePlus.instance.share(ShareParams(files: [XFile(p)]));
+  await lib.refresh();
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.showSnackBar(SnackBar(
+    duration: const Duration(seconds: 8),
+    content: Row(children: [
+      Expanded(
+        child: Text(real
+            ? 'Drive saved${v.sessionError != null ? ' (CSV only: ${v.sessionError})' : ''}'
+            : 'Log saved: ${csv ?? '(memory)'}'),
+      ),
+      if (real && isDesktopPlatform)
+        TextButton(
+          onPressed: () {
+            messenger.hideCurrentSnackBar();
+            lib.open(drive);
+            go(Section.drives);
+          },
+          child: const Text('Open'),
+        ),
+      if (real && !isDesktopPlatform) TextButton(onPressed: () => share(drive), child: const Text('Share drive')),
+      if (csvReal) TextButton(onPressed: () => share(csv), child: const Text('CSV')),
+    ]),
   ));
 }
 

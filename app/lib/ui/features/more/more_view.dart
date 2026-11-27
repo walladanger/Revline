@@ -45,6 +45,7 @@ class MoreView extends StatelessWidget {
       ]),
       const SectionLabel('Driving'),
       grid([
+        tile(Section.drives, 'Drives', sub: 'Recorded drives & history'),
         tile(Section.dash, 'Dash', sub: '5 full-screen clusters'),
         tile(Section.care, 'Maintenance', sub: 'Service schedule'),
       ]),

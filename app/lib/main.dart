@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/repositories/care_repository.dart';
+import 'data/repositories/drive_library.dart';
 import 'data/repositories/link_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/pack_repository.dart';
@@ -27,7 +28,9 @@ Future<void> main() async {
   final settings = SettingsRepository(prefs);
   final care = CareRepository(prefs, imperial: settings.units == UnitSystem.imperial);
   final link = LinkRepository();
+  final drives = DriveLibrary(prefs);
   final vehicle = VehicleRepository()
+    ..drivesDir = drives.dir
     ..onDrivenKm = (km) {
       if (settings.autoOdometer) care.addDrivenKm(km);
     }
@@ -65,6 +68,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: link),
       ChangeNotifierProvider.value(value: vehicle),
       ChangeNotifierProvider.value(value: packs),
+      ChangeNotifierProvider.value(value: drives),
       Provider.value(value: reminders),
     ],
     child: const RevlineApp(),

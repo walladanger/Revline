@@ -71,6 +71,9 @@ void main() {
     final report = await v.exclusive((c) => runAdapterSelfTest(c.session, supported: c.supportedPids, samples: 3));
     expect(report.grade, 'A');
 
+    // Codes read mid-drive go into the drive file.
+    await v.readCodes();
+
     final path = await v.stopLog();
     final csv = File(path!).readAsLinesSync();
     expect(csv.first, contains('event'));
@@ -79,6 +82,25 @@ void main() {
     expect(lost, greaterThan(1));
     expect(back, greaterThan(lost));
     expect(csv.length - back, greaterThan(3), reason: 'data rows continue in the same file');
+
+    // The same drive as a .revline session, beside it in Revline/drives, in metric.
+    final sp = v.sessionPath!;
+    expect(sp, endsWith('.revline'));
+    expect(sp, contains('${Platform.pathSeparator}drives${Platform.pathSeparator}'));
+    expect(File(sp).uri.pathSegments.last.replaceAll('.revline', ''),
+        File(path).uri.pathSegments.last.replaceAll('.csv', ''), reason: 'CSV and session share a name');
+    final s = DriveSession.parse(File(sp).readAsStringSync());
+    expect(s.complete, isTrue);
+    expect(s.header.demo, isTrue);
+    expect(s.header.adapter.name, 'Demo car');
+    expect(s.channels.map((c) => c.key), ['0C', '0D', 'volt']);
+    expect(s.length, csv.length - 1 - s.events.length, reason: 'one sample per CSV data row');
+    expect(s.events.map((e) => e.text.split(' ').take(2).join(' ')), containsAllInOrder(['link lost', 'reconnected after']));
+    expect(s.car.vin, isNotNull, reason: 'identity read after connect lands in the session');
+    expect(s.codes, isNotNull);
+    expect(s.readiness, isNotNull);
+    expect(s.stats(0).min, greaterThan(400), reason: 'RPM stored as read');
+    expect(v.sessionError, isNull);
 
     await v.disconnect();
     expect(v.state, ConnState.idle);
