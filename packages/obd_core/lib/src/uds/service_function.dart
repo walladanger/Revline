@@ -1,6 +1,10 @@
 /// Service functions (maintenance reset, EPB service mode, battery registration,
 /// throttle adaptation …): scripted UDS sequences that WRITE to a module.
 ///
+/// Scope: these gates apply ONLY to processes that write to the car (service
+/// functions now; coding, adaptations and ECU flashing later). Nothing that
+/// reads — live data, fault codes, freeze frame, VIN, module scan — is gated.
+///
 /// Safety model (enforced here, not just in the UI):
 /// * A procedure is data — from a data pack, or the built-in demo set. Nothing
 ///   is guessed. Pack procedures must be marked `verified` to run at all.

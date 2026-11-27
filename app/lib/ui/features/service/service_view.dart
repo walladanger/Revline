@@ -60,9 +60,10 @@ class _ServiceViewState extends State<ServiceView> {
       ],
       const SizedBox(height: 6),
       Text(
-        'Revline only sends procedures recorded in a data pack and marked verified, checks the engine is off, the car is '
-        'stationary and the battery is healthy before every run, and stops at the first answer it doesn’t expect. '
-        'It returns the module to its normal session afterwards.',
+        'Revline only sends procedures recorded in a data pack and marked verified. Before any process that writes to '
+        'the car it checks the engine is off, the car is stationary and the battery is healthy, and it stops at the '
+        'first answer it doesn’t expect. Reading data is never blocked. It returns the module to its normal session '
+        'afterwards.',
         style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.4),
       ),
     ]);
@@ -120,7 +121,9 @@ class _ConditionsCard extends StatelessWidget {
     return RevCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text('Before you start', style: TextStyle(color: t.text, fontWeight: FontWeight.w600, fontSize: 15))),
+          Expanded(
+              child: Text('Before a service function runs',
+                  style: TextStyle(color: t.text, fontWeight: FontWeight.w600, fontSize: 15))),
           v.checkingConditions
               ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: t.accent))
               : TextButton(
@@ -128,7 +131,14 @@ class _ConditionsCard extends StatelessWidget {
                   child: const Text('Check again'),
                 ),
         ]),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
+        Text(
+          'These checks only stop processes that write to the car — service functions now, and coding, adaptations '
+          'and ECU flashing later. Live data, fault codes, the module scan and every other read keep working at any '
+          'battery level.',
+          style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
+        ),
+        const SizedBox(height: 8),
         if (gates == null)
           Text(v.checkingConditions ? 'Reading RPM, speed and battery voltage…' : 'Not checked yet.',
               style: TextStyle(color: t.muted, fontSize: 13))

@@ -157,4 +157,33 @@ void main() {
     expect(oil.intervalMonths, 12);
     expect(oil.notes, contains('svc.pdf p.107'));
   });
+
+  test('low battery blocks writes only: live data, codes and module scan still read at 11.4 V', () async {
+    final (client, elm) = await demoCar();
+    elm.engineRunning = false;
+    elm.batteryVoltsOverride = 11.4;
+
+    // Reads are never gated.
+    expect(await client.session.readVoltage(), closeTo(11.4, 0.01));
+    final vals = await client.readPids([pidById[0x05]!, pidById[0x0C]!]);
+    expect(vals[0x05], isNotNull);
+    expect(vals[0x0C]!.value, 0);
+    expect(await client.readDtcs(), isNotEmpty);
+    final scan = await scanUdsModules(client.session);
+    expect(scan.where((m) => m.present), isNotEmpty);
+
+    // A write is refused before anything is sent.
+    sent.clear();
+    final run = await runServiceFunction(client.session, demo('oil_reset'));
+    expect(run.blocked, isTrue);
+    expect(run.gates.firstWhere((g) => g.label.startsWith('Battery')).ok, isFalse);
+    expect(sent.where((t) => t.startsWith('10') || t.startsWith('2E') || t.startsWith('31')), isEmpty);
+    expect(elm.oilServiceKm, 640);
+
+    // Back above 12 V, the same write runs.
+    elm.batteryVoltsOverride = 12.4;
+    expect((await runServiceFunction(client.session, demo('oil_reset'))).success, isTrue);
+    expect(elm.oilServiceKm, 15000);
+    await client.disconnect();
+  });
 }

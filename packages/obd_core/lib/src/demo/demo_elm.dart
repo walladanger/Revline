@@ -47,6 +47,9 @@ class DemoElm327 {
   /// With the engine off the car coasts to a stop and RPM reads 0.
   bool engineRunning = true;
 
+  /// Demo/test only: force the battery voltage ATRV reports (null = simulated).
+  double? batteryVoltsOverride;
+
   // Simulated service state (demo identifiers, not real VW values).
   final _sessions = <String, int>{}; // module tx → active UDS session
   int oilServiceKm = 640;
@@ -151,6 +154,7 @@ class DemoElm327 {
       case 'IGN':
         return rpm > 0 ? 'ON' : 'OFF';
       case 'RV':
+        if (batteryVoltsOverride != null) return '${batteryVoltsOverride!.toStringAsFixed(1)}V';
         return '${rpm > 500 ? (14.0 + 0.1 * math.sin(_t)).toStringAsFixed(1) : '12.6'}V';
       case 'DP':
         return 'AUTO, ISO 15765-4 (CAN 11/500)';
