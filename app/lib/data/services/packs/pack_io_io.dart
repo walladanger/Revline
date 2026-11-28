@@ -16,10 +16,12 @@ Future<String> packsDir() async {
   return dir.path;
 }
 
-Future<List<String>> listPackFiles() async {
-  final dir = Directory(await packsDir());
+/// `.pack` files in [dir] (default [packsDir]), sorted.
+Future<List<String>> listPackFiles([String? dir]) async {
+  final d = Directory(dir ?? await packsDir());
+  if (!d.existsSync()) return const [];
   return [
-    for (final f in dir.listSync())
+    for (final f in d.listSync())
       if (f is File && f.path.endsWith('.pack')) f.path,
   ]..sort();
 }

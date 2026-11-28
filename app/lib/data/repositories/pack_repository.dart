@@ -32,9 +32,12 @@ class PackSource {
 /// Pack store: install from a source or a file, update, remove, and pick the
 /// right pack for the connected car by its VIN.
 class PackRepository extends ChangeNotifier {
-  PackRepository(this._prefs);
+  /// [dir] is where packs are listed and installed (the data folder's packs/);
+  /// null = the old `<app support>/packs`.
+  PackRepository(this._prefs, {Future<String> Function()? dir}) : _dirFn = dir;
 
   final SharedPreferences _prefs;
+  final Future<String> Function()? _dirFn;
   final installed = <String, InstalledPack>{};
   final sources = <PackSource>[];
 
@@ -118,7 +121,7 @@ class PackRepository extends ChangeNotifier {
     loading = true;
     notifyListeners();
     try {
-      for (final path in await listPackFiles()) {
+      for (final path in await listPackFiles(await _dirFn?.call())) {
         try {
           final bytes = await readFileBytes(path);
           final pack = await _parse(bytes);
@@ -159,7 +162,7 @@ class PackRepository extends ChangeNotifier {
     } catch (_) {
       throw PackFormatException('This file is not a Revline data pack.');
     }
-    final dir = await packsDir();
+    final dir = await (_dirFn?.call() ?? packsDir());
     final path = '$dir/revline-${pack.meta.id}.pack';
     await writeFileBytes(path, bytes);
     installed[pack.meta.id] = InstalledPack(pack.meta, path, bytes.length, pack);

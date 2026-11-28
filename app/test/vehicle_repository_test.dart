@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
+import 'package:revline/data/repositories/drive_library.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/ui/core/units.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> waitFor(bool Function() ok, {Duration timeout = const Duration(seconds: 8)}) async {
   final end = DateTime.now().add(timeout);
@@ -131,5 +133,32 @@ void main() {
     // Live polling carries on afterwards on normal OBD addressing.
     await waitFor(() => v.values.containsKey(0x0D));
     await v.disconnect();
+  });
+
+  test('recording writes the CSV into csv/ and Drives lists the drive once', () async {
+    final root = '${tmp.path}/data/Revline';
+    final drives = '$root/drives', csvDir = '$root/csv';
+    SharedPreferences.setMockInitialValues({});
+    final lib = DriveLibrary(await SharedPreferences.getInstance(), defaultDir: () async => drives);
+    final v = VehicleRepository()
+      ..drivesDir = (() async => drives)
+      ..csvDir = (() async => csvDir);
+    await v.connect(TransportSpec('Demo car', () => DemoTransport(latency: const Duration(milliseconds: 1))));
+    await v.startLog([pidById[0x0C]!, pidById[0x0D]!], const Units(UnitSystem.metric));
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final path = await v.stopLog();
+    await v.disconnect();
+
+    List<String> names(String dir) => Directory(dir).listSync().map((e) => e.uri.pathSegments.last).toList();
+    expect(names(csvDir), hasLength(1));
+    expect(names(csvDir).single, endsWith('.csv'));
+    expect(path, startsWith(csvDir));
+    expect(names(drives), hasLength(1));
+    expect(names(drives).single, endsWith('.revline'));
+    expect(Directory('${tmp.path}/Revline/logs').existsSync(), isFalse, reason: 'not the old CSV folder');
+
+    await lib.refresh();
+    expect(lib.entries.length, 1);
+    expect(lib.entries.single.path, v.sessionPath);
   });
 }
