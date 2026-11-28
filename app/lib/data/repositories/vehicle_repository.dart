@@ -15,10 +15,14 @@ enum ConnState { idle, connecting, connected, reconnecting, failed }
 
 /// How to (re)create a transport; kept so we can reconnect after a drop.
 class TransportSpec {
-  TransportSpec(this.label, this.create, {this.forceProtocol});
+  TransportSpec(this.label, this.create, {this.forceProtocol, this.isDongle = false});
   final String label;
   final ObdTransport Function() create;
   final ObdProtocol? forceProtocol;
+
+  /// True for the native binary-framed dongle, which needs a [DongleClient]
+  /// instead of an ELM327 [ObdClient].
+  final bool isDongle;
 }
 
 /// Single source of truth for the car connection, live data, codes, logging.
@@ -30,6 +34,7 @@ class VehicleRepository extends ChangeNotifier {
   String status = 'Not connected';
   String? error;
   ObdClient? _client;
+  DongleClient? _dongleClient;
   TransportSpec? _spec;
   AdapterInfo? info;
   int _gen = 0;
@@ -46,11 +51,15 @@ class VehicleRepository extends ChangeNotifier {
   bool get stale => state == ConnState.reconnecting;
 
   ObdClient? get client => _client;
+  DongleClient? get dongleClient => _dongleClient;
+  bool get isDongle => _dongleClient != null;
   bool get isConnected => state == ConnState.connected;
   bool get isDemo => _client?.transport.kind == TransportKind.demo;
-  String get adapterName => _client?.transport.name ?? _spec?.label ?? '';
-  TransportKind? get transportKind => _client?.transport.kind;
-  Set<int> get supported => _client?.supportedPids ?? {};
+  String get adapterName =>
+      _client?.transport.name ?? _dongleClient?.transport.name ?? _spec?.label ?? '';
+  TransportKind? get transportKind =>
+      _client?.transport.kind ?? _dongleClient?.transport.kind;
+  Set<int> get supported => _client?.supportedPids ?? _dongleClient?.supportedPids ?? {};
 
   // ── live data ──
   final values = <int, double>{};
@@ -116,12 +125,18 @@ class VehicleRepository extends ChangeNotifier {
     scanStatus = 'Starting…';
     notifyListeners();
     try {
-      moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: (done, total, r) {
-            scanDone = done;
-            scanTotal = total;
-            scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found' : 'no answer'}';
-            notifyListeners();
-          }));
+      void onProgress(int done, int total, ModuleResult r) {
+        scanDone = done;
+        scanTotal = total;
+        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found' : 'no answer'}';
+        notifyListeners();
+      }
+
+      if (_dongleClient != null) {
+        moduleScan = await _dongleClient!.scanModules(onProgress: onProgress);
+      } else {
+        moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: onProgress));
+      }
       moduleScanAt = DateTime.now();
       _snap(SnapKind.modules, encodeModules(moduleScan!));
     } catch (e) {
@@ -216,6 +231,34 @@ class VehicleRepository extends ChangeNotifier {
       checkingDraftSlot = null;
       notifyListeners();
     }
+  }
+
+  /// Read long coding (DID 0x0600) from a specific VAG module. Dongle only.
+  Future<List<int>?> readLongCoding({int tx = 0x7E0, int rx = 0x7E8}) async {
+    final c = _dongleClient;
+    if (c == null) return null;
+    return c.readLongCoding(tx: tx, rx: rx);
+  }
+
+  /// Write long coding to a specific VAG module. Dongle only.
+  Future<bool> writeLongCoding(List<int> bytes, {int tx = 0x7E0, int rx = 0x7E8}) async {
+    final c = _dongleClient;
+    if (c == null) return false;
+    return c.writeLongCoding(bytes, tx: tx, rx: rx);
+  }
+
+  /// Read VAG fault memory from a specific module. Dongle only.
+  Future<List<UdsDtc>?> readVagDtcs({int tx = 0x7E0, int rx = 0x7E8}) async {
+    final c = _dongleClient;
+    if (c == null) return null;
+    return c.readVagDtcs(tx: tx, rx: rx);
+  }
+
+  /// Clear VAG fault memory on a specific module. Dongle only.
+  Future<bool> clearVagDtcs({int tx = 0x7E0, int rx = 0x7E8}) async {
+    final c = _dongleClient;
+    if (c == null) return false;
+    return c.clearVagDtcs(tx: tx, rx: rx);
   }
 
   // ── exclusive access (adapter self-test) ──
@@ -321,6 +364,10 @@ class VehicleRepository extends ChangeNotifier {
     error = null;
     notifyListeners();
     await _trafficSub?.cancel();
+    if (spec.isDongle) {
+      await _openDongle(spec, gen, isReconnect);
+      return;
+    }
     final client = ObdClient(spec.create());
     _trafficSub = client.session.traffic.listen((e) {
       traffic.add(e);
@@ -366,6 +413,41 @@ class VehicleRepository extends ChangeNotifier {
     }
   }
 
+  Future<void> _openDongle(TransportSpec spec, int gen, bool isReconnect) async {
+    final client = DongleClient(spec.create());
+    try {
+      await client.connect();
+      status = 'Finding supported sensors…';
+      notifyListeners();
+      client.supportedPids = await client.discoverSupportedPids();
+      if (gen != _gen) return;
+      _dongleClient = client;
+      state = ConnState.connected;
+      status = 'Connected (native dongle)';
+      if (isReconnect) {
+        reconnects++;
+        droppedAt = null;
+        reconnectAttempt = 0;
+      }
+      notifyListeners();
+      client.transport.done.then((_) => _onDropped(gen));
+      if (!isReconnect) unawaited(_readIdentity());
+    } catch (e) {
+      try {
+        await client.transport.disconnect();
+      } catch (_) {}
+      if (gen != _gen) return;
+      if (isReconnect) {
+        _scheduleReconnect(gen);
+        return;
+      }
+      state = ConnState.failed;
+      error = _friendly(e);
+      status = 'Connection failed';
+      notifyListeners();
+    }
+  }
+
   String _friendly(Object e) {
     final s = e.toString();
     if (e is ElmException) {
@@ -383,6 +465,7 @@ class VehicleRepository extends ChangeNotifier {
   void _onDropped(int gen) {
     if (gen != _gen || state != ConnState.connected) return;
     _client = null;
+    _dongleClient = null;
     droppedAt = DateTime.now();
     reconnectAttempt = 0;
     _logEvent('link lost');
@@ -416,11 +499,18 @@ class VehicleRepository extends ChangeNotifier {
   Future<void> disconnect({bool keepError = true}) async {
     _gen++;
     final c = _client;
+    final d = _dongleClient;
     _client = null;
+    _dongleClient = null;
     await _trafficSub?.cancel();
     if (c != null) {
       try {
         await c.disconnect();
+      } catch (_) {}
+    }
+    if (d != null) {
+      try {
+        await d.disconnect();
       } catch (_) {}
     }
     if (logging) await stopLog();
@@ -544,13 +634,21 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<void> _readIdentity() async {
-    final c = _client;
-    if (c == null) return;
     try {
-      vin = await c.readVin();
-      ecuName = await c.readEcuName();
-      calId = await c.readCalibrationId();
-      monitors = await c.readMonitorStatus();
+      if (_dongleClient != null) {
+        final c = _dongleClient!;
+        vin = await c.readVin();
+        ecuName = await c.readEcuName();
+        calId = await c.readCalibrationId();
+        monitors = await c.readMonitorStatus();
+      } else {
+        final c = _client;
+        if (c == null) return;
+        vin = await c.readVin();
+        ecuName = await c.readEcuName();
+        calId = await c.readCalibrationId();
+        monitors = await c.readMonitorStatus();
+      }
     } catch (_) {}
     _snapIdentity();
     if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
@@ -560,16 +658,23 @@ class VehicleRepository extends ChangeNotifier {
   Future<void> refreshIdentity() => _readIdentity();
 
   Future<void> readCodes() async {
-    final c = _client;
-    if (c == null) return;
+    if (_client == null && _dongleClient == null) return;
     busy = true;
     notifyListeners();
     try {
-      dtcs = await c.readDtcs();
-      monitors = await c.readMonitorStatus();
-      freezeFrame = dtcs.isEmpty
-          ? null
-          : await c.readFreezeFrame([for (final id in [0x0C, 0x0D, 0x05, 0x04, 0x06, 0x07, 0x0F, 0x11]) pidById[id]!]);
+      if (_dongleClient != null) {
+        final c = _dongleClient!;
+        dtcs = await c.readDtcs();
+        monitors = await c.readMonitorStatus();
+        freezeFrame = null;
+      } else {
+        final c = _client!;
+        dtcs = await c.readDtcs();
+        monitors = await c.readMonitorStatus();
+        freezeFrame = dtcs.isEmpty
+            ? null
+            : await c.readFreezeFrame([for (final id in [0x0C, 0x0D, 0x05, 0x04, 0x06, 0x07, 0x0F, 0x11]) pidById[id]!]);
+      }
       dtcsLoaded = true;
       _snapCodes();
     } catch (e) {
@@ -581,12 +686,11 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<bool> clearCodes() async {
-    final c = _client;
-    if (c == null) return false;
+    if (_client == null && _dongleClient == null) return false;
     busy = true;
     notifyListeners();
     try {
-      final ok = await c.clearDtcs();
+      final ok = _dongleClient != null ? await _dongleClient!.clearDtcs() : await _client!.clearDtcs();
       await Future<void>.delayed(const Duration(milliseconds: 300));
       busy = false;
       await readCodes();
@@ -600,13 +704,17 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<double?> readOdometer() async {
+    if (!supported.contains(0xA6)) return null;
+    if (_dongleClient != null) {
+      return (await _dongleClient!.readPids([pidById[0xA6]!]))[0xA6]?.value;
+    }
     final c = _client;
-    if (c == null || !supported.contains(0xA6)) return null;
-    final r = await c.readPids([pidById[0xA6]!]);
-    return r[0xA6]?.value;
+    if (c == null) return null;
+    return (await c.readPids([pidById[0xA6]!]))[0xA6]?.value;
   }
 
   Future<String> sendRaw(String cmd) async {
+    if (_dongleClient != null) return '(binary dongle has no AT terminal)';
     final c = _client;
     if (c == null) return '(not connected)';
     return c.session.sendRaw(cmd.trim().toUpperCase(), timeout: const Duration(seconds: 6));

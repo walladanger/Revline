@@ -1,10 +1,15 @@
-/// Transport-agnostic OBD-II / ELM327 core shared by the mobile and desktop apps.
+/// Transport-agnostic OBD-II core (ELM327 text + binary-framed dongles),
+/// shared by the mobile and desktop apps.
 library;
 
 export 'src/care/service_schedule.dart';
 export 'src/computed/alarms.dart';
 export 'src/computed/trip_computer.dart';
 export 'src/demo/demo_elm.dart';
+export 'src/dongle/dongle_client.dart';
+export 'src/dongle/dongle_session.dart';
+export 'src/dongle/framing.dart';
+export 'src/dongle/vag_uds.dart';
 export 'src/dtc.dart';
 export 'src/elm/adapter_test.dart';
 export 'src/elm/elm_response.dart';
