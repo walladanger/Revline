@@ -316,6 +316,7 @@ void main() {
       nas,
       reason: 'the choice is kept for when the folder is back',
     );
+    expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
 
     // Android with the SD card removed: Revline's own folder on internal storage.
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -654,6 +655,8 @@ void main() {
     expect(v.sessionError, isNull);
     expect(File(csv).readAsLinesSync().length, greaterThan(2));
     expect(f.root, root, reason: 'the root itself stays');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
     expect(f.fallbackReason, contains('blocked'));
     expect(notified, greaterThan(0));
     expect(warnings().map((r) => r.message), contains(contains('blocked')));
@@ -680,6 +683,8 @@ void main() {
       final f = await folder();
       expect(f.root, '$support/Revline');
       expect(f.fallbackReason, contains("$share isn't there"));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
       expect(warnings().map((r) => r.message), contains(contains(share)));
       expect(
         names(mountpoint),
@@ -704,12 +709,25 @@ void main() {
       DataFolder.prefChosen: true,
       DataFolder.prefMigrated: '0.1.10',
     });
-    put('$fb/drives/a.revline', 'drive a');
-    put('$fb/drives/clash.revline', 'from the fallback');
-    put('$fb/csv/b.csv', 'csv b');
-    put('$fb/debug/revline-20261127-090000.log', 'log');
-    put('$root/drives/clash.revline', 'already here');
+    final prefs = await SharedPreferences.getInstance();
 
+    // Launch 1: the chosen folder isn't there, so files go to the fallback.
+    final away = await folder();
+    expect(away.root, fb);
+    expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
+    put('${await away.ensure(DataKind.drives)}/a.revline', 'drive a');
+    put(
+      '${await away.ensure(DataKind.drives)}/clash.revline',
+      'from the fallback',
+    );
+    put('${await away.ensure(DataKind.csv)}/b.csv', 'csv b');
+    put(
+      '${await away.ensure(DataKind.debug)}/revline-20261127-090000.log',
+      'log',
+    );
+
+    // Launch 2: the folder is back (with a different clash.revline in it).
+    put('$root/drives/clash.revline', 'already here');
     final gate = Completer<void>();
     final f = await folder(ops: _FaultyOps(gate: gate.future));
     expect(f.root, root);
@@ -719,12 +737,7 @@ void main() {
     ], reason: 'init returned without waiting for the move');
 
     gate.complete();
-    final r = await f.reclaimFallback();
-    expect(
-      r.moved,
-      0,
-      reason: 'the run init started (queued first) had moved them all',
-    );
+    await f.settled; // only the run init started, nothing on demand
     expect(names('$root/drives'), [
       'a.revline',
       'clash (2).revline',
@@ -747,6 +760,104 @@ void main() {
           .map((r) => r.message),
       contains(contains('moved 4 files back from the fallback folder')),
     );
+    expect(
+      prefs.getBool(DataFolder.prefFallbackUsed),
+      isNull,
+      reason: 'cleared after a clean reclaim',
+    );
+  });
+
+  test(
+    'a reclaim with a failing file keeps the flag and retries next launch',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final root = '${tmp.path}/R/Revline';
+      Directory(root).createSync(recursive: true);
+      SharedPreferences.setMockInitialValues({
+        DataFolder.prefRoot: root,
+        DataFolder.prefChosen: true,
+        DataFolder.prefMigrated: '0.1.10',
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      // Launch 1: a recording file can't be opened, so it goes to the fallback.
+      final first = await folder();
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
+      final d = await first.fallbackFor(
+        DataKind.csv,
+        const FileSystemException('No space left on device'),
+      );
+      expect(d, '$support/Revline/csv');
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
+      put('$d/good.csv', 'good');
+      put('$d/bad.csv', 'bad');
+
+      // Launch 2: one file won't move.
+      final second = await folder(ops: _FaultyOps(failOn: 'bad.csv'));
+      await second.settled;
+      expect(names('$root/csv'), ['good.csv']);
+      expect(names(d), ['bad.csv']);
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
+
+      // Launch 3: it moves, and the flag is cleared.
+      final third = await folder();
+      await third.settled;
+      expect(names('$root/csv'), ['bad.csv', 'good.csv']);
+      expect(names(d), isEmpty);
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
+
+      // Launch 4: a run that itself wrote to the fallback may bring files
+      // back on demand, but keeps the flag (its files may still be open).
+      final fourth = await folder();
+      final again = await fourth.fallbackFor(
+        DataKind.csv,
+        const FileSystemException('No space left on device'),
+      );
+      put('$again/later.csv', 'later');
+      final r = await fourth.reclaimFallback();
+      expect(r.moved, 1);
+      expect(names('$root/csv'), ['bad.csv', 'good.csv', 'later.csv']);
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
+    },
+  );
+
+  test("Start empty away from Revline's own folder leaves its files there", () async {
+    // Android: Revline's own folder is the fallback path, and a normal choice.
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final own = '$sd/Android/data/x/files/Revline';
+    final documents = '$sd/Documents/Revline';
+    final prefs = await SharedPreferences.getInstance();
+    final f = await folder();
+    await f.choose(own);
+    expect(f.root, own);
+    expect(f.fallbackReason, isNull);
+    expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
+    put('$own/drives/a.revline', 'drive a');
+    put('$own/csv/a.csv', 'csv a');
+
+    final r = await f.changeRoot(documents, moveFiles: false);
+    expect(r.moved, 0);
+    expect(f.root, documents);
+
+    final again = await folder();
+    expect(again.root, documents);
+    await again.settled;
+    expect(names('$own/drives'), ['a.revline']);
+    expect(names('$own/csv'), ['a.csv']);
+    for (final k in DataKind.values) {
+      expect(names(again.dir(k)), isEmpty, reason: k.folder);
+    }
+    expect(prefs.getBool(DataFolder.prefFallbackUsed) ?? false, isFalse);
+    expect(
+      records.map((r) => r.message),
+      isNot(contains(contains('back from the fallback'))),
+    );
+
+    // On demand (a future "bring back files" button) it still works.
+    final back = await again.reclaimFallback();
+    expect(back.moved, 2);
+    expect(names('$documents/drives'), ['a.revline']);
+    expect(names('$documents/csv'), ['a.csv']);
   });
 
   test(
@@ -761,6 +872,7 @@ void main() {
       expect(f.fallbackReason, contains(nas));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(DataFolder.prefMigrated), isNull);
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
       expect(names('$support/Revline/csv'), [
         'l.csv',
       ], reason: 'meanwhile it is in the folder in use');
@@ -774,6 +886,7 @@ void main() {
       expect(prefs.getString(DataFolder.prefMigrated), '0.1.10');
       expect(names('$nas/csv'), ['l.csv']);
       expect(names('$support/Revline/csv'), isEmpty);
+      expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
     },
   );
 

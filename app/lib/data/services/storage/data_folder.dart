@@ -75,7 +75,12 @@ class DataFolder extends ChangeNotifier {
 
   static const prefRoot = 'dataRoot',
       prefChosen = 'dataRootChosen',
-      prefMigrated = 'dataMigratedFrom';
+      prefMigrated = 'dataMigratedFrom',
+          /// Set when files may have been written to the fallback as a fallback
+          /// (the chosen root failed, or a writer used [fallbackFor]); only then
+          /// does a launch on a reachable root move them back.
+          prefFallbackUsed =
+          'dataFallbackUsed';
 
   static const _name = 'Revline';
   static const _writeTimeout = Duration(seconds: 3);
@@ -96,8 +101,15 @@ class DataFolder extends ChangeNotifier {
   /// Moves started by [init] run here, one after another, off its path.
   Future<void> _background = Future<void>.value();
 
+  /// A writer used [fallbackFor] in this run: its files may still be open,
+  /// so no reclaim starts in the background and none clears the flag.
+  bool _fellBackThisRun = false;
+
   /// What the last 0.1.9 move did, for the one-time notice.
   MigrationReport? lastMigration;
+
+  /// Completes when the moves [init] started in the background are done.
+  Future<void> get settled => _background;
 
   String get root => kIsWeb
       ? '(memory)'
@@ -128,6 +140,8 @@ class DataFolder extends ChangeNotifier {
   /// `<fallback root>/<k>`, created, to open the file in instead.
   Future<String> fallbackFor(DataKind k, Object error) async {
     reportWriteFailure(k, error);
+    _fellBackThisRun = true;
+    await _prefs.setBool(prefFallbackUsed, true);
     final d = p.join(_fallback!, k.folder);
     await _ops.ensureDir(d);
     return d;
@@ -145,8 +159,9 @@ class DataFolder extends ChangeNotifier {
   /// root that isn't there (never recreated here, so an unmounted share
   /// can't pass) or can't be written within 3 s gives way to the fallback,
   /// with [fallbackReason] set. Never asks for a permission; done in about
-  /// 3.5 s however slow the storage is. On a reachable root, files left in
-  /// the fallback are moved back afterwards, without delaying this.
+  /// 3.5 s however slow the storage is. On a reachable root, files written
+  /// to the fallback as a fallback ([prefFallbackUsed]) are moved back
+  /// afterwards, without delaying this.
   Future<void> init() async {
     if (kIsWeb) return;
     final sw = Stopwatch()..start();
@@ -156,6 +171,7 @@ class DataFolder extends ChangeNotifier {
     }
 
     final saved = _prefs.getString(prefRoot);
+    final reclaim = _prefs.getBool(prefFallbackUsed) ?? false;
     // The chosen root's check runs alongside the platform lookups.
     final savedCheck = saved == null
         ? null
@@ -170,14 +186,17 @@ class DataFolder extends ChangeNotifier {
     _fallbackReason = problem == null
         ? null
         : '$problem, so Revline is using its own folder ($fallback) for now.';
-    if (problem != null) _log.warning(_fallbackReason);
+    if (problem != null) {
+      _log.warning(_fallbackReason);
+      if (saved != null) await _prefs.setBool(prefFallbackUsed, true);
+    }
     _log.info('data folder: $_root${chosen ? '' : ' (not chosen yet)'}');
     final free = await _free(_root!, within(_freeTimeout));
     if (free != null && free < _lowSpace) {
       _log.warning('only ${free >> 20} MB free in $_root');
     }
     if (problem == null && !samePath(candidate, fallback)) {
-      unawaited(_serial(_settle));
+      unawaited(_serial(() => _settle(reclaim: reclaim)));
     }
     notifyListeners();
   }
@@ -216,7 +235,13 @@ class DataFolder extends ChangeNotifier {
     }
     _root = why == null ? root : fallback;
     _fallbackReason = why;
-    if (why != null) _log.warning(why);
+    if (why != null) {
+      _log.warning(why);
+      await _prefs.setBool(prefFallbackUsed, true);
+    } else if (samePath(root, fallback)) {
+      // Picked on purpose: what is in the fallback now belongs to the root.
+      await _prefs.remove(prefFallbackUsed);
+    }
     _log.info('data folder chosen: $root');
     await _makeSubfolders(_root!);
     lastMigration = await _migrate(mark: why == null);
@@ -283,6 +308,11 @@ class DataFolder extends ChangeNotifier {
       _fallbackReason = null;
       await _prefs.setString(prefRoot, newRoot);
       await _prefs.setBool(prefChosen, true);
+      if (samePath(old, _fallback!) || samePath(newRoot, _fallback!)) {
+        // The user decided about the fallback's files (moved, left or
+        // made them the root's), so a later launch must not move them.
+        await _prefs.remove(prefFallbackUsed);
+      }
       if (move) {
         await _moves.deleteAll([for (final (from, _) in copied) from]);
         await _moves.removeEmpty(old, _folders);
@@ -410,8 +440,10 @@ class DataFolder extends ChangeNotifier {
 
   /// Moves files written to the fallback (while the root was unreachable or
   /// failing) into the same subfolders of the root, with the 0.1.9 move's
-  /// naming and skip rules. [init] starts this on a reachable root; this
-  /// waits for that run. Never throws.
+  /// naming and skip rules, whether or not [prefFallbackUsed] is set; with
+  /// no failures (and no fallback write in this run) it clears that pref.
+  /// [init] starts this on a reachable root when the pref was set at launch;
+  /// this waits for that run. Never throws.
   Future<MigrationReport> reclaimFallback() => _serial(_reclaim);
 
   /// [mark] false: the move is left to run again (the root fell back).
@@ -474,8 +506,13 @@ class DataFolder extends ChangeNotifier {
           for (final f in await _ops.files(p.join(fallback, k.folder)))
             (f, dir(k)),
       ];
-      if (jobs.isEmpty) return const MigrationReport();
-      final report = await _moves.moveAll(jobs);
+      final report = jobs.isEmpty
+          ? const MigrationReport()
+          : await _moves.moveAll(jobs);
+      if (report.failed.isEmpty && !_fellBackThisRun) {
+        await _prefs.remove(prefFallbackUsed);
+      }
+      if (jobs.isEmpty) return report;
       await _moves.removeEmpty(fallback, _folders);
       _log.info(
         'moved ${report.moved} files back from the fallback folder '
@@ -489,12 +526,14 @@ class DataFolder extends ChangeNotifier {
   }
 
   /// After [init] on a reachable root: the 0.1.9 move if an earlier
-  /// [choose] had to leave it, then the files left in the fallback.
-  Future<void> _settle() async {
+  /// [choose] had to leave it, then, when [reclaim] (the flag as it was at
+  /// launch), the files written to the fallback as a fallback. A former
+  /// root the user left (Start empty) is not touched.
+  Future<void> _settle({required bool reclaim}) async {
     if (chosen && _prefs.getString(prefMigrated) == null) {
       lastMigration = await _migrate(mark: true);
     }
-    await _reclaim();
+    if (reclaim && !_fellBackThisRun) await _reclaim();
   }
 
   Future<T> _serial<T>(Future<T> Function() op) {
