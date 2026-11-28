@@ -2,6 +2,7 @@ import 'package:obd_core/obd_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../data/repositories/vehicle_repository.dart';
+import '../../../data/services/ble_transport.dart';
 import '../../../data/services/platform/serial_bits.dart';
 import '../../../data/services/usb_otg.dart';
 
@@ -62,3 +63,26 @@ TransportSpec desktopPortSpec(DesktopPort p,
       baud: baud,
       force: force,
     );
+
+/// BLE adapter. The characteristic pair found by probing an unknown adapter
+/// is remembered per device, so the next connect goes straight to it.
+TransportSpec bleSpec({
+  required String deviceId,
+  required String name,
+  required SharedPreferences prefs,
+  bool isDongle = false,
+  ObdProtocol? force,
+}) {
+  final key = 'bleLayout:$deviceId';
+  return TransportSpec(
+    name.isEmpty ? deviceId : name,
+    () => BleObdTransport(
+      deviceId: deviceId,
+      name: name,
+      preferredLayout: prefs.getString(key),
+      onLayoutFound: (l) => prefs.setString(key, l),
+    ),
+    forceProtocol: force,
+    isDongle: isDongle,
+  );
+}

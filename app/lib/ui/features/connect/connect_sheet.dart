@@ -15,6 +15,7 @@ import '../../../data/services/platform/io_bits.dart';
 import '../../../data/services/platform/serial_bits.dart';
 import '../../../data/services/usb_otg.dart';
 import '../../core/tokens.dart';
+import 'last_adapter.dart';
 import 'transport_specs.dart';
 
 enum _Tab { demo, ble, classic, wifi, usb }
@@ -55,6 +56,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
   int? baud; // null = detect
   bool showOptions = false;
   SharedPreferences? _prefs;
+  LastAdapter? _last;
 
   // Bluetooth LE
   final _scanner = BleScanner();
@@ -88,6 +90,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
       _prefs = p;
       final last = p.getString('lastTab');
       setState(() {
+        _last = LastAdapter.load(p);
         _host.text = p.getString('wifiHost') ?? _host.text;
         _port.text = p.getString('wifiPort') ?? _port.text;
         final b = p.getInt('baudChoice');
@@ -195,11 +198,37 @@ class _ConnectSheetState extends State<ConnectSheet> {
     if (mounted) setState(() => _scanning = false);
   }
 
-  void _go(TransportSpec spec) {
+  void _go(TransportSpec spec, {LastAdapter? remember}) {
     _stopScan();
+    final prefs = _prefs;
+    if (remember != null && prefs != null) remember.save(prefs);
     context.read<VehicleRepository>().connect(spec);
     Navigator.of(context).pop();
   }
+
+  Future<void> _goLast() async {
+    final (spec, problem) = await resolveLastAdapter(context.read<VehicleRepository>(), force: force);
+    if (!mounted) return;
+    if (spec == null) {
+      setState(() => _err = problem);
+      return;
+    }
+    _go(spec);
+  }
+
+  Widget _lastCard(RevTokens t, LastAdapter last) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: _OptionCard(
+          icon: Icons.history_rounded,
+          title: last.label,
+          subtitle: 'Last used · ${last.detail}',
+          action: FilledButton(
+            key: const ValueKey('reconnect-last'),
+            onPressed: _goLast,
+            child: const Text('Reconnect'),
+          ),
+        ),
+      );
 
   Future<void> _goOtg(OtgDevice d) async {
     final prefs = _prefs;
@@ -219,20 +248,29 @@ class _ConnectSheetState extends State<ConnectSheet> {
       }
     }
     if (!mounted) return;
-    _go(otgSpec(d, repo: context.read<VehicleRepository>(), prefs: prefs, baud: baud, force: force));
+    _go(otgSpec(d, repo: context.read<VehicleRepository>(), prefs: prefs, baud: baud, force: force),
+        remember: LastAdapter(kind: LastAdapterKind.otg, label: d.label, id: d.rememberKey));
   }
 
   void _goPort(DesktopPort p) {
     final prefs = _prefs;
     if (prefs == null) return;
-    _go(desktopPortSpec(p, repo: context.read<VehicleRepository>(), prefs: prefs, baud: baud, force: force));
+    _go(desktopPortSpec(p, repo: context.read<VehicleRepository>(), prefs: prefs, baud: baud, force: force),
+        remember: LastAdapter(
+          kind: LastAdapterKind.port,
+          label: p.label,
+          id: p.path,
+          rememberKey: p.rememberKey,
+          bluetoothPort: p.kind == DesktopPortKind.bluetooth,
+        ));
   }
 
   void _goWifi(String host, int port) {
     _prefs
       ?..setString('wifiHost', host)
       ..setString('wifiPort', '$port');
-    _go(TransportSpec('Wi-Fi $host', () => createWifiTransport(host, port), forceProtocol: force));
+    _go(TransportSpec('Wi-Fi $host', () => createWifiTransport(host, port), forceProtocol: force),
+        remember: LastAdapter(kind: LastAdapterKind.wifi, label: 'Wi-Fi $host', host: host, port: port));
   }
 
   Future<void> _find() async {
@@ -273,6 +311,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
                   style: TextStyle(color: t.muted)),
             ]),
             const SizedBox(height: 14),
+            if (_last != null) _lastCard(t, _last!),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final x in _Tab.values)
                 ChoiceChip(
@@ -360,7 +399,8 @@ class _ConnectSheetState extends State<ConnectSheet> {
           subtitle: 'Built-in simulated ELM327 + turbo petrol engine on CAN 11/500. '
               'Same code path as a real adapter. 3 trouble codes to play with.',
           action: FilledButton(
-            onPressed: () => _go(TransportSpec('Demo car', () => DemoTransport(), forceProtocol: force)),
+            onPressed: () => _go(TransportSpec('Demo car', () => DemoTransport(), forceProtocol: force),
+                remember: const LastAdapter(kind: LastAdapterKind.demo, label: 'Demo car')),
             child: const Text('Connect'),
           ),
         );
@@ -386,9 +426,17 @@ class _ConnectSheetState extends State<ConnectSheet> {
               name: (d.name ?? '').isEmpty ? 'Unnamed device' : d.name!,
               detail: '${d.deviceId}${d.rssi == null ? '' : ' · ${d.rssi} dBm'}',
               highlight: _scanner.looksLikeObd(d),
-              onTap: () => _go(TransportSpec(d.name ?? d.deviceId,
-                  () => BleObdTransport(deviceId: d.deviceId, name: d.name ?? ''),
-                  forceProtocol: force, isDongle: _scanner.looksLikeBinaryDongle(d))),
+              onTap: () {
+                final prefs = _prefs;
+                if (prefs == null) return;
+                final dongle = _scanner.looksLikeBinaryDongle(d);
+                _go(bleSpec(deviceId: d.deviceId, name: d.name ?? '', prefs: prefs, isDongle: dongle, force: force),
+                    remember: LastAdapter(
+                        kind: LastAdapterKind.ble,
+                        label: (d.name ?? '').isEmpty ? d.deviceId : d.name!,
+                        id: d.deviceId,
+                        isDongle: dongle));
+              },
             ),
         ]);
       case _Tab.classic:
@@ -412,7 +460,8 @@ class _ConnectSheetState extends State<ConnectSheet> {
           name: d.name,
           detail: d.address,
           highlight: d.looksLikeObd,
-          onTap: () => _go(TransportSpec(d.name, () => ClassicObdTransport(address: d.address, name: d.name), forceProtocol: force)),
+          onTap: () => _go(TransportSpec(d.name, () => ClassicObdTransport(address: d.address, name: d.name), forceProtocol: force),
+              remember: LastAdapter(kind: LastAdapterKind.classic, label: d.name, id: d.address)),
         ),
     ]);
   }
