@@ -35,10 +35,12 @@ jobs:
         run: dart pub get && dart test
       - name: app tests (screenshots excluded; they are captures, not checks)
         working-directory: app
+        # Every test file runs except the ones tagged `shots`, so a new test
+        # file is picked up without editing this list.
         run: |
           flutter pub get
           flutter analyze
-          flutter test test/app_smoke_test.dart test/vehicle_repository_test.dart test/pack_repository_test.dart test/reminders_test.dart test/real_pack_test.dart test/transports_test.dart test/drives_test.dart
+          flutter test --exclude-tags shots
 
   windows:
     needs: test

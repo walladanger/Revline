@@ -1,5 +1,13 @@
 # Revline changelog
 
+## Unreleased (0.1.10 in progress)
+**Debug log and Revline data folder: the engine is in; the screens and start-at-launch are next (plan `docs/superpowers/plans/2026-11-27-debug-log-and-data-folder.md`, Tasks 8–11). Nothing changes for the user yet: every writer still uses the 0.1.9 folders until Settings → Storage and launch start-up are wired.**
+- obd_core: `RevLog` (levels, areas, line format) and `Redactor` for log exports (VIN, adapter IDs, MAC forms, network, paths, secrets; packed VIN reply hex is masked). Init, discovery, traffic, serial, module scan and service runs log through it; serial_ffi logs open/close and each speed try.
+- App: `DebugLog` (ring buffer, one file per launch, rollover, size cap, end marker, `FlutterError` / zone crash hooks), platform storage (Android `StorageBridge`: shared folders, write permission on API ≤ 29, device info, free space; iOS `revline/storage` channel, Files-app sharing), `DataFolder` (default per platform, move from 0.1.9, two-phase copy → switch → delete, fallback when the saved root is missing), `Exporter` (debug-log zip with redaction, export-all zip with `backup.json`).
+- Fix (tests): the screenshot captures looked for fonts only in `/opt/flutter`; they now find them in the Flutter SDK that runs the test, so they work on the Windows PC and CI.
+- CI: the *Builds* workflow runs every app test file except those tagged `shots` (it listed files by name, so the four new suites never ran).
+- Tests: obd_core 108 (+27: log core, redaction, log instrumentation), serial_ffi 13 (+1: speed detection logs each try), app 87 behavioural (+56: data folder, debug log, exporter, platform storage, vehicle repository fallback).
+
 ## 0.1.9 — 2026-11-27
 **Recorded drives on the desktop: a drive file, a history per car, and a viewer to find problems and compare runs. First Android build signed with the permanent release key.**
 - **Fix: installing a data pack crashed 0.1.8 on the phone** (`ClassNotFoundException: Landroid/content/Context;`). The 0.1.8 build had picked up `jni` 1.2.0, which broke `path_provider_android` 2.3.1, so every app-folder lookup failed: pack install, the CSV log and the drives folder. `jni` 1.2.0 was retracted upstream; the lock now has 1.2.1, which puts back the class-name handling (`L…;` descriptors are stripped before the lookup).

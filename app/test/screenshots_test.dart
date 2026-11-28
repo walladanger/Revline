@@ -25,8 +25,10 @@ import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'shot_fonts.dart';
+
 Future<void> _loadFonts() async {
-  const dir = '/opt/flutter/bin/cache/artifacts/material_fonts';
+  final dir = materialFontsDir();
   Future<void> load(String family, List<String> files) async {
     final l = FontLoader(family);
     for (final f in files) {
