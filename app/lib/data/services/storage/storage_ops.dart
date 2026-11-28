@@ -38,6 +38,9 @@ abstract class StorageOps {
   /// Creates [dir] and its parents.
   Future<void> ensureDir(String dir);
 
+  /// Whether [dir] exists, without creating anything. False on any error.
+  Future<bool> dirExists(String dir);
+
   /// Size of the file at [path]; null when there is no such file.
   Future<int?> length(String path);
 

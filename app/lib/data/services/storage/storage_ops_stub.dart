@@ -29,6 +29,9 @@ class _NoStorageOps implements StorageOps {
   Future<void> ensureDir(String dir) async {}
 
   @override
+  Future<bool> dirExists(String dir) async => false;
+
+  @override
   Future<int?> length(String path) async => null;
 
   @override

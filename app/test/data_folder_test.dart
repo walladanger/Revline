@@ -17,15 +17,22 @@ import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Real file operations, except that [move] and [copy] fail for files named
-/// [failOn], [delete] fails for files named [failDelete], and [writable] says
-/// no below any of [unwritable].
+/// [failOn], [delete] fails for files named [failDelete], [writable] says
+/// no below any of [unwritable], and moves wait for [gate].
 class _FaultyOps extends IoStorageOps {
-  _FaultyOps({this.failOn, this.failDelete, this.unwritable = const []});
+  _FaultyOps({
+    this.failOn,
+    this.failDelete,
+    this.unwritable = const [],
+    this.gate,
+  });
   final String? failOn, failDelete;
   final List<String> unwritable;
+  final Future<void>? gate;
 
   @override
   Future<void> move(String from, String to) async {
+    await gate;
     if (p.basename(from) == failOn) {
       throw FileSystemException('disk said no', from);
     }
@@ -60,13 +67,43 @@ class _FaultyOps extends IoStorageOps {
   }
 }
 
-/// A NAS that never answers: the write check never completes.
+/// A NAS that never answers: neither a look at the folder nor the write
+/// check ever completes.
 class _HangingOps extends IoStorageOps {
+  @override
+  Future<bool> dirExists(String dir) => Completer<bool>().future;
+
   @override
   Future<bool> writable(
     String dir, {
     Duration timeout = const Duration(seconds: 3),
   }) => Completer<bool>().future;
+}
+
+/// Another volume: rename fails as with EXDEV; with [short] the copy comes
+/// out half the size.
+class _OtherVolumeOps extends IoStorageOps {
+  _OtherVolumeOps({this.short = false});
+  final bool short;
+  var renames = 0, copies = 0;
+
+  @override
+  Future<void> renameFile(File file, String to) async {
+    renames++;
+    throw FileSystemException(
+      'Cannot rename file',
+      file.path,
+      const OSError('Invalid cross-device link', 18),
+    );
+  }
+
+  @override
+  Future<void> copyFile(File file, String to) async {
+    copies++;
+    if (!short) return super.copyFile(file, to);
+    final bytes = await file.readAsBytes();
+    await File(to).writeAsBytes(bytes.sublist(0, bytes.length ~/ 2));
+  }
 }
 
 Future<void> waitFor(
@@ -283,6 +320,7 @@ void main() {
     // Android with the SD card removed: Revline's own folder on internal storage.
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     final card = '$sd1/Android/data/x/files/Revline';
+    Directory(card).createSync(recursive: true);
     SharedPreferences.setMockInitialValues({
       DataFolder.prefRoot: card,
       DataFolder.prefChosen: true,
@@ -625,5 +663,156 @@ void main() {
     put('$root/exports', 'not a folder');
     expect(await f.ensure(DataKind.exports), '$support/Revline/exports');
     expect(Directory('$support/Revline/exports').existsSync(), isTrue);
+  });
+
+  test(
+    "a saved root that isn't there → fallback, and it is not created",
+    () async {
+      // A share whose mountpoint is there but nothing is mounted on it.
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final mountpoint = '${tmp.path}/mnt/nas';
+      final share = '$mountpoint/Revline';
+      Directory(mountpoint).createSync(recursive: true);
+      SharedPreferences.setMockInitialValues({
+        DataFolder.prefRoot: share,
+        DataFolder.prefChosen: true,
+      });
+      final f = await folder();
+      expect(f.root, '$support/Revline');
+      expect(f.fallbackReason, contains("$share isn't there"));
+      expect(warnings().map((r) => r.message), contains(contains(share)));
+      expect(
+        names(mountpoint),
+        isEmpty,
+        reason: 'nothing is created on the local disk under the mountpoint',
+      );
+
+      // Mounted again: the next launch uses it.
+      Directory(share).createSync();
+      final back = await folder();
+      expect(back.root, share);
+      expect(back.fallbackReason, isNull);
+    },
+  );
+
+  test('files left in the fallback move back once the root is reachable, after init', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    final root = '${tmp.path}/R/Revline';
+    final fb = '$support/Revline';
+    SharedPreferences.setMockInitialValues({
+      DataFolder.prefRoot: root,
+      DataFolder.prefChosen: true,
+      DataFolder.prefMigrated: '0.1.10',
+    });
+    put('$fb/drives/a.revline', 'drive a');
+    put('$fb/drives/clash.revline', 'from the fallback');
+    put('$fb/csv/b.csv', 'csv b');
+    put('$fb/debug/revline-20261127-090000.log', 'log');
+    put('$root/drives/clash.revline', 'already here');
+
+    final gate = Completer<void>();
+    final f = await folder(ops: _FaultyOps(gate: gate.future));
+    expect(f.root, root);
+    expect(names('$fb/drives'), [
+      'a.revline',
+      'clash.revline',
+    ], reason: 'init returned without waiting for the move');
+
+    gate.complete();
+    final r = await f.reclaimFallback();
+    expect(
+      r.moved,
+      0,
+      reason: 'the run init started (queued first) had moved them all',
+    );
+    expect(names('$root/drives'), [
+      'a.revline',
+      'clash (2).revline',
+      'clash.revline',
+    ]);
+    expect(
+      File('$root/drives/clash.revline').readAsStringSync(),
+      'already here',
+    );
+    expect(names('$root/csv'), ['b.csv']);
+    expect(names('$root/debug'), ['revline-20261127-090000.log']);
+    for (final k in DataKind.values) {
+      expect(names('$fb/${k.folder}'), isEmpty, reason: k.folder);
+    }
+    expect(
+      records
+          .where(
+            (r) => r.level == Level.INFO && r.loggerName == 'revline.storage',
+          )
+          .map((r) => r.message),
+      contains(contains('moved 4 files back from the fallback folder')),
+    );
+  });
+
+  test(
+    'choose() landing on the fallback leaves the 0.1.9 move to run again',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final nas = '${tmp.path}/nas/Revline';
+      put('$docs/Revline/logs/l.csv', 'time_s\n');
+      final f = await folder(ops: _FaultyOps(unwritable: [nas]));
+      await f.choose(nas);
+      expect(f.root, '$support/Revline');
+      expect(f.fallbackReason, contains(nas));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(DataFolder.prefMigrated), isNull);
+      expect(names('$support/Revline/csv'), [
+        'l.csv',
+      ], reason: 'meanwhile it is in the folder in use');
+
+      // Next launch with the folder there: the move is finished and the
+      // file comes back from the fallback.
+      Directory(nas).createSync(recursive: true);
+      final again = await folder();
+      expect(again.root, nas);
+      await again.reclaimFallback();
+      expect(prefs.getString(DataFolder.prefMigrated), '0.1.10');
+      expect(names('$nas/csv'), ['l.csv']);
+      expect(names('$support/Revline/csv'), isEmpty);
+    },
+  );
+
+  test(
+    'move across volumes: copy, size check, then the source is deleted',
+    () async {
+      Logger.root.level = Level.ALL;
+      final ops = _OtherVolumeOps();
+      final from = '${tmp.path}/internal/a.revline';
+      final to = '${tmp.path}/card/Revline/drives/a.revline';
+      put(from, 'drive data');
+      await ops.move(from, to);
+      expect(ops.renames, 1);
+      expect(ops.copies, 1);
+      expect(File(to).readAsStringSync(), 'drive data');
+      expect(File(from).existsSync(), isFalse);
+      expect(
+        records.where((r) => r.level == Level.FINE).map((r) => r.message),
+        contains('copied $from → $to, deleted the original'),
+      );
+    },
+  );
+
+  test('a short copy is removed and the source kept', () async {
+    final ops = _OtherVolumeOps(short: true);
+    final from = '${tmp.path}/internal/a.revline';
+    final to = '${tmp.path}/card/Revline/drives/a.revline';
+    put(from, 'drive data');
+    final short = isA<FileSystemException>().having(
+      (e) => e.message,
+      'message',
+      'Copied 5 of 10 bytes',
+    );
+    await expectLater(ops.move(from, to), throwsA(short));
+    expect(File(to).existsSync(), isFalse);
+    expect(File(from).readAsStringSync(), 'drive data');
+    // The same check guards copy(), which a root change uses.
+    await expectLater(ops.copy(from, to), throwsA(short));
+    expect(File(to).existsSync(), isFalse);
+    expect(File(from).readAsStringSync(), 'drive data');
   });
 }

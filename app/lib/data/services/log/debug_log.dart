@@ -101,6 +101,11 @@ class DebugLog extends ChangeNotifier {
   int _part = 1;
   bool? _previousRunClean;
 
+  /// Where to go on when a log file can't be opened (attach, rollover,
+  /// moveTo): the fallback debug folder, or null to stop writing. Called
+  /// with the open error.
+  Future<String?> Function(Object error)? fallbackDir;
+
   DebugLevel get level => _level;
   List<LogLine> get recent => List.unmodifiable(_ring);
   String? get currentPath => _currentPath;
@@ -130,16 +135,28 @@ class DebugLog extends ChangeNotifier {
     _timer ??= Timer.periodic(flushEvery, (_) => _tick());
     _drain(); // a second attach: the rest goes to the old file
     _open = false;
-    final (String, String, _LogFile?, bool?) opened;
+    var dir = debugDir;
+    Object? movedFor;
+    (String, String, _LogFile?, bool?)? opened;
     try {
-      opened = await _openRun(debugDir, header);
+      opened = await _openRun(dir, header);
     } catch (e) {
-      _fail(e); // records stay in the pre-attach buffer for a later attach
-      return;
+      final fb = await _askFallback(e);
+      if (fb != null) {
+        try {
+          opened = await _openRun(fb, header);
+          dir = fb;
+          movedFor = e;
+        } catch (_) {}
+      }
+      if (opened == null) {
+        _fail(e); // records stay in the pre-attach buffer for a later attach
+        return;
+      }
     }
     final (run, path, prev, clean) = opened;
     _early.clear();
-    _dir = debugDir;
+    _dir = dir;
     _run = run;
     _part = 1;
     _currentPath = path;
@@ -147,6 +164,7 @@ class DebugLog extends ChangeNotifier {
     _previousRunClean = clean;
     _attached = _open = true;
     _writeError = null;
+    if (movedFor != null) _movedWarning(dir, movedFor);
     if (clean == false) {
       _app.warning(
         'previous run ended without closing '
@@ -176,9 +194,13 @@ class DebugLog extends ChangeNotifier {
       await _store.open(to);
       moved = true;
     } catch (e) {
-      // Go on in whichever place the file is now, if it opens.
-      if (!await _reopen(at, e)) return;
-      _storage.warning('debug log could not move to $newDebugDir', e);
+      // Go on in whichever place the file is now, else in the fallback.
+      final where = await _reopen(at, e);
+      if (where == null) return;
+      if (where == at) {
+        _storage.warning('debug log could not move to $newDebugDir', e);
+      }
+      at = where;
     }
     if (at == to) _dir = newDebugDir;
     _currentPath = at;
@@ -427,15 +449,19 @@ class DebugLog extends ChangeNotifier {
   Future<void> _rollover() async {
     final dir = _dir, run = _run;
     if (dir == null || run == null) return;
-    final path = _join(dir, _name(run, _part + 1));
+    var path = _join(dir, _name(run, _part + 1));
     try {
       await _store.close();
     } catch (_) {}
     try {
       await _store.open(path);
     } catch (e) {
-      _fail(e);
-      return;
+      final moved = await _openInFallback(_name(run, _part + 1), e);
+      if (moved == null) {
+        _fail(e);
+        return;
+      }
+      path = moved;
     }
     _part++;
     _currentPath = path;
@@ -445,16 +471,45 @@ class DebugLog extends ChangeNotifier {
     _drain();
   }
 
-  /// After a failed move: back to [path] if it opens, else stop writing.
-  Future<bool> _reopen(String path, Object error) async {
+  /// After a failed move: back to [path] if it opens, else on in the
+  /// fallback, else stop writing. Returns where the file is open.
+  Future<String?> _reopen(String path, Object error) async {
     try {
       await _store.open(path);
-      return true;
+      return path;
     } catch (_) {
-      _fail(error);
-      return false;
+      final moved = await _openInFallback(_baseName(path), error);
+      if (moved == null) _fail(error);
+      return moved;
     }
   }
+
+  /// Opens [name] in the [fallbackDir] folder after [error] and makes that
+  /// the debug folder; null when there is none or it won't open either.
+  Future<String?> _openInFallback(String name, Object error) async {
+    final dir = await _askFallback(error);
+    if (dir == null) return null;
+    final path = _join(dir, name);
+    try {
+      await _store.open(path);
+    } catch (_) {
+      return null;
+    }
+    _dir = dir;
+    _movedWarning(dir, error);
+    return path;
+  }
+
+  Future<String?> _askFallback(Object error) async {
+    try {
+      return await fallbackDir?.call(error);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _movedWarning(String dir, Object error) =>
+      _storage.warning('debug log moved to fallback $dir: ${_safe(error)}');
 
   /// Oldest files first, never the current or previous run; then, if this
   /// run alone is still over the cap, its oldest parts except the active one.

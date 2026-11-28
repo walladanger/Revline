@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show protected;
 import 'package:obd_core/obd_core.dart';
 import 'package:path/path.dart' as p;
 
@@ -42,11 +43,11 @@ class IoStorageOps implements StorageOps {
     }
     await dest.parent.create(recursive: true);
     try {
-      await src.rename(to);
+      await renameFile(src, to);
       _log.fine(() => 'moved $from → $to');
       return;
     } on FileSystemException {
-      // Another volume: copy, check, then delete the original.
+      // Another volume (EXDEV): copy, check, then delete the original.
     }
     await _copy(src, dest);
     await src.delete();
@@ -64,10 +65,18 @@ class IoStorageOps implements StorageOps {
     _log.fine(() => 'copied $from → $to');
   }
 
+  /// Renames [file] to [to]; a hook so tests can act out another volume.
+  @protected
+  Future<void> renameFile(File file, String to) => file.rename(to);
+
+  /// Copies [file] to [to]; a hook so tests can act out a short copy.
+  @protected
+  Future<void> copyFile(File file, String to) => file.copy(to);
+
   Future<void> _copy(File src, File dest) async {
     final size = await src.length();
     try {
-      await src.copy(dest.path);
+      await copyFile(src, dest.path);
       final got = await dest.length();
       if (got != size) {
         throw FileSystemException('Copied $got of $size bytes', dest.path);
@@ -121,6 +130,15 @@ class IoStorageOps implements StorageOps {
     if (await d.exists()) return;
     await d.create(recursive: true);
     _log.fine(() => 'created $dir');
+  }
+
+  @override
+  Future<bool> dirExists(String dir) async {
+    try {
+      return await Directory(dir).exists();
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

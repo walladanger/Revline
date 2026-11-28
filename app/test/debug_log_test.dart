@@ -600,6 +600,96 @@ void main() {
     expect(text, contains('\n  error: ${'e' * 4000}… (+1000 chars)\n'));
     expect(text, endsWith('\n  #0 ${'s' * 3997}… (+1003 chars)'));
   });
+
+  test('a part that will not open goes on in fallbackDir', () async {
+    final store = MemStore();
+    final log = make(store: store, rollover: 4096)..start();
+    final asked = <Object>[];
+    log.fallbackDir = (e) async {
+      asked.add(e);
+      return '/mem/b';
+    };
+    await log.attach('/mem/a', header: ['app: 0.1.10']);
+    store.failOpenUnder = '/mem/a/';
+    for (var i = 0; i < 50; i++) {
+      app.info('line $i ${'x' * 80}');
+    }
+    await log.flush();
+
+    expect(log.currentPath, '/mem/b/revline-20261127-143102-2.log');
+    expect(log.writeError, isNull);
+    expect(asked, hasLength(1));
+    expect(asked.single, isA<FileSystemException>());
+    final warnings = log.recent.where((l) => l.level == Level.WARNING);
+    expect(warnings, hasLength(1));
+    expect(warnings.single.area, 'storage');
+    expect(
+      warnings.single.text,
+      contains('debug log moved to fallback /mem/b: FileSystemException'),
+    );
+
+    app.info('after');
+    await log.flush();
+    final moved = store.text('/mem/b/revline-20261127-143102-2.log');
+    expect(moved, contains('debug log moved to fallback /mem/b'));
+    expect(moved, contains('  I  app      after'));
+    expect(
+      store.text('/mem/a/revline-20261127-143102.log'),
+      contains('line 49'),
+      reason: 'the first part stays where it was',
+    );
+    final files = await log.files();
+    expect(files.map((f) => f.path), ['/mem/b/revline-20261127-143102-2.log']);
+  });
+
+  test('attach that will not open goes to fallbackDir; with none, writing stops as before', () async {
+    final store = MemStore()..failOpenUnder = '/mem/a/';
+    final log = make(store: store)..start();
+    log.fallbackDir = (_) async => '/mem/b';
+    await log.attach('/mem/a', header: ['app: 0.1.10']);
+    expect(log.currentPath, '/mem/b/revline-20261127-143102.log');
+    expect(log.writeError, isNull);
+    app.info('hello');
+    await log.flush();
+    expect(
+      store.text(log.currentPath!),
+      allOf(
+        startsWith('# app: 0.1.10\n'),
+        contains('debug log moved to fallback /mem/b'),
+        contains('  I  app      hello'),
+      ),
+    );
+
+    final stuck = make(store: MemStore()..failOpenUnder = '/mem/a/')..start();
+    stuck.fallbackDir = (_) async => null;
+    await stuck.attach('/mem/a', header: ['app: 0.1.10']);
+    expect(stuck.writeError, isA<FileSystemException>());
+    expect(stuck.currentPath, isNull);
+  });
+
+  test(
+    'moveTo whose new folder will not open goes on in fallbackDir',
+    () async {
+      final store = MemStore();
+      final log = make(store: store)..start();
+      log.fallbackDir = (_) async => '/mem/b';
+      await log.attach('/mem/a', header: ['app: 0.1.10']);
+      store.failOpenUnder = '/mem/x/';
+      await log.moveTo('/mem/x');
+      expect(log.currentPath, '/mem/b/revline-20261127-143102.log');
+      expect(log.writeError, isNull);
+      final warnings = log.recent.where((l) => l.level == Level.WARNING);
+      expect(warnings.map((l) => l.text), [
+        contains('debug log moved to fallback /mem/b'),
+      ]);
+      app.info('still here');
+      await log.flush();
+      expect(
+        store.text(log.currentPath!),
+        contains('  I  app      still here'),
+      );
+    },
+  );
 }
 
 class _ThrowingToString {
@@ -613,12 +703,19 @@ class MemStore implements LogStore {
   final appends = <String>[];
   int attempts = 0;
   Object? fail;
+
+  /// Opening any path that starts with this fails (a read-only or gone folder).
+  String? failOpenUnder;
   String? _open;
 
   String text(String path) => files[path].toString();
 
   @override
   Future<void> open(String path) async {
+    final under = failOpenUnder;
+    if (under != null && path.startsWith(under)) {
+      throw FileSystemException('Read-only file system', path);
+    }
     _open = path;
     files.putIfAbsent(path, StringBuffer.new);
   }

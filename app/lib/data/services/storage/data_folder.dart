@@ -6,9 +6,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data_folder_moves.dart';
 import 'platform_storage.dart' show AndroidStorageInfo, PlatformStorage;
 import 'platform_storage.dart' as storage show freeBytes;
 import 'storage_ops.dart';
+
+export 'data_folder_moves.dart' show MigrationReport;
 
 /// The subfolders of the Revline data folder.
 enum DataKind {
@@ -57,34 +60,18 @@ class FolderChoice {
   );
 }
 
-/// What a move of files did.
-class MigrationReport {
-  const MigrationReport({
-    this.moved = 0,
-    this.skipped = 0,
-    this.failed = const [],
-  });
-
-  final int moved, skipped;
-
-  /// Files that stayed where they were.
-  final List<String> failed;
-
-  @override
-  String toString() =>
-      '$moved moved, $skipped skipped, ${failed.length} failed';
-}
-
-enum _Moved { moved, skipped, failed }
-
 /// The one visible Revline folder holding drives/ csv/ debug/ exports/ packs/.
 /// Resolves the root (chosen, platform default, or Revline's own folder as
-/// the fallback), offers the choices per platform, moves files from 0.1.9 and
-/// between roots. The web preview has no folder: root `(memory)`, no-ops.
+/// the fallback), offers the choices per platform, moves files from 0.1.9,
+/// back from the fallback and between roots (the moves themselves are in
+/// `data_folder_moves.dart`). The web preview has no folder: root
+/// `(memory)`, no-ops.
 class DataFolder extends ChangeNotifier {
   DataFolder(this._prefs, {PlatformStorage? platform, StorageOps? ops})
     : _platform = platform ?? PlatformStorage(),
-      _ops = ops ?? createStorageOps();
+      _ops = ops ?? createStorageOps() {
+    _moves = FolderMoves(_ops);
+  }
 
   static const prefRoot = 'dataRoot',
       prefChosen = 'dataRootChosen',
@@ -97,14 +84,19 @@ class DataFolder extends ChangeNotifier {
   static const _listTimeout = Duration(seconds: 5);
   static const _initBudget = Duration(milliseconds: 3500);
   static const _lowSpace = 200 << 20;
+  static final _folders = [for (final k in DataKind.values) k.folder];
   static final _log = RevLog.of('storage');
 
   final SharedPreferences _prefs;
   final PlatformStorage _platform;
   final StorageOps _ops;
+  late final FolderMoves _moves;
   String? _root, _fallback, _fallbackReason;
 
-  /// What the last [choose] moved from 0.1.9, for the one-time notice.
+  /// Moves started by [init] run here, one after another, off its path.
+  Future<void> _background = Future<void>.value();
+
+  /// What the last 0.1.9 move did, for the one-time notice.
   MigrationReport? lastMigration;
 
   String get root => kIsWeb
@@ -127,7 +119,7 @@ class DataFolder extends ChangeNotifier {
       await _ops.ensureDir(d).timeout(_writeTimeout);
       return d;
     } catch (e) {
-      if (_inside(_fallback!, d)) rethrow;
+      if (isInside(_fallback!, d)) rethrow;
       return fallbackFor(k, e);
     }
   }
@@ -149,10 +141,12 @@ class DataFolder extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Resolves the root: the chosen one, else the platform default. A root
-  /// that can't be written within 3 s gives way to the fallback, with
-  /// [fallbackReason] set. Never asks for a permission; done in about 3.5 s
-  /// however slow the storage is.
+  /// Resolves the root: the chosen one, else the platform default. A chosen
+  /// root that isn't there (never recreated here, so an unmounted share
+  /// can't pass) or can't be written within 3 s gives way to the fallback,
+  /// with [fallbackReason] set. Never asks for a permission; done in about
+  /// 3.5 s however slow the storage is. On a reachable root, files left in
+  /// the fallback are moved back afterwards, without delaying this.
   Future<void> init() async {
     if (kIsWeb) return;
     final sw = Stopwatch()..start();
@@ -163,23 +157,27 @@ class DataFolder extends ChangeNotifier {
 
     final saved = _prefs.getString(prefRoot);
     // The chosen root's check runs alongside the platform lookups.
-    final savedOk = saved == null ? null : _writable(saved, _writeTimeout);
+    final savedCheck = saved == null
+        ? null
+        : _problem(saved, _writeTimeout, mustExist: true);
     final info = await _androidInfo();
     final fallback = _fallback = await _fallbackRoot(info);
     final candidate = saved ?? await _defaultRoot(info, fallback);
-    final ok =
-        _same(candidate, fallback) ||
-        await (savedOk ?? _writable(candidate, within(_writeTimeout)));
-    _root = ok ? candidate : fallback;
-    _fallbackReason = ok
+    final problem = samePath(candidate, fallback)
         ? null
-        : "Couldn't reach $candidate, so Revline is using its own folder "
-              '($fallback) for now.';
-    if (!ok) _log.warning(_fallbackReason);
+        : await (savedCheck ?? _problem(candidate, within(_writeTimeout)));
+    _root = problem == null ? candidate : fallback;
+    _fallbackReason = problem == null
+        ? null
+        : '$problem, so Revline is using its own folder ($fallback) for now.';
+    if (problem != null) _log.warning(_fallbackReason);
     _log.info('data folder: $_root${chosen ? '' : ' (not chosen yet)'}');
     final free = await _free(_root!, within(_freeTimeout));
     if (free != null && free < _lowSpace) {
       _log.warning('only ${free >> 20} MB free in $_root');
+    }
+    if (problem == null && !samePath(candidate, fallback)) {
+      unawaited(_serial(_settle));
     }
     notifyListeners();
   }
@@ -195,9 +193,11 @@ class DataFolder extends ChangeNotifier {
   /// Uses [root] from now on: saves it, creates the subfolders and moves
   /// files from 0.1.9 ([lastMigration]). May ask for the storage permission
   /// (Android 10 and older). A root that can't be used gives way to the
-  /// fallback, with [fallbackReason] set.
+  /// fallback, with [fallbackReason] set; the 0.1.9 move is then not marked
+  /// done, so it runs again once the chosen folder works.
   Future<void> choose(String root) async {
     if (kIsWeb) return;
+    await _background;
     final info = await _androidInfo();
     final fallback = _fallback ??= await _fallbackRoot(info);
     await _prefs.setString(prefRoot, root);
@@ -208,17 +208,18 @@ class DataFolder extends ChangeNotifier {
       why =
           'Revline needs the storage permission to use $root, so it is '
           'using its own folder for now.';
-    } else if (!_same(root, fallback) &&
-        !await _writable(root, _writeTimeout)) {
-      why =
-          "Couldn't write to $root, so Revline is using its own folder for now.";
+    } else if (!samePath(root, fallback)) {
+      final problem = await _problem(root, _writeTimeout);
+      if (problem != null) {
+        why = '$problem, so Revline is using its own folder for now.';
+      }
     }
     _root = why == null ? root : fallback;
     _fallbackReason = why;
     if (why != null) _log.warning(why);
     _log.info('data folder chosen: $root');
     await _makeSubfolders(_root!);
-    lastMigration = await migrateLegacy();
+    lastMigration = await _migrate(mark: why == null);
     notifyListeners();
   }
 
@@ -240,17 +241,20 @@ class DataFolder extends ChangeNotifier {
     void Function(int done, int total)? onProgress,
   }) async {
     if (kIsWeb) return const MigrationReport();
+    await _background;
     final old = root;
     try {
-      if (!_same(newRoot, _fallback!) &&
-          !await _writable(newRoot, _writeTimeout)) {
-        _log.warning("Can't change the data folder to $newRoot: not writable");
-        return MigrationReport(failed: [newRoot]);
+      if (!samePath(newRoot, _fallback!)) {
+        final problem = await _problem(newRoot, _writeTimeout);
+        if (problem != null) {
+          _log.warning("Can't change the data folder to $newRoot: $problem");
+          return MigrationReport(failed: [newRoot]);
+        }
       }
       await _makeSubfolders(newRoot);
       var skipped = 0;
-      final copied = <(String from, String to)>[];
-      final move = moveFiles && !_same(old, newRoot);
+      var copied = const <(String, String)>[];
+      final move = moveFiles && !samePath(old, newRoot);
       if (move) {
         final keep = {for (final s in skip) p.normalize(s)};
         final jobs = <(String, String)>[];
@@ -263,40 +267,25 @@ class DataFolder extends ChangeNotifier {
             }
           }
         }
-        onProgress?.call(0, jobs.length);
-        for (final (i, (from, dir)) in jobs.indexed) {
-          try {
-            final to = await _target(from, dir);
-            if (to == null) {
-              skipped++;
-            } else {
-              await _ops.copy(from, to);
-              copied.add((from, to));
-            }
-          } catch (e) {
-            _log.warning("Couldn't copy $from to $newRoot: $e");
-            for (final (_, to) in copied) {
-              await _deleteOrWarn(to);
-            }
-            await _removeEmpty(newRoot);
-            final report = MigrationReport(skipped: skipped, failed: [from]);
-            _log.warning(
-              'data folder stays $old: copies in $newRoot removed ($report)',
-            );
-            return report;
-          }
-          onProgress?.call(i + 1, jobs.length);
+        final r = await _moves.copyAll(jobs, onProgress: onProgress);
+        skipped += r.skipped;
+        if (r.failed != null) {
+          await _moves.removeEmpty(newRoot, _folders);
+          final report = MigrationReport(skipped: skipped, failed: [r.failed!]);
+          _log.warning(
+            'data folder stays $old: copies in $newRoot removed ($report)',
+          );
+          return report;
         }
+        copied = r.copied;
       }
       _root = newRoot;
       _fallbackReason = null;
       await _prefs.setString(prefRoot, newRoot);
       await _prefs.setBool(prefChosen, true);
       if (move) {
-        for (final (from, _) in copied) {
-          await _deleteOrWarn(from);
-        }
-        await _removeEmpty(old);
+        await _moves.deleteAll([for (final (from, _) in copied) from]);
+        await _moves.removeEmpty(old, _folders);
       }
       final report = MigrationReport(moved: copied.length, skipped: skipped);
       _log.info('data folder changed: $old → $newRoot ($report)');
@@ -386,7 +375,7 @@ class DataFolder extends ChangeNotifier {
         whyNot: whyNot,
       );
     }
-    if (!trusted && !await _writable(path, _writeTimeout)) {
+    if (!trusted && await _problem(path, _writeTimeout) != null) {
       return FolderChoice(
         path: path,
         label: label,
@@ -406,10 +395,10 @@ class DataFolder extends ChangeNotifier {
   bool _needsPermission(String path, AndroidStorageInfo? info) {
     if (!_android || info == null || info.sdk > 29) return false;
     final own = [?info.appExternal, ...info.sdCards, ?_fallback];
-    return !own.any((o) => _inside(o, path));
+    return !own.any((o) => isInside(o, path));
   }
 
-  // ───────────── move from 0.1.9 ─────────────
+  // ───────────── moves from 0.1.9 and from the fallback ─────────────
 
   /// Moves the 0.1.9 files into the root once:
   /// `<app docs>/Revline/drives/*` → drives/,
@@ -417,87 +406,101 @@ class DataFolder extends ChangeNotifier {
   /// `<app support>/packs/*.pack` → packs/.
   /// A file that fails stays put and is listed. Skipped when [prefMigrated]
   /// is set. Never throws.
-  Future<MigrationReport> migrateLegacy() async {
+  Future<MigrationReport> migrateLegacy() => _migrate(mark: true);
+
+  /// Moves files written to the fallback (while the root was unreachable or
+  /// failing) into the same subfolders of the root, with the 0.1.9 move's
+  /// naming and skip rules. [init] starts this on a reachable root; this
+  /// waits for that run. Never throws.
+  Future<MigrationReport> reclaimFallback() => _serial(_reclaim);
+
+  /// [mark] false: the move is left to run again (the root fell back).
+  Future<MigrationReport> _migrate({required bool mark}) async {
     if (kIsWeb || _prefs.getString(prefMigrated) != null) {
       return const MigrationReport();
     }
-    var moved = 0, skipped = 0;
-    final failed = <String>[];
+    var report = const MigrationReport();
     try {
       final docs = (await getApplicationDocumentsDirectory()).path;
       final support = (await getApplicationSupportDirectory()).path;
       final legacy = p.join(docs, _name);
+      final sources = <String>[];
+      final jobs = <(String, String)>[];
       for (final (src, kind, ext) in [
         (p.join(legacy, 'drives'), DataKind.drives, null),
         (p.join(legacy, 'logs'), DataKind.csv, '.csv'),
         (p.join(support, 'packs'), DataKind.packs, '.pack'),
       ]) {
         final target = dir(kind);
-        if (_same(src, target)) continue;
+        if (samePath(src, target)) continue;
+        sources.add(src);
         for (final f in await _ops.files(src)) {
-          if (ext != null && p.extension(f).toLowerCase() != ext) continue;
-          switch (await _moveInto(f, target)) {
-            case _Moved.moved:
-              moved++;
-            case _Moved.skipped:
-              skipped++;
-            case _Moved.failed:
-              failed.add(f);
+          if (ext == null || p.extension(f).toLowerCase() == ext) {
+            jobs.add((f, target));
           }
         }
-        await _ops.removeIfEmpty(src);
       }
-      if (!_inside(legacy, root)) await _ops.removeIfEmpty(legacy);
-      await _prefs.setString(prefMigrated, '0.1.10');
-      if (_phone) await _prefs.remove('drivesDir');
+      report = await _moves.moveAll(jobs);
+      for (final s in sources) {
+        await _ops.removeIfEmpty(s);
+      }
+      if (!isInside(legacy, root)) await _ops.removeIfEmpty(legacy);
+      if (mark) {
+        await _prefs.setString(prefMigrated, '0.1.10');
+        if (_phone) await _prefs.remove('drivesDir');
+      }
     } catch (e) {
       _log.warning('Moving files from 0.1.9 stopped: $e');
     }
-    final report = MigrationReport(
-      moved: moved,
-      skipped: skipped,
-      failed: failed,
+    _log.info(
+      'moved files from 0.1.9 into $root: $report'
+      '${mark ? '' : ' (runs again once the chosen folder works)'}',
     );
-    _log.info('moved files from 0.1.9 into $root: $report');
     return report;
   }
 
-  /// Moves [from] into [dir], under the name [_target] gives.
-  Future<_Moved> _moveInto(String from, String dir) async {
-    try {
-      final to = await _target(from, dir);
-      if (to == null) return _Moved.skipped;
-      await _ops.move(from, to);
-      return _Moved.moved;
-    } catch (e) {
-      _log.warning("Couldn't move $from: $e");
-      return _Moved.failed;
+  Future<MigrationReport> _reclaim() async {
+    final fallback = _fallback, root = _root;
+    if (kIsWeb ||
+        fallback == null ||
+        root == null ||
+        isInside(fallback, root) ||
+        isInside(root, fallback)) {
+      return const MigrationReport();
     }
-  }
-
-  /// Where [from] goes in [dir]: its own name, or with " (2)", " (3)" …
-  /// added when a different file has it. Null when a file of the same name
-  /// and size is already there (taken as already moved).
-  Future<String?> _target(String from, String dir) async {
-    final size = await _ops.length(from);
-    final name = p.basename(from);
-    for (var n = 1; ; n++) {
-      final to = p.join(
-        dir,
-        n == 1 ? name : '${p.withoutExtension(name)} ($n)${p.extension(name)}',
+    try {
+      final jobs = [
+        for (final k in DataKind.values)
+          for (final f in await _ops.files(p.join(fallback, k.folder)))
+            (f, dir(k)),
+      ];
+      if (jobs.isEmpty) return const MigrationReport();
+      final report = await _moves.moveAll(jobs);
+      await _moves.removeEmpty(fallback, _folders);
+      _log.info(
+        'moved ${report.moved} files back from the fallback folder '
+        '$fallback into $root ($report)',
       );
-      final there = await _ops.length(to);
-      if (there == null) return to;
-      if (there == size) return null;
+      return report;
+    } catch (e) {
+      _log.warning('Moving files back from the fallback folder stopped: $e');
+      return const MigrationReport();
     }
   }
 
-  Future<void> _deleteOrWarn(String path) async {
-    try {
-      await _ops.delete(path);
-    } catch (e) {
-      _log.warning("Couldn't delete $path: $e");
+  /// After [init] on a reachable root: the 0.1.9 move if an earlier
+  /// [choose] had to leave it, then the files left in the fallback.
+  Future<void> _settle() async {
+    if (chosen && _prefs.getString(prefMigrated) == null) {
+      lastMigration = await _migrate(mark: true);
     }
+    await _reclaim();
+  }
+
+  Future<T> _serial<T>(Future<T> Function() op) {
+    final done = _background.then((_) => op());
+    _background = done.then((_) {}, onError: (Object _) {});
+    return done;
   }
 
   // ───────────── helpers ─────────────
@@ -510,13 +513,6 @@ class DataFolder extends ChangeNotifier {
         _log.warning("Couldn't create ${p.join(root, k.folder)}: $e");
       }
     }
-  }
-
-  Future<void> _removeEmpty(String root) async {
-    for (final k in DataKind.values) {
-      await _ops.removeIfEmpty(p.join(root, k.folder));
-    }
-    await _ops.removeIfEmpty(root);
   }
 
   Future<AndroidStorageInfo?> _androidInfo() async => _android
@@ -538,13 +534,29 @@ class DataFolder extends ChangeNotifier {
     return p.join((await getApplicationDocumentsDirectory()).path, _name);
   }
 
-  Future<bool> _writable(String dir, Duration timeout) async {
+  /// Null when [dir] can be written within [timeout], else why not. With
+  /// [mustExist] a missing folder fails instead of being created.
+  Future<String?> _problem(
+    String dir,
+    Duration timeout, {
+    bool mustExist = false,
+  }) async {
+    Future<String?> check() async {
+      if (mustExist && !await _ops.dirExists(dir)) {
+        return "$dir isn't there (drive or share not connected?)";
+      }
+      return await _ops.writable(dir, timeout: timeout)
+          ? null
+          : "Couldn't write to $dir";
+    }
+
     try {
-      return await _ops
-          .writable(dir, timeout: timeout)
-          .timeout(timeout, onTimeout: () => false);
+      return await check().timeout(
+        timeout,
+        onTimeout: () => "Couldn't reach $dir",
+      );
     } catch (_) {
-      return false;
+      return "Couldn't reach $dir";
     }
   }
 
@@ -554,17 +566,4 @@ class DataFolder extends ChangeNotifier {
   static bool get _android => defaultTargetPlatform == TargetPlatform.android;
   static bool get _phone =>
       _android || defaultTargetPlatform == TargetPlatform.iOS;
-
-  static String _key(String path) {
-    final n = p.normalize(path);
-    return defaultTargetPlatform == TargetPlatform.windows ||
-            defaultTargetPlatform == TargetPlatform.macOS
-        ? n.toLowerCase()
-        : n;
-  }
-
-  static bool _same(String a, String b) => _key(a) == _key(b);
-
-  static bool _inside(String parent, String path) =>
-      _same(parent, path) || p.isWithin(_key(parent), _key(path));
 }
