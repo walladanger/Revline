@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:obd_core/obd_core.dart';
 import 'package:universal_ble/universal_ble.dart';
 
@@ -26,11 +27,31 @@ bool _isStandard(String uuid) {
   return u.startsWith('00001800') || u.startsWith('00001801') || u.startsWith('0000180a') || u.startsWith('0000180f');
 }
 
+final _log = RevLog.of('ble');
+
 class BleObdTransport implements ObdTransport {
-  BleObdTransport({required this.deviceId, required String name}) : _name = name; // ignore: prefer_initializing_formals
+  BleObdTransport({
+    required this.deviceId,
+    required String name,
+    this.preferredLayout,
+    this.onLayoutFound,
+    this.probeTimeout = const Duration(milliseconds: 900),
+  }) : _name = name; // ignore: prefer_initializing_formals
 
   final String deviceId;
   final String _name;
+
+  /// "service|notify|write" that worked on this device last time, tried first.
+  final String? preferredLayout;
+
+  /// Told which characteristic pair answered, so the next connect skips the probe.
+  final void Function(String layout)? onLayoutFound;
+
+  /// How long one candidate pair gets to answer a bare CR with a prompt.
+  final Duration probeTimeout;
+
+  /// MTU the link agreed on (23 = the BLE default, 20-byte payloads).
+  int mtu = 23;
   late final BleDevice _device = BleDevice(deviceId: deviceId, name: _name);
   BleCharacteristic? _rx, _tx;
   bool _txNoResponse = false;
@@ -71,37 +92,79 @@ class BleObdTransport implements ObdTransport {
     }
     if (lastError != null) throw lastError;
 
+    await _tuneLink();
+
     final services = await _device.discoverServices();
     BleCharacteristic? rx, tx;
-    for (final (s, n, w) in _layouts) {
-      final svc = services.where((x) => _norm(x.uuid) == _norm(s)).firstOrNull;
-      if (svc == null) continue;
-      rx = svc.characteristics.where((c) => _norm(c.uuid) == _norm(n)).firstOrNull;
-      tx = svc.characteristics.where((c) => _norm(c.uuid) == _norm(w)).firstOrNull;
-      if (rx != null && tx != null) {
-        layout = '$s/$n/$w';
-        break;
+    BleCharacteristic? find(BleService svc, String uuid) =>
+        svc.characteristics.where((c) => _norm(c.uuid) == _norm(uuid)).firstOrNull;
+
+    // 1. The pair that worked on this device last time.
+    final pref = preferredLayout?.split('|');
+    if (pref != null && pref.length == 3) {
+      final svc = services.where((x) => _norm(x.uuid) == _norm(pref[0])).firstOrNull;
+      if (svc != null) {
+        rx = find(svc, pref[1]);
+        tx = find(svc, pref[2]);
+        if (rx != null && tx != null) layout = 'saved ${pref.join('/')}';
       }
     }
+    // 2. Known adapter layouts.
     if (rx == null || tx == null) {
-      for (final svc in services.where((s) => !_isStandard(s.uuid))) {
-        final n = svc.characteristics.where((c) =>
-            c.properties.contains(CharacteristicProperty.notify) || c.properties.contains(CharacteristicProperty.indicate));
-        final w = svc.characteristics.where((c) =>
-            c.properties.contains(CharacteristicProperty.write) ||
-            c.properties.contains(CharacteristicProperty.writeWithoutResponse));
-        if (n.isNotEmpty && w.isNotEmpty) {
-          rx = n.first;
-          tx = w.first;
-          layout = 'auto ${svc.uuid}';
+      rx = tx = null;
+      for (final (s, n, w) in _layouts) {
+        final svc = services.where((x) => _norm(x.uuid) == _norm(s)).firstOrNull;
+        if (svc == null) continue;
+        rx = find(svc, n);
+        tx = find(svc, w);
+        if (rx != null && tx != null) {
+          layout = '$s/$n/$w';
           break;
         }
+      }
+    }
+    // 3. Unknown adapter: every notify + write pair on a non-standard service,
+    //    and when there is more than one, the pair that answers a CR with ">".
+    if (rx == null || tx == null) {
+      final pairs = <(BleService, BleCharacteristic, BleCharacteristic)>[
+        for (final svc in services.where((s) => !_isStandard(s.uuid)))
+          for (final n in svc.characteristics.where((c) =>
+              c.properties.contains(CharacteristicProperty.notify) || c.properties.contains(CharacteristicProperty.indicate)))
+            for (final w in svc.characteristics.where((c) =>
+                c.properties.contains(CharacteristicProperty.write) ||
+                c.properties.contains(CharacteristicProperty.writeWithoutResponse)))
+              (svc, n, w),
+      ];
+      if (pairs.length == 1) {
+        rx = pairs.single.$2;
+        tx = pairs.single.$3;
+        layout = 'auto ${pairs.single.$1.uuid}';
+      } else {
+        for (final (svc, n, w) in pairs) {
+          if (await _probe(n, w)) {
+            rx = n;
+            tx = w;
+            layout = 'probed ${svc.uuid}';
+            break;
+          }
+        }
+        if ((rx == null || tx == null) && pairs.isNotEmpty) {
+          // Nothing answered (adapter asleep?): fall back to the first pair.
+          rx = pairs.first.$2;
+          tx = pairs.first.$3;
+          layout = 'auto ${pairs.first.$1.uuid}';
+        }
+      }
+      if (rx != null && tx != null) {
+        final svc = services.firstWhere((s) => s.characteristics.contains(rx));
+        onLayoutFound?.call('${svc.uuid}|${rx.uuid}|${tx.uuid}');
       }
     }
     if (rx == null || tx == null) {
       await _device.disconnect();
       throw StateError('No serial characteristic found on "$name". Is this an OBD adapter?');
     }
+    _log.fine('$name: layout $layout, MTU $mtu');
     _rx = rx;
     _tx = tx;
     _txNoResponse = tx.properties.contains(CharacteristicProperty.writeWithoutResponse) &&
@@ -122,6 +185,57 @@ class BleObdTransport implements ObdTransport {
         if (!_done.isCompleted) _done.complete();
       }
     });
+  }
+
+  /// Ask for a bigger MTU and a short connection interval. Both are hints:
+  /// adapters that refuse simply keep the defaults.
+  Future<void> _tuneLink() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await UniversalBle.requestConnectionPriority(deviceId, BleConnectionPriority.highPerformance);
+      } catch (e) {
+        _log.fine('$name: connection priority refused: $e');
+      }
+    }
+    try {
+      mtu = await _device.requestMtu(247);
+    } catch (e) {
+      _log.fine('$name: MTU request refused: $e');
+    }
+  }
+
+  /// Does this notify/write pair answer a bare CR with an ELM prompt?
+  Future<bool> _probe(BleCharacteristic n, BleCharacteristic w) async {
+    final got = StringBuffer();
+    final answered = Completer<bool>();
+    StreamSubscription<Uint8List>? sub;
+    var ok = false;
+    try {
+      sub = n.onValueReceived.listen((v) {
+        got.write(String.fromCharCodes(v));
+        if (got.toString().contains('>') && !answered.isCompleted) answered.complete(true);
+      });
+      if (n.properties.contains(CharacteristicProperty.notify)) {
+        await n.notifications.subscribe();
+      } else {
+        await n.indications.subscribe();
+      }
+      final noResponse = w.properties.contains(CharacteristicProperty.writeWithoutResponse) &&
+          !w.properties.contains(CharacteristicProperty.write);
+      await w.write(Uint8List.fromList(const [0x0D]), withResponse: !noResponse);
+      ok = await answered.future.timeout(probeTimeout, onTimeout: () => false);
+      return ok;
+    } catch (e) {
+      _log.fine('$name: probe ${n.uuid}/${w.uuid} failed: $e');
+      return false;
+    } finally {
+      await sub?.cancel();
+      if (!ok) {
+        try {
+          await n.unsubscribe();
+        } catch (_) {}
+      }
+    }
   }
 
   @override
