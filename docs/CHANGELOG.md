@@ -1,6 +1,6 @@
 # Revline changelog
 
-## 0.1.10-justworks.1 (test build, branch `feature/just-works-connect`, not merged)
+## 0.1.10-justworks.1 — 2026-11-28 (test build, in main; not yet tried on the car)
 **Connecting should "just work" with more adapters, closer to Car Scanner's behaviour (clean-room; plan in `GROKBOT_JustWorks_Analysis.md`).**
 - **ATZ with wake and retry (S1):** a bare CR first, then up to three ATZ tries (5, 6, 7 s). Any `>` prompt counts; the banner text is not required. Clones that swallow the first ATZ now connect.
 - **Ignition off is no longer a failed connection (S2):** when the adapter answers but the car does not, the header and Live screen show *Adapter connected · turn the ignition on*, the terminal works, and Revline asks the car again every 4 s and starts live data as soon as it answers.
