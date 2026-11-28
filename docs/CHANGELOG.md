@@ -1,5 +1,16 @@
 # Revline changelog
 
+## 0.1.10-justworks.1 (test build, branch `feature/just-works-connect`, not merged)
+**Connecting should "just work" with more adapters, closer to Car Scanner's behaviour (clean-room; plan in `GROKBOT_JustWorks_Analysis.md`).**
+- **ATZ with wake and retry (S1):** a bare CR first, then up to three ATZ tries (5, 6, 7 s). Any `>` prompt counts; the banner text is not required. Clones that swallow the first ATZ now connect.
+- **Ignition off is no longer a failed connection (S2):** when the adapter answers but the car does not, the header and Live screen show *Adapter connected · turn the ignition on*, the terminal works, and Revline asks the car again every 4 s and starts live data as soon as it answers.
+- **Inactivity read timeout (S3):** the timeout restarts on every byte and stretches to 7.5 s once the adapter prints `SEARCHING...`, so slow protocol searches and long multi-frame answers are not cut off.
+- **Init like the reference app (S4):** `ATE0` twice, `ATD`, `ATE0`, `ATL0`, `ATS0`, `ATH1`, `ATM0`, `ATAL`, `ATAT1`, `ATST64`, `ATSP0`. Spaces off saves about a third of the bytes; the parser and error matching handle both layouts.
+- **Adaptive init (S5):** settings resent once on `STOPPED`, `BUS BUSY`, `LV RESET`, `?` or a timeout; commands the adapter rejects are remembered and skipped next time; a silent reset (banner, `LV RESET`, echo back after `ATE0`, an `ATZ` typed in the terminal) is noticed and the settings and the last bus settings (`ATSH`, `ATCRA`, flow control, timing) are put back.
+- **Remember the last adapter (S6):** the Connection sheet has a *Reconnect* card for the adapter used last (BLE, Bluetooth, Wi-Fi, USB OTG, desktop port), and the Live screen a *Reconnect <adapter>* button.
+- **BLE probe and MTU (S7):** unknown BLE adapters get every notify + write pair tried (the one that answers a CR with `>` wins, remembered per device); MTU 247 and high connection priority are requested.
+- Carried over: OpenCode's binary-framed dongle client (`obd_core/src/dongle`, BLE `ffe3/ffe4` layout), from the uncommitted working copy.
+- Tests: obd_core 136 (+10 dongle framing, +18 `handshake_test.dart`: parser with and without spaces, init order, swallowed ATZ, dead adapter, ignition off, STOPPED, rejected commands, silent reset, terminal ATZ, inactivity and SEARCHING timeouts), app +5 (`just_works_test.dart`: waiting-for-car → connected, drop while waiting, last-adapter save / load / reconnect).
 ## Unreleased (0.1.10 in progress)
 **Debug log and Revline data folder: the engine is in; the screens and start-at-launch are next (plan `docs/superpowers/plans/2026-11-27-debug-log-and-data-folder.md`, Tasks 8–11). Nothing changes for the user yet: every writer still uses the 0.1.9 folders until Settings → Storage and launch start-up are wired.**
 - obd_core: `RevLog` (levels, areas, line format) and `Redactor` for log exports (VIN, adapter IDs, MAC forms, network, paths, secrets; packed VIN reply hex is masked). Init, discovery, traffic, serial, module scan and service runs log through it; serial_ffi logs open/close and each speed try.
