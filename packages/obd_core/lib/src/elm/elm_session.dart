@@ -27,6 +27,7 @@ class AdapterInfo {
     required this.protocolText,
     required this.voltage,
     required this.isClone,
+    this.carConnected = true,
   });
 
   /// Answer to ATI, e.g. "ELM327 v1.5" or "STN2120 v5.6.19".
@@ -42,17 +43,60 @@ class AdapterInfo {
 
   /// Heuristic: cheap clones report v1.5/v2.1 but don't implement AT@1.
   final bool isClone;
+
+  /// False when the adapter itself answered but the car did not (ignition
+  /// off, adapter not seated, unsupported bus). The adapter stays usable and
+  /// [ElmSession.probeCar] can be retried until the car wakes up.
+  final bool carConnected;
+
+  AdapterInfo copyWith({ObdProtocol? protocol, String? protocolText, bool? carConnected}) => AdapterInfo(
+        version: version,
+        description: description,
+        protocol: protocol ?? this.protocol,
+        protocolText: protocolText ?? this.protocolText,
+        voltage: voltage,
+        isClone: isClone,
+        carConnected: carConnected ?? this.carConnected,
+      );
 }
 
 /// Serialised command/response conversation with an ELM327-family adapter.
 ///
 /// Exactly one command is in flight at a time. A response is everything the
 /// adapter prints until its `>` prompt.
+///
+/// Read timeouts are *inactivity* timeouts: the clock restarts whenever a
+/// byte arrives, and stretches to [searchingTimeout] once the adapter prints
+/// `SEARCHING...`, so a slow protocol search or a long multi-frame answer is
+/// not cut off half way. [hardTimeoutFactor] caps the total wait.
 class ElmSession {
-  ElmSession(this.transport, {this.defaultTimeout = const Duration(seconds: 4)});
+  ElmSession(
+    this.transport, {
+    this.defaultTimeout = const Duration(seconds: 4),
+    this.searchingTimeout = const Duration(milliseconds: 7500),
+    this.wakeDelay = const Duration(milliseconds: 400),
+    this.retryDelay = const Duration(milliseconds: 200),
+  });
 
   final ObdTransport transport;
   final Duration defaultTimeout;
+
+  /// Inactivity timeout once `SEARCHING...` has been seen (protocol search).
+  final Duration searchingTimeout;
+
+  /// How long to let a woken adapter settle (and drain) before ATZ.
+  final Duration wakeDelay;
+
+  /// Pause before resending a command the adapter answered with STOPPED etc.
+  final Duration retryDelay;
+
+  /// The total wait for one answer is at most this many base timeouts
+  /// (plus the searching allowance), even if bytes keep trickling in.
+  static const hardTimeoutFactor = 4;
+
+  /// AT commands an adapter answered with `?`, per adapter name, for the
+  /// life of the app: the next bring-up skips them instead of re-asking.
+  static final rejectedByAdapter = <String, Set<String>>{};
 
   final _traffic = StreamController<TrafficEntry>.broadcast();
   Stream<TrafficEntry> get traffic => _traffic.stream;
@@ -62,13 +106,41 @@ class ElmSession {
   Completer<String>? _waiting;
   Future<void> _chain = Future.value();
 
+  // Inactivity timer for the command in flight.
+  Timer? _idleTimer;
+  Duration _idle = const Duration(seconds: 4);
+  bool _sawSearching = false;
+
   ObdProtocol protocol = ObdProtocol.auto;
   bool headers = true;
+
+  /// True when spaces between bytes are switched off (ATS0). The parser
+  /// accepts both layouts either way.
+  bool spacesOff = true;
   AdapterInfo? info;
 
   /// Number of consecutive timeouts; the repository uses this to detect a
   /// silently dead link (common with flaky BLE clones).
   int consecutiveTimeouts = 0;
+
+  /// Times the adapter reset itself (brown-out, clone firmware) and we put
+  /// the settings back.
+  int silentResets = 0;
+
+  // ── adaptive bring-up state ──
+  bool _configured = false;
+  bool _resetPending = false;
+  bool _echoStuck = false;
+  DateTime? _lastReapply;
+  String _spCode = '0';
+  bool _conservative = false;
+
+  /// Last value of every bus setting we sent (ATSH, ATCRA, flow control …),
+  /// keyed by command family, so a silent reset can be undone.
+  final _shadow = <String, String>{};
+  static const _shadowed = ['ATFCSH', 'ATFCSD', 'ATFCSM', 'ATCRA', 'ATCAF', 'ATSH', 'ATST', 'ATAT'];
+
+  Set<String> get rejectedCommands => rejectedByAdapter.putIfAbsent(transport.name, () => <String>{});
 
   void attach() {
     _sub ??= transport.incoming.listen(_onBytes, onError: (Object e) {
@@ -84,16 +156,30 @@ class ElmSession {
   }
 
   void _onBytes(Uint8List bytes) {
+    final w = _waiting;
     for (final b in bytes) {
       if (b == 0x3E /* > */) {
         final text = _rx.toString();
         _rx.clear();
-        final w = _waiting;
         if (w != null && !w.isCompleted) w.complete(text);
       } else if (b != 0) {
         _rx.writeCharCode(b);
       }
     }
+    if (w != null && !w.isCompleted) {
+      if (!_sawSearching && _rx.toString().toUpperCase().contains('SEARCHING')) {
+        _sawSearching = true;
+        if (searchingTimeout > _idle) _idle = searchingTimeout;
+      }
+      _armIdle(w);
+    }
+  }
+
+  void _armIdle(Completer<String> w) {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_idle, () {
+      if (!w.isCompleted) w.completeError(TimeoutException('idle', _idle));
+    });
   }
 
   /// Send [cmd] and return the cleaned response lines.
@@ -102,9 +188,18 @@ class ElmSession {
     final result = Completer<List<String>>();
     _chain = _chain.then((_) async {
       try {
-        final raw = await _exec(cmd, timeout ?? defaultTimeout);
+        if (_resetPending) await _reapply();
+        final t = timeout ?? defaultTimeout;
+        var raw = await _exec(cmd, t);
+        if (_noticeReset(cmd, raw)) {
+          await _reapply();
+          // The answer may be laid out with the adapter's defaults (echo,
+          // no headers); ask again now that the settings are back.
+          if (!cmd.toUpperCase().startsWith('AT')) raw = await _exec(cmd, t);
+        }
         final lines = cleanLines(raw, echo: cmd);
         if (checkErrors) throwIfError(lines, cmd);
+        _remember(cmd);
         result.complete(lines);
       } catch (e, st) {
         result.completeError(e, st);
@@ -133,6 +228,8 @@ class ElmSession {
     // listening by then (the write failed, or we timed out), and that must
     // not surface as an unhandled error.
     w.future.ignore();
+    _idle = timeout;
+    _sawSearching = false;
     _traffic.add(TrafficEntry(TrafficDir.tx, cmd));
     final sw = Stopwatch()..start();
     _log.finest(() => 'TX $cmd');
@@ -147,8 +244,12 @@ class ElmSession {
       _traffic.add(TrafficEntry(TrafficDir.error, 'write failed: $e'));
       throw ElmException(ElmErrorKind.timeout, cmd, 'link closed');
     }
+    if (!w.isCompleted) _armIdle(w);
+    final hard = Timer(timeout * hardTimeoutFactor + searchingTimeout, () {
+      if (!w.isCompleted) w.completeError(TimeoutException('total', timeout));
+    });
     try {
-      final text = await w.future.timeout(timeout);
+      final text = await w.future;
       consecutiveTimeouts = 0;
       final ms = sw.elapsedMilliseconds;
       _log.finest(() {
@@ -160,72 +261,284 @@ class ElmSession {
       return text;
     } on TimeoutException {
       consecutiveTimeouts++;
-      _log.fine('timeout after ${timeout.inMilliseconds} ms on $cmd');
+      _log.fine('timeout after ${sw.elapsedMilliseconds} ms (idle ${_idle.inMilliseconds} ms) on $cmd');
       _traffic.add(TrafficEntry(TrafficDir.error, 'timeout: $cmd'));
       throw ElmException(ElmErrorKind.timeout, cmd);
     } finally {
+      hard.cancel();
+      _idleTimer?.cancel();
+      _idleTimer = null;
       if (identical(_waiting, w)) _waiting = null;
     }
   }
 
-  /// Standard bring-up. Leaves the adapter in: echo off, linefeeds off,
-  /// spaces on, headers on, adaptive timing, automatic protocol.
-  Future<AdapterInfo> initialize({ObdProtocol? forceProtocol}) async {
-    attach();
-    _traffic.add(TrafficEntry(TrafficDir.info, 'Initialising adapter…'));
-    // ATZ resets; some clones need a moment and print garbage first.
-    // Same as [send], plus one FINE line per bring-up step.
-    Future<List<String>> step(String cmd, {Duration? timeout, bool checkErrors = true}) async {
+  /// Write a bare CR (wakes sleepy clones and ends any half-typed command),
+  /// then let whatever it answers drain away.
+  Future<void> _wake() async {
+    if (!transport.isConnected) return;
+    try {
+      await transport.write(Uint8List.fromList(const [0x0D]));
+    } catch (_) {
+      return;
+    }
+    await Future<void>.delayed(wakeDelay);
+    if (_waiting == null) _rx.clear();
+  }
+
+  /// ATZ with wake and retry: up to three tries with growing timeouts. Any
+  /// prompt counts as alive; the banner text is not required.
+  Future<List<String>> _handshake() async {
+    await _wake();
+    ElmException? last;
+    for (var i = 0; i < 3; i++) {
       try {
-        final lines = await send(cmd, timeout: timeout, checkErrors: checkErrors);
-        _log.fine('$cmd → ${lines.isEmpty ? '' : lines.first}');
+        final lines = await send('ATZ', timeout: Duration(seconds: 5 + i), checkErrors: false);
+        _log.fine('ATZ → ${lines.isEmpty ? '' : lines.join(' ')} (try ${i + 1})');
         return lines;
       } on ElmException catch (e) {
-        _log.fine('$cmd → ${e.kind.name}');
-        rethrow;
+        if (e.kind != ElmErrorKind.timeout || !transport.isConnected) rethrow;
+        last = e;
+        _log.fine('ATZ → timeout (try ${i + 1})');
+        if (i < 2) {
+          _traffic.add(TrafficEntry(TrafficDir.info, 'No answer to ATZ, trying again (${i + 2}/3)…'));
+          await _wake();
+        }
       }
     }
+    throw last ?? ElmException(ElmErrorKind.timeout, 'ATZ');
+  }
 
-    final z = await step('ATZ', timeout: const Duration(seconds: 5), checkErrors: false);
-    await step('ATE0', checkErrors: false);
-    await step('ATL0', checkErrors: false);
-    await step('ATS1', checkErrors: false);
-    await step('ATH1', checkErrors: false);
+  static const _retryKinds = {
+    ElmErrorKind.stopped,
+    ElmErrorKind.busBusy,
+    ElmErrorKind.bufferFull,
+    ElmErrorKind.lowVoltageReset,
+    ElmErrorKind.unknownCommand,
+    ElmErrorKind.timeout,
+  };
+
+  /// One bring-up setting. Resends once after STOPPED / BUS BUSY / LV RESET /
+  /// `?` / a timeout, remembers commands the adapter rejects (and skips them
+  /// next time), and only gives up on the link if it times out twice.
+  Future<bool> _setting(String cmd, {Duration? timeout}) async {
+    if (rejectedCommands.contains(cmd)) {
+      _log.fine('$cmd → skipped (rejected before)');
+      return false;
+    }
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final lines = await send(cmd, timeout: timeout);
+        _log.fine('$cmd → ${lines.isEmpty ? '' : lines.first}');
+        return true;
+      } on ElmException catch (e) {
+        _log.fine('$cmd → ${e.kind.name}${attempt == 0 ? '' : ' (again)'}');
+        if (attempt == 0 && _retryKinds.contains(e.kind)) {
+          await Future<void>.delayed(retryDelay);
+          continue;
+        }
+        if (e.kind == ElmErrorKind.timeout) rethrow;
+        if (e.kind == ElmErrorKind.unknownCommand) rejectedCommands.add(cmd);
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /// The settings, in the order a well-behaved init applies them. ATD puts
+  /// the chip back to defaults (which turns echo on again), so ATE0 follows.
+  List<String> _settings({required bool conservative}) => [
+        'ATE0',
+        'ATE0', // twice: the first one is often eaten right after a reset
+        'ATD',
+        'ATE0',
+        'ATL0',
+        conservative ? 'ATS1' : 'ATS0',
+        'ATH1',
+        'ATM0',
+        'ATAL',
+        conservative ? 'ATAT0' : 'ATAT1',
+        conservative ? 'ATST96' : 'ATST64',
+      ];
+
+  /// Standard bring-up: ATZ (with wake and retry), then echo off, defaults,
+  /// linefeeds off, spaces off, headers on, memory off, long messages,
+  /// adaptive timing, response timeout, protocol. [conservative] keeps
+  /// spaces on with fixed, longer timing for adapters that misbehave.
+  ///
+  /// A car that does not answer is not an error: the result then has
+  /// `carConnected == false` and [probeCar] can be called again later.
+  Future<AdapterInfo> initialize({ObdProtocol? forceProtocol, bool conservative = false}) async {
+    attach();
+    _configured = false;
+    _resetPending = false;
+    _conservative = conservative;
+    _shadow.clear();
+    _traffic.add(TrafficEntry(TrafficDir.info, 'Initialising adapter…'));
+
+    final z = await _handshake();
+    for (final c in _settings(conservative: conservative)) {
+      await _setting(c);
+    }
     headers = true;
-    await step('ATAT1', checkErrors: false);
-    await step('ATSP${(forceProtocol ?? ObdProtocol.auto).code}', checkErrors: false);
+    spacesOff = !conservative && !rejectedCommands.contains('ATS0');
+    _spCode = (forceProtocol ?? ObdProtocol.auto).code;
+    await _setting('ATSP$_spCode');
+    _configured = true;
 
-    final version = (await step('ATI', checkErrors: false)).join(' ').trim();
+    final version = (await send('ATI', checkErrors: false)).join(' ').trim();
+    _log.fine('ATI → $version');
     var description = '';
-    try {
-      description = (await step('AT@1', timeout: const Duration(seconds: 2))).join(' ').trim();
-    } on ElmException {
-      description = '';
+    if (!rejectedCommands.contains('AT@1')) {
+      try {
+        description = (await send('AT@1', timeout: const Duration(seconds: 2))).join(' ').trim();
+      } on ElmException catch (e) {
+        if (e.kind == ElmErrorKind.unknownCommand) rejectedCommands.add('AT@1');
+        description = '';
+      }
     }
     double? voltage;
     try {
-      voltage = parseVoltage((await step('ATRV')).join(' '));
+      voltage = parseVoltage((await send('ATRV')).join(' '));
     } on ElmException {
       voltage = null;
     }
 
-    // Trigger the protocol search with a request every car must answer.
-    await step('0100', timeout: const Duration(seconds: 12));
-    final dpn = (await step('ATDPN', checkErrors: false)).join();
-    protocol = ObdProtocol.fromDpn(dpn);
-    final dp = (await step('ATDP', checkErrors: false)).join(' ').trim();
-
     final clone = (version.contains('v1.5') || version.contains('v2.1')) && description.isEmpty;
-    _log.fine('adapter $version, ${description.isEmpty ? 'no @1' : description}, '
-        '${voltage ?? '?'} V, protocol $dpn/$dp, clone: $clone');
-    return info = AdapterInfo(
+    info = AdapterInfo(
       version: version.isEmpty ? z.join(' ') : version,
       description: description,
-      protocol: protocol,
-      protocolText: dp,
+      protocol: ObdProtocol.auto,
+      protocolText: '',
       voltage: voltage,
       isClone: clone,
+      carConnected: false,
     );
+
+    // Trigger the protocol search with a request every car must answer.
+    final car = await probeCar();
+    _log.fine('adapter $version, ${description.isEmpty ? 'no @1' : description}, '
+        '${voltage ?? '?'} V, protocol ${info!.protocol.code}/${info!.protocolText}, clone: $clone, '
+        'car: ${car ? 'answering' : 'silent'}');
+    return info!;
+  }
+
+  static const _carSilentKinds = {
+    ElmErrorKind.unableToConnect,
+    ElmErrorKind.noData,
+    ElmErrorKind.busInit,
+    ElmErrorKind.canError,
+    ElmErrorKind.busError,
+    ElmErrorKind.dataError,
+    ElmErrorKind.feedbackError,
+    ElmErrorKind.rxError,
+    ElmErrorKind.stopped,
+    ElmErrorKind.busBusy,
+    ElmErrorKind.unknownCommand,
+  };
+
+  /// Ask the car for Mode 01 PID 00. True (and [protocol] set) when it
+  /// answers; false when the adapter is fine but the car is silent (ignition
+  /// off). Throws only when the adapter itself stops answering.
+  Future<bool> probeCar({Duration timeout = const Duration(seconds: 12)}) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await send('0100', timeout: timeout);
+        final dpn = (await send('ATDPN', checkErrors: false)).join();
+        protocol = ObdProtocol.fromDpn(dpn);
+        final dp = (await send('ATDP', checkErrors: false)).join(' ').trim();
+        info = info?.copyWith(protocol: protocol, protocolText: dp, carConnected: true);
+        return true;
+      } on ElmException catch (e) {
+        if (attempt == 0 && (e.kind == ElmErrorKind.stopped || e.kind == ElmErrorKind.busBusy)) {
+          await Future<void>.delayed(retryDelay);
+          continue;
+        }
+        if (e.kind == ElmErrorKind.timeout) {
+          // Silent car or silent adapter? A quick AT command tells them apart.
+          if (!transport.isConnected) rethrow;
+          await send('ATRV', timeout: const Duration(seconds: 2), checkErrors: false);
+          info = info?.copyWith(carConnected: false);
+          return false;
+        }
+        if (_carSilentKinds.contains(e.kind)) {
+          info = info?.copyWith(carConnected: false);
+          return false;
+        }
+        rethrow;
+      }
+    }
+    info = info?.copyWith(carConnected: false);
+    return false;
+  }
+
+  /// Signs that the adapter reset behind our back: the ELM banner or
+  /// "LV RESET" in an answer, the echo coming back after ATE0, or the user
+  /// typing a reset in the terminal.
+  bool _noticeReset(String cmd, String raw) {
+    if (!_configured) return false;
+    final c = cmd.toUpperCase().replaceAll(' ', '');
+    if (c == 'ATZ' || c == 'ATD' || c == 'ATWS' || c == 'ATE1') {
+      _resetPending = true; // takes effect before the next command
+      return false;
+    }
+    final up = raw.toUpperCase();
+    var reset = up.contains('LV RESET') || (!c.startsWith('AT') && up.contains('ELM327'));
+    if (!reset && !_echoStuck) {
+      final first = raw.split(RegExp(r'[\r\n]+')).map((l) => l.trim()).firstWhere((l) => l.isNotEmpty, orElse: () => '');
+      if (first.toUpperCase().replaceAll(' ', '') == c) {
+        final last = _lastReapply;
+        if (last != null && DateTime.now().difference(last) < const Duration(seconds: 3)) {
+          // Echo came straight back after restoring: this clone ignores ATE0.
+          _echoStuck = true;
+          _log.info('adapter keeps echoing despite ATE0; echo-based reset detection off');
+        } else {
+          reset = true;
+        }
+      }
+    }
+    if (reset) {
+      silentResets++;
+      _log.warning('adapter reset itself during $cmd; restoring settings');
+      _traffic.add(TrafficEntry(TrafficDir.info, 'Adapter reset itself, restoring settings…'));
+    }
+    return reset;
+  }
+
+  /// Put the bring-up settings and the last bus settings back after a reset.
+  Future<void> _reapply() async {
+    _resetPending = false;
+    _lastReapply = DateTime.now();
+    final sp = protocol == ObdProtocol.auto ? _spCode : protocol.code;
+    final cmds = [
+      'ATE0',
+      'ATL0',
+      _conservative || !spacesOff ? 'ATS1' : 'ATS0',
+      'ATH1',
+      'ATAL',
+      'ATSP$sp',
+      for (final k in _shadowed)
+        if (_shadow[k] != null) _shadow[k]!,
+    ];
+    for (final c in cmds) {
+      if (rejectedCommands.contains(c)) continue;
+      try {
+        await _exec(c, defaultTimeout);
+      } on ElmException {
+        // Best effort; the next real command shows whether the link is alive.
+      }
+    }
+    _lastReapply = DateTime.now();
+  }
+
+  void _remember(String cmd) {
+    final c = cmd.toUpperCase().replaceAll(' ', '');
+    if (!c.startsWith('AT')) return;
+    for (final k in _shadowed) {
+      if (c.startsWith(k)) {
+        _shadow[k] = c;
+        return;
+      }
+    }
   }
 
   /// Send an OBD request (hex string such as "010C" or "0902") and return
@@ -246,6 +559,7 @@ class ElmSession {
   Future<void> dispose() async {
     await _sub?.cancel();
     _sub = null;
+    _idleTimer?.cancel();
     await _traffic.close();
   }
 }

@@ -65,9 +65,10 @@ List<String> cleanLines(String raw, {String? echo}) {
     line = line.replaceAll('\u0000', '').trim();
     if (line.isEmpty) continue;
     final up = line.toUpperCase();
-    if (up.startsWith('SEARCHING')) continue;
-    if (up == 'BUS INIT: ...OK' || up == 'BUS INIT: OK' || up == 'BUS INIT:OK') continue;
-    if (echo != null && up.replaceAll(' ', '') == echo.toUpperCase().replaceAll(' ', '')) {
+    final compact = up.replaceAll(' ', '');
+    if (compact.startsWith('SEARCHING')) continue;
+    if (compact == 'BUSINIT:...OK' || compact == 'BUSINIT:OK') continue;
+    if (echo != null && compact == echo.toUpperCase().replaceAll(' ', '')) {
       continue;
     }
     out.add(line);
@@ -75,14 +76,17 @@ List<String> cleanLines(String raw, {String? echo}) {
   return out;
 }
 
-/// Throws [ElmException] if the lines are an error response.
+/// Throws [ElmException] if the lines are an error response. Matches with
+/// and without spaces, since some clones squeeze status text after ATS0
+/// ("NODATA", "UNABLETOCONNECT").
 void throwIfError(List<String> lines, String command) {
   if (lines.isEmpty) return;
   for (final line in lines) {
     final up = line.toUpperCase();
-    if (up == '?') throw ElmException(ElmErrorKind.unknownCommand, command, line);
+    final compact = up.replaceAll(' ', '');
+    if (compact == '?') throw ElmException(ElmErrorKind.unknownCommand, command, line);
     for (final e in _elmErrors.entries) {
-      if (up.contains(e.key)) {
+      if (up.contains(e.key) || compact.contains(e.key.replaceAll(' ', ''))) {
         // "ERR" alone would match hex like "ERR94"; only treat when it's not hex data.
         if (e.value == ElmErrorKind.internal && _isHex(up.replaceAll(' ', ''))) continue;
         throw ElmException(e.value, command, line);

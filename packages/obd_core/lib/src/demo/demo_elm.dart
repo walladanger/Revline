@@ -50,6 +50,35 @@ class DemoElm327 {
   /// Demo/test only: force the battery voltage ATRV reports (null = simulated).
   double? batteryVoltsOverride;
 
+  // ── Clone quirks, for tests (all off = a well-behaved v2.2) ──
+
+  /// Ignition off: the adapter answers AT commands, the car answers nothing
+  /// ("SEARCHING..." then "UNABLE TO CONNECT").
+  bool ignitionOn = true;
+
+  /// The next N non-empty commands get no answer at all, not even a prompt,
+  /// like a clone that swallows the first ATZ after power-up.
+  int muteReplies = 0;
+
+  /// AT commands (without the "AT", e.g. "M0") this clone answers with `?`.
+  final rejectAt = <String>{};
+
+  /// Commands (e.g. "ATAL" or "0100") answered with STOPPED the first time.
+  final stopOnce = <String>{};
+
+  /// Every AT command the adapter received, in order (test inspection).
+  final atLog = <String>[];
+
+  /// Brown-out: the chip restarts on its own and forgets every setting.
+  void simulateReset() {
+    txHeader = '7DF';
+    _sessions.clear();
+    echo = true;
+    linefeeds = false;
+    spaces = true;
+    headers = false;
+  }
+
   // Simulated service state (demo identifiers, not real VW values).
   final _sessions = <String, int>{}; // module tx → active UDS session
   int oilServiceKm = 640;
@@ -123,9 +152,15 @@ class DemoElm327 {
     final eol = linefeeds ? '\r\n' : '\r';
     final echoed = echo ? '$rawCmd$eol' : '';
     if (cmd.isEmpty) return echoed;
-    if (cmd.startsWith('AT')) return echoed + _at(cmd.substring(2)) + eol;
+    if (cmd.startsWith('AT')) atLog.add(cmd);
+    if (stopOnce.remove(cmd)) return '${echoed}STOPPED$eol';
+    if (cmd.startsWith('AT')) {
+      if (rejectAt.contains(cmd.substring(2))) return '$echoed?$eol';
+      return echoed + _at(cmd.substring(2)) + eol;
+    }
     if (cmd.startsWith('ST')) return '$echoed?$eol'; // not an STN chip
     if (!RegExp(r'^[0-9A-F]+$').hasMatch(cmd) || cmd.length < 2) return '$echoed?$eol';
+    if (!ignitionOn) return '${echoed}SEARCHING...${eol}UNABLE TO CONNECT$eol';
     final frames = _obd(cmd);
     if (frames.isEmpty) return '${echoed}NO DATA$eol';
     return echoed + frames.join(eol) + eol;
@@ -147,12 +182,17 @@ class DemoElm327 {
         return '\rELM327 v2.2';
       case 'WS':
         return 'ELM327 v2.2';
+      case 'D': // all settings back to defaults (echo on, spaces on, headers off)
+        echo = true;
+        spaces = true;
+        headers = false;
+        linefeeds = false;
       case 'I':
         return 'ELM327 v2.2';
       case '@1':
         return 'EFI Demo ECU';
       case 'IGN':
-        return rpm > 0 ? 'ON' : 'OFF';
+        return ignitionOn && rpm > 0 ? 'ON' : 'OFF';
       case 'RV':
         if (batteryVoltsOverride != null) return '${batteryVoltsOverride!.toStringAsFixed(1)}V';
         return '${rpm > 500 ? (14.0 + 0.1 * math.sin(_t)).toStringAsFixed(1) : '12.6'}V';
@@ -511,6 +551,10 @@ class DemoTransport implements ObdTransport {
       if (b == 0x0D) {
         final cmd = _line.toString();
         _line.clear();
+        if (cmd.trim().isNotEmpty && elm.muteReplies > 0) {
+          elm.muteReplies--;
+          continue;
+        }
         final reply = elm.handle(cmd);
         final wait = cmd.toUpperCase().startsWith('ATZ') ? latency * 6 : latency;
         Future<void>.delayed(wait, () {

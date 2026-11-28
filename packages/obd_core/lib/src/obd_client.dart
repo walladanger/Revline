@@ -48,11 +48,25 @@ class ObdClient {
   bool get isCan => session.protocol.isCan;
   ObdProtocol get protocol => session.protocol;
 
-  Future<AdapterInfo> connect() async {
+  /// The adapter answered during bring-up; false until [connect] got that far.
+  bool get adapterReady => session.info != null;
+
+  /// The car answered Mode 01 (ignition on, bus found).
+  bool get carConnected => session.info?.carConnected ?? false;
+
+  Future<AdapterInfo> connect({ObdProtocol? forceProtocol}) async {
     await transport.connect();
-    final info = await session.initialize();
-    supportedPids = await discoverSupportedPids();
+    final info = await session.initialize(forceProtocol: forceProtocol);
+    if (info.carConnected) supportedPids = await discoverSupportedPids();
     return info;
+  }
+
+  /// Retry the car while only the adapter is up (ignition was off). Returns
+  /// true once the car answers and its supported PIDs are known.
+  Future<bool> waitForCar({Duration timeout = const Duration(seconds: 10)}) async {
+    if (!await session.probeCar(timeout: timeout)) return false;
+    supportedPids = await discoverSupportedPids();
+    return true;
   }
 
   Future<void> disconnect() async {
