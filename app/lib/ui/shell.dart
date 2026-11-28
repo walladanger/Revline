@@ -113,7 +113,7 @@ class _ShellState extends State<Shell> {
 
   Future<void> _onUsbAttached(OtgDevice d) async {
     final v = context.read<VehicleRepository>();
-    if (!mounted || !d.supported || v.state == ConnState.connected || v.state == ConnState.connecting) return;
+    if (!mounted || !d.supported || v.state == ConnState.connected || v.state == ConnState.connecting || v.waitingForCar) return;
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     final b = prefs.getInt('baudChoice');
@@ -286,7 +286,7 @@ class _Header extends StatelessWidget {
     final linked = context.select<LinkRepository, bool>((l) => l.linked);
     final dotColor = switch (v.state) {
       ConnState.connected => t.ok,
-      ConnState.connecting || ConnState.reconnecting => t.warn,
+      ConnState.connecting || ConnState.reconnecting || ConnState.waitingForCar => t.warn,
       ConnState.failed => t.danger,
       ConnState.idle => t.muted,
     };

@@ -11,7 +11,10 @@ import '../services/drives/drive_io.dart';
 import '../services/platform/io_bits.dart';
 import '../services/storage/data_folder.dart' show DataKind;
 
-enum ConnState { idle, connecting, connected, reconnecting, failed }
+/// [waitingForCar]: the adapter answered and is set up, but the car did not
+/// (ignition off, or the adapter is not fully seated). Revline keeps asking
+/// in the background and moves on to [connected] as soon as the car answers.
+enum ConnState { idle, connecting, waitingForCar, connected, reconnecting, failed }
 
 /// How to (re)create a transport; kept so we can reconnect after a drop.
 class TransportSpec {
@@ -54,6 +57,13 @@ class VehicleRepository extends ChangeNotifier {
   DongleClient? get dongleClient => _dongleClient;
   bool get isDongle => _dongleClient != null;
   bool get isConnected => state == ConnState.connected;
+
+  /// The adapter is up (terminal, self-test work), with or without the car.
+  bool get adapterReady => state == ConnState.connected || state == ConnState.waitingForCar;
+  bool get waitingForCar => state == ConnState.waitingForCar;
+
+  /// How often the car is asked again while only the adapter answers.
+  static Duration carRetryInterval = const Duration(seconds: 4);
   bool get isDemo => _client?.transport.kind == TransportKind.demo;
   String get adapterName =>
       _client?.transport.name ?? _dongleClient?.transport.name ?? _spec?.label ?? '';
@@ -378,25 +388,29 @@ class VehicleRepository extends ChangeNotifier {
       status = 'Initialising adapter…';
       notifyListeners();
       info = await client.session.initialize(forceProtocol: spec.forceProtocol);
+      if (gen != _gen) return;
+      if (!info!.carConnected) {
+        // The adapter is fine; the car is asleep. Not a failure any more.
+        _client = client;
+        voltage = info?.voltage;
+        state = ConnState.waitingForCar;
+        status = 'Adapter connected · turn the ignition on';
+        _logEvent('adapter up, car not answering');
+        _countReconnect(isReconnect);
+        notifyListeners();
+        client.transport.done.then((_) => _onDropped(gen));
+        unawaited(_waitForCar(gen, client));
+        return;
+      }
       status = 'Finding supported sensors…';
       notifyListeners();
       client.supportedPids = await client.discoverSupportedPids();
       if (gen != _gen) return;
       _client = client;
-      voltage = info?.voltage;
-      state = ConnState.connected;
-      status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
-      if (isReconnect) {
-        reconnects++;
-        final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
-        _logEvent('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
-        droppedAt = null;
-        reconnectAttempt = 0;
-      }
+      _carUp(client, gen, readIdentity: !isReconnect);
+      _countReconnect(isReconnect);
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
-      if (!isReconnect) unawaited(_readIdentity());
-      unawaited(_loop(gen));
     } catch (e) {
       try {
         await client.transport.disconnect();
@@ -410,6 +424,55 @@ class VehicleRepository extends ChangeNotifier {
       error = _friendly(e);
       status = 'Connection failed';
       notifyListeners();
+    }
+  }
+
+  void _countReconnect(bool isReconnect) {
+    if (!isReconnect) return;
+    reconnects++;
+    final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
+    _logEvent('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
+    droppedAt = null;
+    reconnectAttempt = 0;
+  }
+
+  /// The car answered: start polling.
+  void _carUp(ObdClient client, int gen, {required bool readIdentity}) {
+    info = client.session.info;
+    voltage = info?.voltage ?? voltage;
+    state = ConnState.connected;
+    status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
+    if (readIdentity) unawaited(_readIdentity());
+    unawaited(_loop(gen));
+  }
+
+  /// Keep asking the car while only the adapter answers (ignition off).
+  Future<void> _waitForCar(int gen, ObdClient client) async {
+    while (gen == _gen && state == ConnState.waitingForCar && client.transport.isConnected) {
+      await Future<void>.delayed(carRetryInterval);
+      if (gen != _gen || state != ConnState.waitingForCar) return;
+      if (_hold) continue;
+      _cycleRunning = true;
+      var ok = false;
+      try {
+        ok = await client.waitForCar();
+        if (!ok) voltage = await client.session.readVoltage() ?? voltage;
+      } on ElmException catch (_) {
+        if (client.session.consecutiveTimeouts >= 3) {
+          _cycleRunning = false;
+          unawaited(client.transport.disconnect()); // → _onDropped → reconnect loop
+          return;
+        }
+      } finally {
+        _cycleRunning = false;
+      }
+      if (gen != _gen || state != ConnState.waitingForCar) return;
+      if (ok) {
+        _logEvent('car answering');
+        _carUp(client, gen, readIdentity: true);
+      }
+      notifyListeners();
+      if (ok) return;
     }
   }
 
@@ -463,7 +526,7 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   void _onDropped(int gen) {
-    if (gen != _gen || state != ConnState.connected) return;
+    if (gen != _gen || (state != ConnState.connected && state != ConnState.waitingForCar)) return;
     _client = null;
     _dongleClient = null;
     droppedAt = DateTime.now();
