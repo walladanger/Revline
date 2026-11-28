@@ -346,11 +346,16 @@ class _ConnectSheetState extends State<ConnectSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<ObdProtocol?>(
                 initialValue: force,
-                decoration: const InputDecoration(labelText: 'Protocol'),
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Protocol',
+                    helperText: 'Detect finds the nine OBD-II car protocols (1–9). USER1 / USER2 have to be picked.',
+                    helperMaxLines: 2),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Detect')),
-                  for (final p in ObdProtocol.values.where((p) => p != ObdProtocol.auto && p.code != 'B' && p.code != 'C'))
-                    DropdownMenuItem(value: p, child: Text('${p.code} · ${p.description}')),
+                  for (final p in ObdProtocol.values.where((p) => p != ObdProtocol.auto))
+                    DropdownMenuItem(
+                        value: p, child: Text(protocolMenuLabel(p), overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => force = v),
               ),
@@ -656,3 +661,8 @@ class _DeviceTile extends StatelessWidget {
     );
   }
 }
+
+/// Label for a protocol in the connect sheet's Protocol menu. J1939 can be
+/// chosen (the adapter supports it) but Revline does not read trucks yet.
+String protocolMenuLabel(ObdProtocol p) =>
+    p == ObdProtocol.j1939 ? '${p.code} · SAE J1939 trucks (not supported yet)' : '${p.code} · ${p.description}';

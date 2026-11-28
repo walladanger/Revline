@@ -11,8 +11,8 @@ enum ObdProtocol {
   can11_250('8', 'ISO 15765-4 (CAN 11/250)', isCan: true, headerBytes: 2),
   can29_250('9', 'ISO 15765-4 (CAN 29/250)', isCan: true, headerBytes: 4),
   j1939('A', 'SAE J1939 (CAN 29/250)', isCan: true, headerBytes: 4),
-  user1('B', 'USER1 CAN', isCan: true, headerBytes: 2),
-  user2('C', 'USER2 CAN', isCan: true, headerBytes: 2);
+  user1('B', 'USER1 CAN (11/125 by default)', isCan: true, headerBytes: 2),
+  user2('C', 'USER2 CAN (11/50 by default)', isCan: true, headerBytes: 2);
 
   const ObdProtocol(this.code, this.description,
       {required this.isCan, required this.headerBytes});

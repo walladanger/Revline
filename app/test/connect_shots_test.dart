@@ -138,4 +138,16 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
     debugDesktopSerial = null;
   });
+
+  testWidgets('phone: Protocol menu open', (tester) async {
+    await _pump(tester, const Size(412, 900));
+    await tester.ensureVisible(find.text('Setup & adapter options'));
+    await tester.tap(find.text('Setup & adapter options'));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('Detect').first);
+    await tester.tap(find.text('Detect').first);
+    await tester.pumpAndSettle();
+    expect(find.text('B · USER1 CAN (11/125 by default)'), findsWidgets);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/connect_phone_protocols.png'));
+  });
 }
