@@ -20,6 +20,13 @@ abstract class StorageOps {
   /// [from] where it was.
   Future<void> move(String from, String to);
 
+  /// Copies [from] to [to] and checks the size. Throws if [to] exists or the
+  /// copy fails; a partial copy is removed.
+  Future<void> copy(String from, String to);
+
+  /// Deletes the file at [path]. Throws when that fails.
+  Future<void> delete(String path);
+
   /// Files directly inside [dir], sorted. A missing or unlistable folder
   /// counts as empty.
   Future<List<String>> files(String dir);

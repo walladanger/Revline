@@ -16,19 +16,36 @@ import 'package:revline/data/services/storage/storage_ops_io.dart'
 import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Real file operations, except that [move] fails for files named [failMove]
-/// and [writable] says no below any of [unwritable].
+/// Real file operations, except that [move] and [copy] fail for files named
+/// [failOn], [delete] fails for files named [failDelete], and [writable] says
+/// no below any of [unwritable].
 class _FaultyOps extends IoStorageOps {
-  _FaultyOps({this.failMove, this.unwritable = const []});
-  final String? failMove;
+  _FaultyOps({this.failOn, this.failDelete, this.unwritable = const []});
+  final String? failOn, failDelete;
   final List<String> unwritable;
 
   @override
   Future<void> move(String from, String to) async {
-    if (p.basename(from) == failMove) {
+    if (p.basename(from) == failOn) {
       throw FileSystemException('disk said no', from);
     }
     return super.move(from, to);
+  }
+
+  @override
+  Future<void> copy(String from, String to) async {
+    if (p.basename(from) == failOn) {
+      throw FileSystemException('disk said no', from);
+    }
+    return super.copy(from, to);
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    if (p.basename(path) == failDelete) {
+      throw FileSystemException('file is locked', path);
+    }
+    return super.delete(path);
   }
 
   @override
@@ -330,7 +347,7 @@ void main() {
     put('$legacyPacks/revline-vag.pack', 'pack');
     put('$legacyPacks/broken.pack', 'bad');
 
-    final f = await folder(ops: _FaultyOps(failMove: 'broken.pack'));
+    final f = await folder(ops: _FaultyOps(failOn: 'broken.pack'));
     final root = f.root;
     expect(root, '$sd/Documents/Revline');
     put('$root/drives/clash.revline', 'short');
@@ -416,17 +433,32 @@ void main() {
   test('changeRoot move / start empty / skip set / progress', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     Logger.root.level = Level.ALL;
+    final prefs = await SharedPreferences.getInstance();
+    void fill(String root, {bool current = false}) {
+      put('$root/drives/d.revline', 'drive');
+      put('$root/csv/c.csv', 'csv');
+      put('$root/debug/old.log', 'old');
+      if (current) put('$root/debug/current.log', 'current');
+      put('$root/exports/e.zip', 'zip');
+      put('$root/packs/p.pack', 'pack');
+    }
+
+    Map<String, List<String>> tree(String root) => {
+      for (final k in DataKind.values) k.folder: names('$root/${k.folder}'),
+    };
+    const full = {
+      'drives': ['d.revline'],
+      'csv': ['c.csv'],
+      'debug': ['old.log'],
+      'exports': ['e.zip'],
+      'packs': ['p.pack'],
+    };
+
+    // Move, skipping the log that is being written.
     final f = await folder();
     final a = '${tmp.path}/A/Revline';
     await f.choose(a);
-    put('$a/drives/d.revline', 'drive');
-    put('$a/csv/c.csv', 'csv');
-    put('$a/debug/old.log', 'old');
-    put('$a/debug/current.log', 'current');
-    put('$a/exports/e.zip', 'zip');
-    put('$a/packs/p.pack', 'pack');
-
-    // Move, skipping the log that is being written.
+    fill(a, current: true);
     final b = '${tmp.path}/B/Revline';
     final progress = <(int, int)>[];
     final r = await f.changeRoot(
@@ -440,51 +472,89 @@ void main() {
     expect(r.failed, isEmpty);
     expect(progress, [for (var i = 0; i <= 5; i++) (i, 5)]);
     expect(f.root, b);
-    final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(DataFolder.prefRoot), b);
-    expect(names('$b/drives'), ['d.revline']);
-    expect(names('$b/csv'), ['c.csv']);
-    expect(names('$b/debug'), ['old.log']);
-    expect(names('$b/exports'), ['e.zip']);
-    expect(names('$b/packs'), ['p.pack']);
-    expect(names('$a/debug'), ['current.log']);
+    expect(tree(b), full);
     expect(names(a), ['debug'], reason: 'emptied subfolders are removed');
+    expect(names('$a/debug'), ['current.log']);
     expect(
       records
           .where(
             (r) => r.level == Level.FINE && r.loggerName == 'revline.storage',
           )
           .map((r) => r.message),
-      contains(contains('d.revline')),
-      reason: 'each move is logged at FINE',
+      containsAll([
+        contains('copied $a/drives/d.revline'),
+        contains('deleted $a/drives/d.revline'),
+      ]),
+      reason: 'each copy and delete is logged at FINE',
     );
     expect(
       records.where((r) => r.level == Level.INFO).map((r) => r.message),
       contains(allOf(contains(b), contains('5 moved'))),
     );
 
-    // Start empty: nothing moves, the new root has empty subfolders.
-    final c = '${tmp.path}/C/Revline';
-    final empty = await f.changeRoot(c, moveFiles: false);
-    expect(empty.moved, 0);
-    expect(f.root, c);
-    expect(names(c), ['csv', 'debug', 'drives', 'exports', 'packs']);
-    for (final k in DataKind.values) {
-      expect(names(f.dir(k)), isEmpty);
-    }
-    expect(names('$b/drives'), ['d.revline'], reason: 'old files untouched');
-
-    // A failing file: the rest move, the old folder keeps the failed file.
-    final g = await folder(ops: _FaultyOps(failMove: 'c.csv'));
-    await g.choose(b);
+    // A failing copy: the copies already made are deleted, nothing switches.
+    final g = await folder(ops: _FaultyOps(failOn: 'c.csv'));
+    expect(g.root, b);
     final d = '${tmp.path}/D/Revline';
-    final failed = await g.changeRoot(d, moveFiles: true);
-    expect(failed.moved, 4);
+    final failed = await g.changeRoot(
+      d,
+      moveFiles: true,
+      onProgress: (done, total) => progress.add((done, total)),
+    );
+    expect(failed.moved, 0);
     expect(failed.failed, ['$b/csv/c.csv']);
-    expect(names('$b/csv'), ['c.csv']);
-    expect(Directory('$b/drives').existsSync(), isTrue);
-    expect(names('$d/drives'), ['d.revline']);
-    expect(g.root, d);
+    expect(progress.last, (
+      1,
+      5,
+    ), reason: 'd.revline was copied before c.csv failed');
+    expect(g.root, b);
+    expect(prefs.getString(DataFolder.prefRoot), b);
+    expect(tree(b), full, reason: 'the old root keeps every file');
+    expect(
+      tree(d).values.expand((x) => x),
+      isEmpty,
+      reason: 'no copies left in the new root',
+    );
+    expect(warnings().map((r) => r.message), contains(contains('c.csv')));
+
+    // All copies succeed but one original can't be deleted: still a move;
+    // the orphan stays with a warning.
+    final h = await folder(ops: _FaultyOps(failDelete: 'e.zip'));
+    final c = '${tmp.path}/C/Revline';
+    records.clear();
+    final orphan = await h.changeRoot(c, moveFiles: true);
+    expect(orphan.moved, 5);
+    expect(orphan.failed, isEmpty);
+    expect(h.root, c);
+    expect(prefs.getString(DataFolder.prefRoot), c);
+    expect(tree(c), full);
+    expect(names(b), ['exports']);
+    expect(names('$b/exports'), ['e.zip']);
+    expect(warnings().map((r) => r.message), contains(contains('e.zip')));
+
+    // A clean move (no faults): the old root is emptied and removed.
+    final k = await folder();
+    expect(k.root, c);
+    final e = '${tmp.path}/E/Revline';
+    final clean = await k.changeRoot(e, moveFiles: true);
+    expect(clean.moved, 5);
+    expect(tree(e), full);
+    expect(
+      Directory(c).existsSync(),
+      isFalse,
+      reason: 'empty old root removed',
+    );
+    expect(prefs.getString(DataFolder.prefRoot), e);
+
+    // Start empty: nothing moves, the new root has empty subfolders.
+    final s = '${tmp.path}/S/Revline';
+    final empty = await k.changeRoot(s, moveFiles: false);
+    expect(empty.moved, 0);
+    expect(k.root, s);
+    expect(names(s), ['csv', 'debug', 'drives', 'exports', 'packs']);
+    expect(tree(s).values.expand((x) => x), isEmpty);
+    expect(tree(e), full, reason: 'old files untouched');
   });
 
   test('usage counts bytes and files per kind', () async {

@@ -222,10 +222,17 @@ class DataFolder extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves to [newRoot]. With [moveFiles], every file of each subfolder
-  /// except those in [skip] goes along; the old folder is removed only when
-  /// emptied without a failure. [prefRoot] is written once it finishes.
-  /// Never throws: an unusable [newRoot] comes back in `failed`.
+  /// Moves to [newRoot]. With [moveFiles], in two phases so the app never
+  /// sits on a root that lacks some of its files:
+  /// 1. every file of each subfolder except those in [skip] is copied into
+  ///    [newRoot] and size-checked ([onProgress] per file);
+  /// 2. if a copy fails, the copies made so far are deleted and nothing
+  ///    changes: [root] and [prefRoot] stay, and `failed` lists the file;
+  /// 3. otherwise [prefRoot] and [root] switch, then the originals are
+  ///    deleted (one that can't be is left with a warning) and the emptied
+  ///    old folder is removed.
+  /// Without [moveFiles] it only switches. Never throws: an unusable
+  /// [newRoot] comes back in `failed`.
   Future<MigrationReport> changeRoot(
     String newRoot, {
     required bool moveFiles,
@@ -241,9 +248,10 @@ class DataFolder extends ChangeNotifier {
         return MigrationReport(failed: [newRoot]);
       }
       await _makeSubfolders(newRoot);
-      var moved = 0, skipped = 0;
-      final failed = <String>[];
-      if (moveFiles && !_same(old, newRoot)) {
+      var skipped = 0;
+      final copied = <(String from, String to)>[];
+      final move = moveFiles && !_same(old, newRoot);
+      if (move) {
         final keep = {for (final s in skip) p.normalize(s)};
         final jobs = <(String, String)>[];
         for (final k in DataKind.values) {
@@ -256,28 +264,41 @@ class DataFolder extends ChangeNotifier {
           }
         }
         onProgress?.call(0, jobs.length);
-        for (final (i, (from, to)) in jobs.indexed) {
-          switch (await _moveInto(from, to)) {
-            case _Moved.moved:
-              moved++;
-            case _Moved.skipped:
+        for (final (i, (from, dir)) in jobs.indexed) {
+          try {
+            final to = await _target(from, dir);
+            if (to == null) {
               skipped++;
-            case _Moved.failed:
-              failed.add(from);
+            } else {
+              await _ops.copy(from, to);
+              copied.add((from, to));
+            }
+          } catch (e) {
+            _log.warning("Couldn't copy $from to $newRoot: $e");
+            for (final (_, to) in copied) {
+              await _deleteOrWarn(to);
+            }
+            await _removeEmpty(newRoot);
+            final report = MigrationReport(skipped: skipped, failed: [from]);
+            _log.warning(
+              'data folder stays $old: copies in $newRoot removed ($report)',
+            );
+            return report;
           }
           onProgress?.call(i + 1, jobs.length);
         }
-        if (failed.isEmpty) await _removeEmpty(old);
       }
       _root = newRoot;
       _fallbackReason = null;
       await _prefs.setString(prefRoot, newRoot);
       await _prefs.setBool(prefChosen, true);
-      final report = MigrationReport(
-        moved: moved,
-        skipped: skipped,
-        failed: failed,
-      );
+      if (move) {
+        for (final (from, _) in copied) {
+          await _deleteOrWarn(from);
+        }
+        await _removeEmpty(old);
+      }
+      final report = MigrationReport(moved: copied.length, skipped: skipped);
       _log.info('data folder changed: $old → $newRoot ($report)');
       notifyListeners();
       return report;
@@ -441,29 +462,41 @@ class DataFolder extends ChangeNotifier {
     return report;
   }
 
-  /// Moves [from] into [dir]. A file of the same name and size there means
-  /// it is already moved; a different one gets " (2)", " (3)" … added.
+  /// Moves [from] into [dir], under the name [_target] gives.
   Future<_Moved> _moveInto(String from, String dir) async {
     try {
-      final size = await _ops.length(from);
-      final name = p.basename(from);
-      for (var n = 1; ; n++) {
-        final to = p.join(
-          dir,
-          n == 1
-              ? name
-              : '${p.withoutExtension(name)} ($n)${p.extension(name)}',
-        );
-        final there = await _ops.length(to);
-        if (there == null) {
-          await _ops.move(from, to);
-          return _Moved.moved;
-        }
-        if (there == size) return _Moved.skipped;
-      }
+      final to = await _target(from, dir);
+      if (to == null) return _Moved.skipped;
+      await _ops.move(from, to);
+      return _Moved.moved;
     } catch (e) {
       _log.warning("Couldn't move $from: $e");
       return _Moved.failed;
+    }
+  }
+
+  /// Where [from] goes in [dir]: its own name, or with " (2)", " (3)" …
+  /// added when a different file has it. Null when a file of the same name
+  /// and size is already there (taken as already moved).
+  Future<String?> _target(String from, String dir) async {
+    final size = await _ops.length(from);
+    final name = p.basename(from);
+    for (var n = 1; ; n++) {
+      final to = p.join(
+        dir,
+        n == 1 ? name : '${p.withoutExtension(name)} ($n)${p.extension(name)}',
+      );
+      final there = await _ops.length(to);
+      if (there == null) return to;
+      if (there == size) return null;
+    }
+  }
+
+  Future<void> _deleteOrWarn(String path) async {
+    try {
+      await _ops.delete(path);
+    } catch (e) {
+      _log.warning("Couldn't delete $path: $e");
     }
   }
 

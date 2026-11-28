@@ -14,6 +14,12 @@ class _NoStorageOps implements StorageOps {
   Future<void> move(String from, String to) async {}
 
   @override
+  Future<void> copy(String from, String to) async {}
+
+  @override
+  Future<void> delete(String path) async {}
+
+  @override
   Future<List<String>> files(String dir) async => const [];
 
   @override

@@ -48,12 +48,29 @@ class IoStorageOps implements StorageOps {
     } on FileSystemException {
       // Another volume: copy, check, then delete the original.
     }
+    await _copy(src, dest);
+    await src.delete();
+    _log.fine(() => 'copied $from → $to, deleted the original');
+  }
+
+  @override
+  Future<void> copy(String from, String to) async {
+    final dest = File(to);
+    if (await dest.exists()) {
+      throw FileSystemException('There is already a file there', to);
+    }
+    await dest.parent.create(recursive: true);
+    await _copy(File(from), dest);
+    _log.fine(() => 'copied $from → $to');
+  }
+
+  Future<void> _copy(File src, File dest) async {
     final size = await src.length();
     try {
-      await src.copy(to);
+      await src.copy(dest.path);
       final got = await dest.length();
       if (got != size) {
-        throw FileSystemException('Copied $got of $size bytes', to);
+        throw FileSystemException('Copied $got of $size bytes', dest.path);
       }
     } catch (_) {
       try {
@@ -61,8 +78,12 @@ class IoStorageOps implements StorageOps {
       } catch (_) {}
       rethrow;
     }
-    await src.delete();
-    _log.fine(() => 'copied $from → $to, deleted the original');
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    await File(path).delete();
+    _log.fine(() => 'deleted $path');
   }
 
   @override
