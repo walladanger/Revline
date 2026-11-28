@@ -5,8 +5,11 @@ import 'dtc.dart';
 import 'elm/elm_response.dart';
 import 'elm/elm_session.dart';
 import 'elm/protocols.dart';
+import 'log/rev_log.dart';
 import 'pids/pid_table.dart';
 import 'transport.dart';
+
+final _log = RevLog.of('elm');
 
 /// One decoded reading.
 class PidReading {
@@ -70,15 +73,22 @@ class ObdClient {
         for (final m in msgs) {
           final parts = splitMode01(m.data);
           final d = parts[base];
-          if (d != null) out.addAll(decodeSupportedPids(base, d));
+          if (d != null) {
+            final found = decodeSupportedPids(base, d);
+            out.addAll(found);
+            _log.fine('ECU ${m.ecu} PIDs ${_hex2(base + 1)}-${_hex2(base + 0x20)}: ${found.length} supported');
+          }
         }
       } on ElmException catch (e) {
         if (!e.isBenign) rethrow;
         break;
       }
     }
+    _log.fine('supported PIDs: ${out.length}');
     return out;
   }
+
+  static String _hex2(int v) => v.toRadixString(16).padLeft(2, '0').toUpperCase();
 
   List<PidDef> get supportedDefs => [
         for (final p in pidTable)

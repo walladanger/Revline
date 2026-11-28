@@ -61,6 +61,30 @@ void main() {
       await client.disconnect();
     }, timeout: const Timeout(Duration(seconds: 40)));
 
+    test('speed detection logs each try', () async {
+      adapter = PtyAdapter(adapterBaud: 115200)..start();
+      final got = <LogRecord>[];
+      final sub = Logger.root.onRecord.listen(got.add);
+      Logger.root.level = Level.FINE;
+      addTearDown(() => Logger.root.level = Level.INFO);
+      final t = SerialObdTransport(FfiSerialLink(adapter.slavePath), name: 'pty');
+      try {
+        await t.connect();
+        await t.disconnect();
+      } finally {
+        await sub.cancel();
+      }
+      final msgs = got.where((r) => r.loggerName == 'revline.serial').map((r) => r.message).toList();
+      final tries = msgs.indexOf('try 38400 baud: no answer');
+      final ans = msgs.indexOf('try 115200 baud: answered');
+      final using = msgs.indexOf('using 115200 baud');
+      expect(tries, greaterThanOrEqualTo(0), reason: '$msgs');
+      expect(ans, greaterThan(tries));
+      expect(using, greaterThan(ans));
+      expect(msgs.any((m) => m.startsWith('open ${adapter.slavePath} @ ')), isTrue);
+      expect(msgs, contains('close ${adapter.slavePath}'));
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
     test('pulling the plug completes closed and done', () async {
       adapter = PtyAdapter()..start();
       final link = FfiSerialLink(adapter.slavePath);

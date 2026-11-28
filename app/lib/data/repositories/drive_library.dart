@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,12 +27,18 @@ class DriveGroup {
 /// drives folder, grouped by car. Importing copies a file in; nothing outside
 /// the folder is ever changed.
 class DriveLibrary extends ChangeNotifier {
-  DriveLibrary(this._prefs) : customDir = _prefs.getString(_dirKey);
+  /// [defaultDir] gives the data folder's drives/; null = the old
+  /// Documents/Revline/drives.
+  DriveLibrary(this._prefs, {Future<String> Function()? defaultDir})
+      : _defaultDirFn = defaultDir,
+        customDir = _prefs.getString(_dirKey);
 
   static const _dirKey = 'drivesDir';
   final SharedPreferences _prefs;
+  final Future<String> Function()? _defaultDirFn;
 
-  /// Folder picked by the user; null = the default Documents/Revline/drives.
+  /// Folder picked by the user; null = the default folder. With a data
+  /// folder, only desktop honours it (phones choose in Settings → Storage).
   String? customDir;
   String? _defaultDir;
 
@@ -50,9 +57,18 @@ class DriveLibrary extends ChangeNotifier {
   /// Seconds the compared drive is shifted by (positive = later).
   double compareShift = 0;
 
-  Future<String> dir() async => customDir ?? (_defaultDir ??= await defaultDrivesDir());
+  Future<String> dir() async {
+    final custom = _customAllowed ? customDir : null;
+    if (custom != null) return custom;
+    final fn = _defaultDirFn;
+    return fn != null ? fn() : (_defaultDir ??= await defaultDrivesDir());
+  }
 
-  bool get usingDefaultDir => customDir == null;
+  bool get _customAllowed =>
+      _defaultDirFn == null ||
+      (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS);
+
+  bool get usingDefaultDir => !_customAllowed || customDir == null;
 
   Future<void> setDir(String? path) async {
     customDir = (path ?? '').isEmpty ? null : path;

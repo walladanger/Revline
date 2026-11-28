@@ -27,7 +27,7 @@ class _MemLogSink implements LogSink {
   @override
   int get rows => lines.length - 1;
   @override
-  Future<String> open(String fileName, List<String> header) async {
+  Future<String> open(String fileName, List<String> header, {String? dir}) async {
     lines
       ..clear()
       ..add(header.join(','));

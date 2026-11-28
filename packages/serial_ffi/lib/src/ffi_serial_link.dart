@@ -10,6 +10,8 @@ import 'package:obd_core/obd_core.dart';
 import 'native_port.dart';
 import 'windows_port.dart';
 
+final _log = RevLog.of('serial');
+
 /// [SerialLink] over a desktop serial port: `COM5` on Windows,
 /// `/dev/ttyUSB0` / `/dev/rfcomm0` on Linux, `/dev/cu.usbserial-…` on macOS.
 ///
@@ -52,7 +54,15 @@ class FfiSerialLink implements SerialLink {
   Future<void> open(int baud) async {
     if (_port != null) return;
     if (_closed.isCompleted) _closed = Completer<void>();
-    final handle = await Isolate.run(_openTask(path, baud));
+    _log.fine('open $path @ $baud');
+    final int handle;
+    try {
+      handle = await Isolate.run(_openTask(path, baud));
+    } catch (e) {
+      final why = e is PortOpenFailed ? '${e.reason}${e.code == null ? '' : ' (code ${e.code})'}' : '$e';
+      _log.warning('open $path failed: $why');
+      rethrow;
+    }
     _port = NativePort.fromHandle(handle);
     _buf = malloc<Uint8>(_bufSize);
     closeReason = null;
@@ -117,6 +127,7 @@ class FfiSerialLink implements SerialLink {
     final port = _port;
     if (port == null) return;
     closeReason = reason;
+    _log.fine(reason == null ? 'close $path' : 'close $path ($reason)');
     _poll?.cancel();
     _poll = null;
     _port = null;

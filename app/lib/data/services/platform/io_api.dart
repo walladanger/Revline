@@ -32,7 +32,9 @@ abstract class LinkClient {
 
 abstract class LogSink {
   int get rows;
-  Future<String> open(String fileName, List<String> header);
+
+  /// Opens `<dir>/<fileName>`; with [dir] null, `<Documents>/Revline/logs`.
+  Future<String> open(String fileName, List<String> header, {String? dir});
   void row(List<String> cells);
   Future<String?> close();
 }

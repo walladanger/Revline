@@ -13,6 +13,8 @@
     <!-- QR pairing -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Shared Documents folder on Android 10 and older (API 29 relies on requestLegacyExternalStorage); newer versions need nothing. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -21,6 +23,7 @@
     <!-- Plain-HTTP pack sources on the local network (desktop, NAS). -->
     <application
         android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
         android:label="Revline"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

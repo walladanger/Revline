@@ -1,8 +1,12 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:obd_core/obd_core.dart' show RevLog;
+
 import 'list_windows.dart';
 import 'port_info.dart';
+
+final _log = RevLog.of('serial');
 
 /// Serial ports on this computer, likely OBD adapters first.
 ///
@@ -16,6 +20,7 @@ Future<List<SerialPortInfo>> listSerialPorts() async {
     if (Platform.isLinux) return listLinuxPorts();
     return <SerialPortInfo>[];
   });
+  _log.fine('list: ${ports.length} ports');
   return sortPorts(ports);
 }
 

@@ -17,8 +17,11 @@ library;
 
 import '../elm/elm_response.dart';
 import '../elm/elm_session.dart';
+import '../log/rev_log.dart';
 import '../transport.dart';
 import 'module_scan.dart' show UdsModule;
+
+final _log = RevLog.of('service');
 
 class ServiceRequirements {
   const ServiceRequirements({
@@ -365,8 +368,12 @@ Future<ServiceRun> runServiceFunction(ElmSession s, ServiceFunction f,
   final refusal = serviceRefusal(s, f);
   if (refusal != null) throw StateError(refusal);
 
+  _log.info('run ${f.slot} on ${f.module.address} ${f.module.name}');
   final cond = await readServiceConditions(s);
   final gates = checkGates(f.requires, cond);
+  for (final g in gates) {
+    _log.info('gate ${g.label}: ${g.detail} ${g.ok == true ? 'ok' : 'FAIL'}');
+  }
   if (gatesPass(gates)) {
     say(ServiceLogKind.info, 'Conditions OK — ${[
       if (cond.volts != null) '${cond.volts!.toStringAsFixed(1)} V',
@@ -378,6 +385,7 @@ Future<ServiceRun> runServiceFunction(ElmSession s, ServiceFunction f,
       say(ServiceLogKind.fail, '${g.label}: ${g.detail}');
     }
     say(ServiceLogKind.fail, 'Not started — conditions not met. Nothing was sent to the car.');
+    _log.info('end blocked');
     return ServiceRun(false, log, cond, gates);
   }
 
@@ -390,18 +398,22 @@ Future<ServiceRun> runServiceFunction(ElmSession s, ServiceFunction f,
     await at('ATCRA${f.module.rxHex}');
     await at('ATFCSH${f.module.txHex}');
     say(ServiceLogKind.info, 'Talking to ${f.module.address} ${f.module.name} (${f.module.txHex} → ${f.module.rxHex})');
+    var stepNo = 0;
     for (final step in f.steps) {
+      stepNo++;
       say(ServiceLogKind.step, step.say);
       List<ObdMessage> msgs;
       try {
         msgs = await s.request(step.request, timeout: Duration(milliseconds: step.timeoutMs));
       } on ElmException catch (e) {
         say(ServiceLogKind.fail, 'No answer from the module (${e.kind.name}).');
+        _log.info('step $stepNo stopped: no answer (${e.kind.name})');
         ok = false;
         break;
       }
       final hexes = [for (final m in msgs) _hex(m.data)];
       final hit = hexes.indexWhere((h) => h.startsWith(step.expect));
+      _log.fine('step $stepNo request ${step.request} expected ${step.expect} got ${hexes.join('|')}');
       if (hit >= 0) {
         final data = msgs[hit].data;
         final skip = step.expect.length ~/ 2;
@@ -413,16 +425,20 @@ Future<ServiceRun> runServiceFunction(ElmSession s, ServiceFunction f,
           _ => '',
         };
         say(ServiceLogKind.ok, shown.isEmpty ? 'OK' : 'OK — $shown');
+        _log.info('step $stepNo ok');
         continue;
       }
       final negs = [for (final m in msgs) if (m.data.length >= 3 && m.data[0] == 0x7F) m.data[2]];
       final hard = negs.where((n) => n != 0x78).toList();
       if (hard.isNotEmpty) {
         say(ServiceLogKind.fail, 'Refused: ${nrcText(hard.first)}');
+        _log.info('step $stepNo stopped: refused ${nrcText(hard.first)}');
       } else if (negs.isNotEmpty) {
         say(ServiceLogKind.fail, 'Module still busy and no final answer arrived. Check the result before trying again.');
+        _log.info('step $stepNo stopped: module busy, no final answer');
       } else {
         say(ServiceLogKind.fail, 'Unexpected answer: ${hexes.join(' | ')}');
+        _log.info('step $stepNo stopped: unexpected answer');
       }
       ok = false;
       break;
@@ -438,6 +454,7 @@ Future<ServiceRun> runServiceFunction(ElmSession s, ServiceFunction f,
   }
   say(ok ? ServiceLogKind.ok : ServiceLogKind.fail,
       ok ? 'Finished successfully.' : 'Stopped. Nothing further was sent.');
+  _log.info('end ${ok ? 'ok' : 'stopped'}');
   return ServiceRun(ok, log, cond, gates);
 }
 

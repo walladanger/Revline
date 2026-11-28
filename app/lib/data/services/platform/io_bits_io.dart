@@ -352,10 +352,10 @@ class _IoLogSink implements LogSink {
   int get rows => _rows;
 
   @override
-  Future<String> open(String fileName, List<String> header) async {
-    final base = await getApplicationDocumentsDirectory();
+  Future<String> open(String fileName, List<String> header, {String? dir}) async {
     final sep = Platform.pathSeparator;
-    final path = await _file.open('${base.path}${sep}Revline${sep}logs$sep$fileName');
+    final folder = dir ?? '${(await getApplicationDocumentsDirectory()).path}${sep}Revline${sep}logs';
+    final path = await _file.open('$folder$sep$fileName');
     _file.add(header.map(_esc).join(','));
     return path;
   }

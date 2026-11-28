@@ -12,6 +12,9 @@ import 'dart:convert';
 import '../dtc.dart';
 import '../elm/elm_response.dart';
 import '../elm/elm_session.dart';
+import '../log/rev_log.dart';
+
+final _log = RevLog.of('modules');
 
 class UdsModule {
   const UdsModule(this.address, this.name, this.tx, this.rx);
@@ -195,6 +198,7 @@ Future<List<ModuleResult>> scanUdsModules(
           }
         }
       }
+      _log.fine('${m.address} ${m.name}: ${r.present ? 'found' : 'no answer'}');
       results.add(r);
       onProgress?.call(results.length, modules.length, r);
     }

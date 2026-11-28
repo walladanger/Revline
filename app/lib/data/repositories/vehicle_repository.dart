@@ -9,6 +9,7 @@ import '../../ui/core/units.dart';
 import '../../version.dart';
 import '../services/drives/drive_io.dart';
 import '../services/platform/io_bits.dart';
+import '../services/storage/data_folder.dart' show DataKind;
 
 enum ConnState { idle, connecting, connected, reconnecting, failed }
 
@@ -268,6 +269,13 @@ class VehicleRepository extends ChangeNotifier {
 
   /// Where `.revline` files go; the drive library sets this. Default: Documents/Revline/drives.
   Future<String> Function()? drivesDir;
+
+  /// Where the recording CSV goes (the data folder's csv/). Default: Documents/Revline/logs.
+  Future<String> Function()? csvDir;
+
+  /// A new recording file that can't be opened: reports the error and returns the
+  /// folder to open it in instead (`DataFolder.fallbackFor`). Null = the error stands.
+  Future<String> Function(DataKind kind, Object error)? onWriteFailure;
 
   void setWatched(Iterable<int> pids) {
     _watched = {...pids};
@@ -623,12 +631,19 @@ class VehicleRepository extends ChangeNotifier {
     final sink = createLogSink();
     final ts = DateTime.now();
     final base = sessionBaseName(ts);
-    logPath = await sink.open('$base.csv', [
+    final header = [
       'time_s',
       for (final p in pids) '${p.label} (${u.unit(p)})',
       'voltage (V)',
       'event',
-    ]);
+    ];
+    try {
+      logPath = await sink.open('$base.csv', header, dir: await csvDir?.call());
+    } catch (e) {
+      final retry = onWriteFailure;
+      if (retry == null) rethrow;
+      logPath = await sink.open('$base.csv', header, dir: await retry(DataKind.csv, e));
+    }
     logStarted = ts;
     await _openSession(ts, base, pids);
     // Rows start only once both files are open, so they hold the same samples.
@@ -640,9 +655,15 @@ class VehicleRepository extends ChangeNotifier {
     sessionPath = null;
     sessionError = null;
     try {
-      final dir = await (drivesDir?.call() ?? defaultDrivesDir());
       final sink = createLineSink();
-      sessionPath = await sink.open('$dir$pathSeparator$base$sessionExtension');
+      final name = '$base$sessionExtension';
+      try {
+        sessionPath = await sink.open('${await (drivesDir?.call() ?? defaultDrivesDir())}$pathSeparator$name');
+      } catch (e) {
+        final retry = onWriteFailure;
+        if (retry == null) rethrow;
+        sessionPath = await sink.open('${await retry(DataKind.drives, e)}$pathSeparator$name');
+      }
       _sessionSink = sink;
       _session = SessionWriter(
         sink.line,
