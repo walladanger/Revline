@@ -14,7 +14,8 @@ plugins {
 //   PC  android/key.properties: storeFile, storePassword, keyAlias, keyPassword
 //       (written by tools/make-signing-key.ps1; git-ignored)
 // With neither, a release build falls back to the debug key and says so, unless
-// REVLINE_REQUIRE_RELEASE_KEY=true (set in CI), which stops the build instead.
+// REVLINE_REQUIRE_RELEASE_KEY=true (set by the Builds workflow whenever the key secrets exist),
+// which stops the build instead.
 val signingProps = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
