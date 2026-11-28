@@ -142,8 +142,9 @@ class VehicleRepository extends ChangeNotifier {
         notifyListeners();
       }
 
-      if (_dongleClient != null) {
-        moduleScan = await _dongleClient!.scanModules(onProgress: onProgress);
+      final d = _dongleClient;
+      if (d != null) {
+        moduleScan = await _dongleExclusive(d, (d) => d.scanModules(onProgress: onProgress));
       } else {
         moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: onProgress));
       }
@@ -247,48 +248,64 @@ class VehicleRepository extends ChangeNotifier {
   Future<List<int>?> readLongCoding({int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return null;
-    return c.readLongCoding(tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.readLongCoding(tx: tx, rx: rx));
   }
 
   /// Write long coding to a specific VAG module. Dongle only.
+  ///
+  /// Gated in obd_core like a service function (ignition on, engine off,
+  /// stationary, battery ≥ 12.0 V, read fresh): throws [WriteRefused] with
+  /// the failed checks, and nothing is sent, when they are not met.
   Future<bool> writeLongCoding(List<int> bytes, {int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return false;
-    return c.writeLongCoding(bytes, tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.writeLongCoding(bytes, tx: tx, rx: rx));
   }
 
   /// Read VAG fault memory from a specific module. Dongle only.
   Future<List<UdsDtc>?> readVagDtcs({int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return null;
-    return c.readVagDtcs(tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.readVagDtcs(tx: tx, rx: rx));
   }
 
   /// Clear VAG fault memory on a specific module. Dongle only.
   Future<bool> clearVagDtcs({int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return false;
-    return c.clearVagDtcs(tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.clearVagDtcs(tx: tx, rx: rx));
   }
 
-  // ── exclusive access (adapter self-test) ──
-  bool _hold = false;
+  // ── exclusive access (adapter self-test, module scans, VAG work) ──
+  /// Callers holding the poll loop; it waits while any is active, so two
+  /// overlapping holders cannot release each other's pause.
+  int _holds = 0;
+  bool get _hold => _holds > 0;
   bool _cycleRunning = false;
+
+  Future<T> _held<T>(Future<T> Function() fn) async {
+    _holds++;
+    try {
+      while (_cycleRunning) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      return await fn();
+    } finally {
+      _holds--;
+    }
+  }
 
   /// Pause polling and give [fn] the adapter to itself.
   Future<T> exclusive<T>(Future<T> Function(ObdClient c) fn) async {
     final c = _client;
     if (c == null) throw StateError('Not connected');
-    _hold = true;
-    try {
-      while (_cycleRunning) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      return await fn(c);
-    } finally {
-      _hold = false;
-    }
+    return _held(() => fn(c));
   }
+
+  /// Same for the native dongle: VAG work switches its protocol and CAN ids,
+  /// and a live-data poll in between would switch them back mid-job.
+  Future<T> _dongleExclusive<T>(DongleClient d, Future<T> Function(DongleClient d) fn) =>
+      _held(() => fn(d));
 
   // ── codes / vehicle ──
   List<Dtc> dtcs = [];
@@ -495,6 +512,7 @@ class VehicleRepository extends ChangeNotifier {
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
       if (!isReconnect) unawaited(_readIdentity());
+      unawaited(_loop(gen));
     } catch (e) {
       try {
         await client.transport.disconnect();
@@ -611,17 +629,38 @@ class VehicleRepository extends ChangeNotifier {
     ];
   }
 
+  /// The link live data is read through: the native dongle when one is
+  /// connected, otherwise the ELM327 client.
+  bool get _pollLinkUp =>
+      _dongleClient?.transport.isConnected ?? _client?.transport.isConnected ?? false;
+
+  /// Battery voltage: ATRV on an ELM327; PID 0x42 on the dongle (it has no
+  /// AT layer), when the car supports it.
+  Future<double?> _readVolts(ObdClient? elm, DongleClient? dongle) async {
+    if (dongle != null) {
+      if (!dongle.supportedPids.contains(0x42)) return null;
+      return (await dongle.readPids([pidById[0x42]!]))[0x42]?.value;
+    }
+    return elm?.session.readVoltage();
+  }
+
   Future<void> _loop(int gen) async {
     var cycle = 0;
-    var lastVolt = DateTime.now();
+    // The ELM bring-up has just read ATRV; the dongle has no reading yet.
+    var lastVolt = _dongleClient != null ? DateTime(2000) : DateTime.now();
     var slowCursor = 0;
-    while (gen == _gen && _client != null && _client!.transport.isConnected) {
+    while (gen == _gen && _pollLinkUp) {
       if (_hold) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         continue;
       }
       _cycleRunning = true;
-      final client = _client!;
+      final dongle = _dongleClient;
+      final elm = dongle == null ? _client : null;
+      if (dongle == null && elm == null) {
+        _cycleRunning = false;
+        break;
+      }
       final sw = Stopwatch()..start();
       final set = _pollSet();
       final fast = set.where((p) => _fast.contains(p.pid)).toList();
@@ -636,7 +675,7 @@ class VehicleRepository extends ChangeNotifier {
         slowCursor = (slowCursor + n) % slow.length;
       }
       try {
-        final r = await client.readPids(due);
+        final r = dongle != null ? await dongle.readPids(due) : await elm!.readPids(due);
         final now = DateTime.now();
         for (final e in r.entries) {
           final v = e.value.value;
@@ -664,11 +703,17 @@ class VehicleRepository extends ChangeNotifier {
         }
         if (now.difference(lastVolt).inSeconds >= 5) {
           lastVolt = now;
-          voltage = await client.session.readVoltage() ?? voltage;
+          voltage = await _readVolts(elm, dongle) ?? voltage;
+        }
+        // The dongle client skips unanswered PIDs instead of throwing, so a
+        // dongle that stays connected over BLE but went silent shows up here.
+        if (dongle != null && dongle.session.consecutiveTimeouts >= 3) {
+          await dongle.transport.disconnect(); // → _onDropped → reconnect loop
+          break;
         }
       } on ElmException catch (e) {
-        if (client.session.consecutiveTimeouts >= 3) {
-          await client.transport.disconnect();
+        if (elm != null && elm.session.consecutiveTimeouts >= 3) {
+          await elm.transport.disconnect();
           break;
         }
         if (!e.isBenign) await Future<void>.delayed(const Duration(milliseconds: 150));

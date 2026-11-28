@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../log/rev_log.dart';
 import '../transport.dart';
 import 'framing.dart';
+
+final _log = RevLog.of('ble');
 
 /// Transport protocols the dongle understands, selected with SetProtocol
 /// (`0x20`). Ids are the ASCII hex string used in the command payload.
@@ -82,26 +85,42 @@ class DongleSession {
   final _rxQueue = <List<int>>[];
   Future<void> _chain = Future.value();
 
+  /// Requests in a row that got no answer. Reset by any answer, so a
+  /// dongle that stays connected over BLE but stops answering is noticed
+  /// (the repository drops the link after 3).
   int consecutiveTimeouts = 0;
 
-  /// Attach to the transport's byte stream. Safe to call once; idempotent.
+  /// Frames whose CRC did not match. They are still used, as the vendor app
+  /// does; the count and the first one go to the debug log, so a real dongle
+  /// shows whether the CRC can be trusted before it is ever enforced.
+  int crcMismatches = 0;
+
+  /// Attach to the transport's byte stream. Idempotent.
   void attach() {
-    _sub ??= transport.incoming.listen(_onBytes, onError: (Object e) {
+    if (_sub != null) return;
+    _sub = transport.incoming.listen(_onBytes, onError: (Object e) {
       final p = _pending;
       if (p != null && !p.isCompleted) p.completeError(e);
     });
-    transport.done.then((_) {
-      final p = _pending;
-      if (p != null && !p.isCompleted) {
-        p.completeError(DongleTimeout('link closed'));
-      }
-    });
+    transport.done.then((_) => _failPending('link closed'));
+  }
+
+  void _failPending(String why) {
+    final p = _pending;
+    if (p != null && !p.isCompleted) p.completeError(DongleTimeout(why));
   }
 
   void _onBytes(Uint8List bytes) {
     for (final raw in _assembler.feed(bytes)) {
-      final decoded = obdDecodeFrame(raw);
+      final decoded = obdDecodeFrame(raw, verifyCrc: true);
       if (decoded == null) continue;
+      if (!decoded.crcOk) {
+        crcMismatches++;
+        if (crcMismatches == 1 || crcMismatches % 100 == 0) {
+          _log.warning('dongle frame CRC mismatch #$crcMismatches (used anyway): '
+              '${raw.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}');
+        }
+      }
       final payload = decoded.payload.toList();
       final p = _pending;
       if (p != null && !p.isCompleted && (_pendingAccept?.call(payload) ?? true)) {
@@ -123,13 +142,18 @@ class DongleSession {
     // Serve a buffered matching payload first (e.g. a response that arrived
     // together with the busy NRC we just consumed).
     final idx = _rxQueue.indexWhere(accept);
-    if (idx >= 0) return _rxQueue.removeAt(idx);
+    if (idx >= 0) {
+      consecutiveTimeouts = 0;
+      return _rxQueue.removeAt(idx);
+    }
 
     final c = Completer<List<int>>();
     _pending = c;
     _pendingAccept = accept;
     try {
-      return await c.future.timeout(timeout);
+      final answer = await c.future.timeout(timeout);
+      consecutiveTimeouts = 0;
+      return answer;
     } on TimeoutException {
       consecutiveTimeouts++;
       throw DongleTimeout();
@@ -145,7 +169,6 @@ class DongleSession {
     if (!transport.isConnected) {
       throw DongleTimeout('not connected');
     }
-    consecutiveTimeouts = 0;
     return transport.write(obdFrame(command));
   }
 
@@ -200,7 +223,10 @@ class DongleSession {
     });
   }
 
+  /// Stop listening. A request still waiting fails at once instead of
+  /// running into its timeout.
   Future<void> dispose() async {
+    _failPending('session closed');
     await _sub?.cancel();
     _sub = null;
     _assembler.reset();

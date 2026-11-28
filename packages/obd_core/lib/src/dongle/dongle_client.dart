@@ -6,8 +6,23 @@ import '../obd_client.dart' show PidReading;
 import '../pids/pid_table.dart';
 import '../transport.dart';
 import '../uds/module_scan.dart';
+import '../uds/service_function.dart'
+    show GateCheck, ServiceConditions, ServiceRequirements, checkGates, gatesPass;
 import 'dongle_session.dart';
 import 'vag_uds.dart';
+
+/// A write to the car refused before anything was sent: the conditions in
+/// [gates] were not all met (unknown readings count as not met).
+class WriteRefused implements Exception {
+  WriteRefused(this.gates);
+  final List<GateCheck> gates;
+
+  List<GateCheck> get failed => [for (final g in gates) if (g.ok != true) g];
+
+  @override
+  String toString() => 'Not written, conditions not met: '
+      '${failed.map((g) => '${g.label} (${g.detail})').join(', ')}. Nothing was sent to the car.';
+}
 
 /// High-level client over a binary-framed dongle, shaped like [ObdClient]
 /// so Revline's `VehicleRepository` can swap one for the other.
@@ -89,8 +104,30 @@ class DongleClient {
     return vag.readLongCoding();
   }
 
+  /// RPM, speed and battery voltage for the write gates, read fresh from the
+  /// engine ECU over OBD-II. The dongle has no `ATRV`, so the voltage is
+  /// PID 0x42 (control module voltage); a car without it reads as unknown,
+  /// which fails safe.
+  Future<ServiceConditions> readConditions() async {
+    final r = await readPids([pidById[0x0C]!, pidById[0x0D]!, pidById[0x42]!]);
+    return ServiceConditions(
+      rpm: r[0x0C]?.value,
+      kmh: r[0x0D]?.value,
+      volts: r[0x42]?.value,
+      at: DateTime.now(),
+    );
+  }
+
   /// Write long coding to the module at request/response CAN ids.
-  Future<bool> writeLongCoding(List<int> bytes, {int tx = 0x7E0, int rx = 0x7E8}) async {
+  ///
+  /// Gated like a service function: ignition on, engine off, car stationary
+  /// and battery at or above [ServiceRequirements.minVolts], all read fresh
+  /// first. Throws [WriteRefused] (nothing sent) when any is not met or
+  /// cannot be read.
+  Future<bool> writeLongCoding(List<int> bytes,
+      {int tx = 0x7E0, int rx = 0x7E8, ServiceRequirements requires = const ServiceRequirements()}) async {
+    final gates = checkGates(requires, await readConditions());
+    if (!gatesPass(gates)) throw WriteRefused(gates);
     await _ensureVag();
     await vag.setCanIds(tx, rx);
     return vag.writeLongCoding(bytes);
