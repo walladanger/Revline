@@ -7,6 +7,7 @@ import '../../core/tokens.dart';
 import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
+import '../../../data/services/frame_stats.dart';
 import '../../../data/services/reminder_service.dart';
 import '../packs/packs_view.dart';
 import 'alarm_settings.dart';
@@ -65,6 +66,7 @@ class SettingsView extends StatelessWidget {
             value: s.glassBars,
             onChanged: s.setGlassBars,
           ),
+          const BarCostLine(),
           SwitchListTile(
             title: Text('Keep screen on while connected', style: TextStyle(color: t.text)),
             value: s.keepScreenOn,
@@ -203,6 +205,74 @@ class _ReminderSwitch extends StatelessWidget {
           if (on) await context.read<ReminderService>().requestPermission();
         },
       ),
+    );
+  }
+}
+
+/// What the see-through bars cost on this phone: frame times on the Live
+/// screen with the bars on and off (see [FrameStats]).
+class BarCostLine extends StatelessWidget {
+  const BarCostLine({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    return ListenableBuilder(
+      listenable: FrameStats.instance,
+      builder: (context, _) {
+        final fs = FrameStats.instance;
+        final on = fs.summary(glass: true), off = fs.summary(glass: false);
+        final muted = TextStyle(color: t.muted, fontSize: 12.5, height: 1.4);
+        TableRow row(String label, FrameSummary? x) => TableRow(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(label, style: TextStyle(color: t.text, fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+              Text(x == null ? '—' : '${x.rasterMs.toStringAsFixed(1)} ms', textAlign: TextAlign.right, style: t.number(13)),
+              Text(x == null ? 'not measured' : '${x.slowPercent.toStringAsFixed(1)} % slow',
+                  textAlign: TextAlign.right, style: t.number(13, color: t.muted)),
+              Text(x == null ? '' : '${x.frames} frames', textAlign: TextAlign.right, style: t.number(12, color: t.muted)),
+            ]);
+        final diff = on != null && off != null ? on.rasterMs - off.rasterMs : null;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (on == null && off == null)
+              Text(
+                'Cost on this phone: open Live (connected — the demo works) for 15 seconds, then turn the bars off '
+                'here and do the same. Both results show here.',
+                style: muted,
+              )
+            else ...[
+              Text('Cost on this phone, measured on Live:', style: muted),
+              const SizedBox(height: 4),
+              Table(
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                columnWidths: const {
+                  0: FlexColumnWidth(1.2),
+                  1: FlexColumnWidth(1),
+                  2: FlexColumnWidth(1.3),
+                  3: FlexColumnWidth(1.2),
+                },
+                children: [row('Bars on', on), row('Bars off', off)],
+              ),
+              const SizedBox(height: 4),
+              if (diff != null)
+                Text(
+                  'The bars add ${diff.toStringAsFixed(1)} ms per frame: '
+                  '${(100 * diff / fs.budgetMs).clamp(-100, 999).toStringAsFixed(0)} % of the '
+                  '${fs.budgetMs.toStringAsFixed(1)} ms each frame may take.',
+                  style: TextStyle(color: t.text, fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.4),
+                ),
+              Text('ms = time to draw one frame (raster thread), average of the last frames on Live.', style: muted),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: fs.reset, child: const Text('Reset measurements')),
+              ),
+            ],
+          ]),
+        );
+      },
     );
   }
 }

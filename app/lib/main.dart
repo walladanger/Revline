@@ -12,6 +12,7 @@ import 'data/repositories/link_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/pack_repository.dart';
 import 'data/repositories/vehicle_repository.dart';
+import 'data/services/frame_stats.dart';
 import 'data/services/reminder_service.dart';
 import 'ui/core/tokens.dart';
 import 'ui/core/units.dart';
@@ -19,6 +20,8 @@ import 'ui/shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Frame timings for Settings → See-through bars (Live screen only).
+  FrameStats.instance.start();
   // Native Android code isn't seen by Flutter's licence collector; list it here.
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(

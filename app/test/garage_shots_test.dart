@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Scrollable, Size, ValueKey;
+import 'package:material_ui/material_ui.dart' show ListView, Scrollable, Size, ValueKey;
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 import 'package:revline/data/repositories/care_repository.dart';
@@ -16,8 +16,10 @@ import 'package:revline/data/repositories/link_repository.dart';
 import 'package:revline/data/repositories/pack_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
+import 'package:revline/data/services/frame_stats.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
+import 'package:revline/ui/shell.dart';
 import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -277,6 +279,31 @@ void main() {
     settings.setPreset(Presets.glass);
     await settle(tester);
     await shot(tester, 'glass_phone_live_glass');
+    // The cost meter in Settings, filled with example timings.
+    settings.setPreset(Presets.garage);
+    final fs = FrameStats.instance..reset();
+    for (final (on, raster) in [(true, 5200), (false, 3900)]) {
+      fs.glassOn = on;
+      for (var i = 0; i < 900; i++) {
+        fs.record(
+          build: const Duration(microseconds: 1800),
+          raster: Duration(microseconds: raster + (i % 7) * 120),
+          total: Duration(microseconds: raster + 3000 + (i % 50 == 0 ? 9000 : 0)),
+        );
+      }
+    }
+    ShellNav.of(tester.element(find.text('More').last)).go(Section.settings);
+    await settle(tester);
+    for (var i = 0; i < 15 && find.text('Reset measurements').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await settle(tester);
+    }
+    await tester.ensureVisible(find.text('See-through bars'));
+    await settle(tester);
+    await tester.drag(find.byType(ListView).first, const Offset(0, 260));
+    await settle(tester);
+    await shot(tester, 'glass_phone_settings_cost');
+    fs.reset();
     await tester.runAsync(() => vehicle.disconnect());
     await tester.pump(const Duration(seconds: 1));
   });

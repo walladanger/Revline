@@ -12,6 +12,7 @@ import '../data/repositories/drive_library.dart';
 import '../data/repositories/garage_repository.dart';
 import '../data/repositories/pack_repository.dart';
 import '../data/services/drives/drive_io.dart' show isDesktopPlatform;
+import '../data/services/frame_stats.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
@@ -166,6 +167,10 @@ class _ShellState extends State<Shell> {
         // and scrolls under a blurred header and bottom bar. Pages that pad
         // their lists with BarInsets scroll under; the rest sit clear of them.
         final glass = context.select<SettingsRepository, bool>((s) => s.glassBars);
+        // What the bars cost is measured on Live, the screen that redraws most.
+        FrameStats.instance
+          ..glassOn = glass
+          ..measuring = current == Section.live;
         const scrollers = {
           Section.live, Section.codes, Section.vehicle, Section.care, Section.settings,
           Section.more, Section.service, Section.link,
