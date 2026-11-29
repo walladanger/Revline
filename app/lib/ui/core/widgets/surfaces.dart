@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens.dart';
+import 'glass_bars.dart';
 
 /// Page background: flat colour, or gradient + blurred blobs for Glass.
 class Backdrop extends StatelessWidget {
@@ -178,7 +179,10 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.rev;
-    return Center(
+    // Centre in the part not covered by see-through bars.
+    return Padding(
+      padding: BarInsets.of(context),
+      child: Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -189,6 +193,7 @@ class EmptyState extends StatelessWidget {
           Text(body, style: TextStyle(color: t.muted, height: 1.4), textAlign: TextAlign.center),
           if (action != null) ...[const SizedBox(height: 18), action!],
         ]),
+      ),
       ),
     );
   }

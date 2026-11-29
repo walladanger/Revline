@@ -1,5 +1,18 @@
 # Revline changelog
 
+## 0.1.12-glass.1 — 2026-11-29 (test build, branch `feature/glass-bars`)
+**See-through bars: pages scroll under a blurred top and bottom bar, like Grok.**
+- The page now fills the whole screen, under the status bar, the header (car / adapter, voltage, connect) and the bottom navigation. Both bars float over it: content behind them is blurred and tinted most at the screen edge and fades to sharp where the bar meets the page.
+- **Smooth fade (Warwick's review):** the blur is built from thin strips that do not overlap, each slightly blurrier than the last: 8 very thin strips rise from no blur to medium (sigma 6) over the 20 px where a bar meets the page, then 6 strips rise to full (sigma 16 at the screen edge). The tint follows the same curve, so there are no visible steps and the header text always sits on a blurred, tinted background.
+- **Softer, closer to the edges (Warwick's reviews):** the blur begins with an ease-in curve, so its first few pixels are barely noticeable, and the darkening uses a smooth curve of its own. Top: the fade reaches 8 px below the header (first version 24 px) with a 24 px ramp; it can't start later, because the header's second line sits ~10 px above its bottom edge and needs medium blur behind it, and that text also gets a soft halo. Bottom: the fade starts 8 px below the top of the navigation bar (its icons begin ~12 px down) with a longer, softer 36 px ramp; both reach sigma 16 at the screen edge.
+- **Cheaper:** all strips of both bars share one copy of the page per frame (`BackdropGroup` + `BackdropFilter.grouped`) instead of six overlapping blur layers per bar each taking their own copy.
+- Pages that scroll (Live, Codes, Vehicle, Care, Service, Settings, More, Link) start just below the bars and slide under them; empty and "connect" screens centre in the visible part. Drives, Terminal and Dash stay clear of the bars (the bars still blur the background there).
+- Works on every style (dark presets fade to their background, Studio and Workshop to white) and on tablet / desktop for the header.
+- **Settings → Behaviour → See-through bars** (on by default) turns it off; off gives the old solid bars. **Under it, a cost meter:** while Live is showing, every frame's draw (raster) time and UI time are recorded, separately for bars on and bars off (last 1,200 frames each), and Settings shows the average, the share of slow frames (over the screen's frame budget, e.g. 8.3 ms at 120 Hz) and how much the bars add per frame. Measured on the phone itself, so no guess.
+- How: `ui/core/widgets/glass_bars.dart` (`EdgeBlur`, `GlassFrame`, `BarInsets`, `underBars`), `data/services/frame_stats.dart` (`FrameStats`, fed by `SchedulerBinding.addTimingsCallback`).
+- Fix: the Studio header overflowed by 37 px on phone widths when connected; under 560 px it now drops the Hz readout and uses a power / close icon for Connect / Disconnect.
+- Tests: app 115 behavioural (+5 `glass_bars_test.dart`: page fills the screen and starts below the bars, nav bar transparent, setting off gives solid bars, switch flips it live and is saved, `underBars` outside the shell, frame meter buckets / averages / slow frames). Screenshots: `glass_phone_*.png` (Care, Vehicle and Live scrolled under the bars; Live in Studio and Glass; the cost meter in Settings).
+
 ## 0.1.11-garage.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **The Vehicle tab is now a garage: every car you own, with its latest data, readable without an adapter.**
 - **Garage instead of "Connect".** The Vehicle tab lists your cars as panels. Nothing needs an OBD dongle: service due dates, the last codes, readiness, battery voltage, VIN details and drives are all there offline, each marked with when it was read.

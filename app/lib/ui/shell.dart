@@ -12,11 +12,13 @@ import '../data/repositories/drive_library.dart';
 import '../data/repositories/garage_repository.dart';
 import '../data/repositories/pack_repository.dart';
 import '../data/services/drives/drive_io.dart' show isDesktopPlatform;
+import '../data/services/frame_stats.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
 import '../data/services/usb_otg.dart';
 import 'core/tokens.dart';
+import 'core/widgets/glass_bars.dart';
 import 'core/widgets/surfaces.dart';
 import 'features/care/care_view.dart';
 import 'features/codes/codes_view.dart';
@@ -161,13 +163,34 @@ class _ShellState extends State<Shell> {
           return n == 0 ? icon : Badge(label: Text('$n', style: TextStyle(color: t.mono ? t.text : Colors.white)), backgroundColor: t.mono ? t.surfaceHigh : t.danger, child: icon);
         }
 
-        final content = SafeArea(
-          child: Column(children: [
-            if (current != Section.dash) const _Header(),
-            if (current != Section.dash) const AlarmBanner(),
-            Expanded(child: body),
-          ]),
-        );
+        // See-through bars (Settings → Behaviour): the page fills the screen
+        // and scrolls under a blurred header and bottom bar. Pages that pad
+        // their lists with BarInsets scroll under; the rest sit clear of them.
+        final glass = context.select<SettingsRepository, bool>((s) => s.glassBars);
+        // What the bars cost is measured on Live, the screen that redraws most.
+        FrameStats.instance
+          ..glassOn = glass
+          ..measuring = current == Section.live;
+        const scrollers = {
+          Section.live, Section.codes, Section.vehicle, Section.care, Section.settings,
+          Section.more, Section.service, Section.link,
+        };
+        final header = current == Section.dash
+            ? null
+            : const Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [_Header(), AlarmBanner()],
+              );
+        Widget frame({Widget? bottom}) => glass
+            ? GlassFrame(header: header, bottom: bottom, body: body, scrollsUnder: scrollers.contains(current))
+            : SafeArea(
+                child: Column(children: [
+                  ?header,
+                  Expanded(child: body),
+                ]),
+              );
+        final content = frame();
         if (isWide && t.isStudio && c.maxWidth >= 900) {
           return Scaffold(
             backgroundColor: Colors.transparent,
@@ -219,17 +242,29 @@ class _ShellState extends State<Shell> {
             ),
           );
         }
+        final nav = NavigationBar(
+          height: 66,
+          selectedIndex: sel,
+          // See-through: the blur and tint behind it come from GlassFrame.
+          backgroundColor: glass ? Colors.transparent : null,
+          elevation: glass ? 0 : null,
+          shadowColor: glass ? Colors.transparent : null,
+          surfaceTintColor: glass ? Colors.transparent : null,
+          onDestinationSelected: (i) => setState(() => current = items[i]),
+          destinations: [
+            for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
+          ],
+        );
+        if (glass) {
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Backdrop(child: frame(bottom: nav)),
+          );
+        }
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: Backdrop(child: content),
-          bottomNavigationBar: NavigationBar(
-            height: 66,
-            selectedIndex: sel,
-            onDestinationSelected: (i) => setState(() => current = items[i]),
-            destinations: [
-              for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
-            ],
-          ),
+          bottomNavigationBar: nav,
         );
       }),
     );
@@ -287,6 +322,12 @@ class _Header extends StatelessWidget {
     final t = context.rev;
     final v = context.watch<VehicleRepository>();
     final linked = context.select<LinkRepository, bool>((l) => l.linked);
+    // With see-through bars the blur behind the header's lower line is light,
+    // so its text gets a soft halo in the background colour to stay readable.
+    final glass = context.select<SettingsRepository, bool>((s) => s.glassBars);
+    final halo = glass
+        ? [Shadow(color: t.bg.withValues(alpha: 0.9), blurRadius: 10), Shadow(color: t.bg.withValues(alpha: 0.7), blurRadius: 3)]
+        : null;
     final dotColor = switch (v.state) {
       ConnState.connected => t.ok,
       ConnState.connecting || ConnState.reconnecting || ConnState.waitingForCar => t.warn,
@@ -305,8 +346,12 @@ class _Header extends StatelessWidget {
         : (v.state == ConnState.idle && loaded == null ? 'Tap to connect an adapter' : v.status);
     final idle = v.state == ConnState.idle || v.state == ConnState.failed;
     if (t.isStudio) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 16, 6),
+      // Phone widths: drop the Hz readout and use an icon for connect, so the
+      // row fits next to the Record pill.
+      return LayoutBuilder(builder: (context, c) {
+        final narrow = c.maxWidth < 560;
+        return Padding(
+        padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 12, narrow ? 4 : 16, 6),
         child: Row(children: [
           _StudioRecordPill(v: v),
           const SizedBox(width: 16),
@@ -327,20 +372,28 @@ class _Header extends StatelessWidget {
             ),
           ),
           if (linked) ...[Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2), const SizedBox(width: 8)],
-          if (v.isConnected && v.hz > 0) ...[
+          if (v.isConnected && v.hz > 0 && !narrow) ...[
             Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
             const SizedBox(width: 10),
           ],
           if (v.voltage != null) ...[
             Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
-            const SizedBox(width: 10),
+            SizedBox(width: narrow ? 2 : 10),
           ],
-          OutlinedButton(
-            onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
-            child: Text(idle ? 'Connect' : 'Disconnect'),
-          ),
+          if (narrow)
+            IconButton(
+              tooltip: idle ? 'Connect' : 'Disconnect',
+              onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+              icon: Icon(idle ? Icons.power_settings_new_rounded : Icons.close_rounded, color: idle ? t.selection : t.muted),
+            )
+          else
+            OutlinedButton(
+              onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+              child: Text(idle ? 'Connect' : 'Disconnect'),
+            ),
         ]),
       );
+      });
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
@@ -352,8 +405,9 @@ class _Header extends StatelessWidget {
             onTap: () => showConnectSheet(context),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600)),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 13)),
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600, shadows: halo)),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.muted, fontSize: 13, shadows: halo)),
             ]),
           ),
         ),
