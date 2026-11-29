@@ -43,6 +43,10 @@ class RecGlow extends StatefulWidget {
   /// Level used when animations are off.
   static const steady = 0.5;
 
+  /// Screenshots: hold the glow at this level instead of pulsing.
+  @visibleForTesting
+  static double? debugPhase;
+
   @override
   State<RecGlow> createState() => _RecGlowState();
 }
@@ -53,7 +57,8 @@ class _RecGlowState extends State<RecGlow> {
   Timer? _timer;
 
   void _sync() {
-    final animate = widget.on && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    final fixed = RecGlow.debugPhase;
+    final animate = fixed == null && widget.on && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     if (animate && _timer == null) {
       _clock
         ..reset()
@@ -66,7 +71,7 @@ class _RecGlowState extends State<RecGlow> {
       _timer?.cancel();
       _timer = null;
       _clock.stop();
-      _phase.value = RecGlow.steady;
+      _phase.value = fixed ?? RecGlow.steady;
     }
   }
 

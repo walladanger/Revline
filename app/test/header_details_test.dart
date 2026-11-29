@@ -157,6 +157,29 @@ void main() {
       expect(RecGlow.phaseAt(const Duration(milliseconds: 500)), closeTo(0.5, 1e-9));
       expect(RecGlow.phaseAt(const Duration(milliseconds: 3000)), closeTo(1, 1e-9));
     });
+
+    testWidgets('redraws about 20 times a second, not every frame', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Center(child: RecGlow(on: true, color: Color(0xFFF87171), child: SizedBox(width: 60, height: 24))),
+      ));
+      double blur() => (tester.widget<DecoratedBox>(find.byKey(const ValueKey('rec-glow'))).decoration as ShapeDecoration)
+          .shadows!
+          .single
+          .blurRadius;
+      var changes = 0, frames = 0;
+      var last = blur();
+      // Sixty 60 Hz frames: a vsync-driven glow would change on every one.
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+        frames++;
+        final b = blur();
+        if (b != last) changes++;
+        last = b;
+      }
+      expect(frames, 60);
+      expect(changes, inInclusiveRange(1, RecGlow.fps + 1));
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('top bar', () {
