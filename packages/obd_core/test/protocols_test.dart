@@ -145,12 +145,13 @@ void main() {
         throwsA(isA<ElmException>().having((e) => e.kind, 'kind', ElmErrorKind.unableToConnect)),
       );
     });
-    test('forced: the truck does not answer Mode 01', () async {
-      final t = MultiProtocolElm(testCar('A'));
-      await expectLater(
-        _bringUp(t, force: ObdProtocol.j1939),
-        throwsA(isA<ElmException>().having((e) => e.kind, 'kind', ElmErrorKind.noData)),
-      );
+    test('forced: the truck does not answer Mode 01, so it looks like ignition off', () async {
+      // Since the just-works bring-up (S2), a silent car is "adapter
+      // connected, turn the ignition on" rather than an error. The J1939
+      // plan (section 6) has the truck probe run before that state.
+      final c = await _bringUp(MultiProtocolElm(testCar('A')), force: ObdProtocol.j1939);
+      expect(c.session.info!.carConnected, isFalse);
+      expect(c.supportedPids, isEmpty);
     });
   });
 
