@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/gauges.dart';
 import '../../core/widgets/surfaces.dart';
@@ -97,7 +98,7 @@ class _LiveViewState extends State<LiveView> {
     final supportedDefs = [...?v.client?.supportedDefs, ...computed];
     return LayoutBuilder(builder: (context, c) {
       final cols = (c.maxWidth / 250).floor().clamp(2, 4);
-      return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+      return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)), children: [
         Row(children: [
           Expanded(
             child: SegmentedButton<LiveTab>(

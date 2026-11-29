@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
 import '../packs/packs_view.dart';
@@ -47,7 +48,7 @@ class _ServiceViewState extends State<ServiceView> {
     for (final s in serviceSlots) {
       groups.putIfAbsent(s.group, () => []).add(s);
     }
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 28)), children: [
       _Header(v: v, pack: pack, packs: packs),
       const SizedBox(height: 12),
       _ConditionsCard(v: v),

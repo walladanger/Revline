@@ -8,6 +8,7 @@ import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../vehicle/car_panel.dart' show LoadedCarBar;
 
@@ -27,7 +28,7 @@ class CareView extends StatelessWidget {
     final isThisCar = garage == null || garage.loaded == null || garage.loadedIsConnected;
     final canRead = v.isConnected && isThisCar && v.supported.contains(0xA6);
 
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 32)), children: [
       const LoadedCarBar(),
       if (care.loadError != null) ...[
         RevCard(highlight: t.warn, child: Text(care.loadError!, style: TextStyle(color: t.text))),

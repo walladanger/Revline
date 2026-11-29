@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
@@ -12,12 +13,16 @@ import '../data/repositories/drive_library.dart';
 import '../data/repositories/garage_repository.dart';
 import '../data/repositories/pack_repository.dart';
 import '../data/services/drives/drive_io.dart' show isDesktopPlatform;
+import '../data/services/frame_stats.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
 import '../data/services/usb_otg.dart';
 import 'core/tokens.dart';
+import 'core/widgets/glass_bars.dart';
 import 'core/widgets/surfaces.dart';
+import 'features/connect/connection_details.dart';
+import 'features/record/rec_pill.dart';
 import 'features/care/care_view.dart';
 import 'features/codes/codes_view.dart';
 import 'features/connect/connect_sheet.dart';
@@ -161,13 +166,34 @@ class _ShellState extends State<Shell> {
           return n == 0 ? icon : Badge(label: Text('$n', style: TextStyle(color: t.mono ? t.text : Colors.white)), backgroundColor: t.mono ? t.surfaceHigh : t.danger, child: icon);
         }
 
-        final content = SafeArea(
-          child: Column(children: [
-            if (current != Section.dash) const _Header(),
-            if (current != Section.dash) const AlarmBanner(),
-            Expanded(child: body),
-          ]),
-        );
+        // See-through bars (Settings → Behaviour): the page fills the screen
+        // and scrolls under a blurred header and bottom bar. Pages that pad
+        // their lists with BarInsets scroll under; the rest sit clear of them.
+        final glass = context.select<SettingsRepository, bool>((s) => s.glassBars);
+        // What the bars cost is measured on Live, the screen that redraws most.
+        FrameStats.instance
+          ..glassOn = glass
+          ..measuring = current == Section.live;
+        const scrollers = {
+          Section.live, Section.codes, Section.vehicle, Section.care, Section.settings,
+          Section.more, Section.service, Section.link,
+        };
+        final header = current == Section.dash
+            ? null
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [_Header(section: current), const AlarmBanner()],
+              );
+        Widget frame({Widget? bottom}) => glass
+            ? GlassFrame(header: header, bottom: bottom, body: body, scrollsUnder: scrollers.contains(current))
+            : SafeArea(
+                child: Column(children: [
+                  ?header,
+                  Expanded(child: body),
+                ]),
+              );
+        final content = frame();
         if (isWide && t.isStudio && c.maxWidth >= 900) {
           return Scaffold(
             backgroundColor: Colors.transparent,
@@ -219,17 +245,29 @@ class _ShellState extends State<Shell> {
             ),
           );
         }
+        final nav = NavigationBar(
+          height: 66,
+          selectedIndex: sel,
+          // See-through: the blur and tint behind it come from GlassFrame.
+          backgroundColor: glass ? Colors.transparent : null,
+          elevation: glass ? 0 : null,
+          shadowColor: glass ? Colors.transparent : null,
+          surfaceTintColor: glass ? Colors.transparent : null,
+          onDestinationSelected: (i) => setState(() => current = items[i]),
+          destinations: [
+            for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
+          ],
+        );
+        if (glass) {
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Backdrop(child: frame(bottom: nav)),
+          );
+        }
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: Backdrop(child: content),
-          bottomNavigationBar: NavigationBar(
-            height: 66,
-            selectedIndex: sel,
-            onDestinationSelected: (i) => setState(() => current = items[i]),
-            destinations: [
-              for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
-            ],
-          ),
+          bottomNavigationBar: nav,
         );
       }),
     );
@@ -279,14 +317,163 @@ class _Brand extends StatelessWidget {
 }
 
 /// Connection status strip: dot · adapter · protocol | voltage | REC | connect.
-class _Header extends StatelessWidget {
-  const _Header();
+///
+/// Tapping the adapter / protocol area while an adapter is connected (or
+/// connecting) drops down every connection detail under the bar; tapping it
+/// with nothing connected opens Connect. The panel floats over the page in
+/// the app's overlay, so the bar's height (which the see-through bars
+/// measure) never changes.
+class _Header extends StatefulWidget {
+  const _Header({required this.section});
+
+  /// The page on screen; the panel closes when it changes.
+  final Section section;
+
+  @override
+  State<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
+  final _portal = OverlayPortalController();
+  final _barKey = GlobalKey();
+  late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+
+  bool get _open => _portal.isShowing;
+  bool get _reduceMotion => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  static bool _expandable(ConnState s) =>
+      s == ConnState.connected ||
+      s == ConnState.connecting ||
+      s == ConnState.reconnecting ||
+      s == ConnState.waitingForCar;
+
+  void _show() {
+    _portal.show();
+    if (_reduceMotion) {
+      _anim.value = 1;
+    } else {
+      _anim.forward(from: 0);
+    }
+    setState(() {});
+  }
+
+  void _hide({bool animate = true}) {
+    if (!_portal.isShowing) return;
+    if (!animate || _reduceMotion) {
+      _anim.value = 0;
+      _portal.hide();
+      if (mounted) setState(() {});
+      return;
+    }
+    _anim.reverse().whenCompleteOrCancel(() {
+      if (mounted && _anim.isDismissed && _portal.isShowing) setState(_portal.hide);
+    });
+    setState(() {});
+  }
+
+  void _onTitleTap(VehicleRepository v) {
+    if (!_expandable(v.state)) {
+      _hide(animate: false);
+      showConnectSheet(context);
+    } else if (_open) {
+      _hide();
+    } else {
+      _show();
+    }
+  }
+
+  void _carDetails() {
+    _hide(animate: false);
+    final garage = context.read<GarageRepository?>();
+    final id = garage?.connectedId ?? garage?.loadedId;
+    if (garage != null && id != null) {
+      garage.load(id);
+      garage.setOpen(id, true);
+      garage.requestTab(id, 3);
+    }
+    ShellNav.of(context).go(Section.vehicle);
+  }
+
+  @override
+  void didUpdateWidget(_Header old) {
+    super.didUpdateWidget(old);
+    if (old.section != widget.section) _hide(animate: false);
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  Widget _overlay(BuildContext context) {
+    final box = _barKey.currentContext?.findRenderObject() as RenderBox?;
+    final over = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (box == null || over == null || !box.hasSize || !over.hasSize) return const SizedBox.shrink();
+    final rect = over.globalToLocal(box.localToGlobal(Offset.zero)) & box.size;
+    final top = rect.bottom + 2;
+    final width = math.min(rect.width - 16, 560.0);
+    final maxHeight = math.max(160.0, over.size.height - top - 84);
+    final curved = CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return Stack(
+      children: [
+        // Tap anywhere below the bar to close. The bar itself stays live, so
+        // tapping it again closes, and REC / disconnect still work.
+        Positioned(
+          left: 0,
+          right: 0,
+          top: rect.bottom,
+          bottom: 0,
+          child: GestureDetector(
+            key: const ValueKey('details-barrier'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _hide,
+          ),
+        ),
+        Positioned(
+          left: rect.left + 8,
+          top: top,
+          width: width,
+          child: FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween(begin: const Offset(0, -0.04), end: Offset.zero).animate(curved),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxHeight),
+                child: ConnectionDetailsPanel(
+                  key: const ValueKey('details-panel'),
+                  onAdapterSettings: () {
+                    _hide(animate: false);
+                    showConnectSheet(context);
+                  },
+                  onCarDetails: _carDetails,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.rev;
     final v = context.watch<VehicleRepository>();
     final linked = context.select<LinkRepository, bool>((l) => l.linked);
+    // With see-through bars the blur behind the header's lower line is light,
+    // so its text gets a soft halo in the background colour to stay readable.
+    final glass = context.select<SettingsRepository, bool>((s) => s.glassBars);
+    final halo = glass
+        ? [Shadow(color: t.bg.withValues(alpha: 0.9), blurRadius: 10), Shadow(color: t.bg.withValues(alpha: 0.7), blurRadius: 3)]
+        : null;
+    final expandable = _expandable(v.state);
+    if (_open && !expandable) {
+      // Disconnected or failed while open.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _hide(animate: false);
+      });
+    }
     final dotColor = switch (v.state) {
       ConnState.connected => t.ok,
       ConnState.connecting || ConnState.reconnecting || ConnState.waitingForCar => t.warn,
@@ -300,110 +487,184 @@ class _Header extends StatelessWidget {
     final title = v.state == ConnState.idle
         ? (loaded != null && packs != null ? carTitle(packs, loaded) : 'Not connected')
         : v.adapterName;
-    final sub = v.state == ConnState.failed
+    final rawSub = v.state == ConnState.failed
         ? (v.error ?? v.status)
         : (v.state == ConnState.idle && loaded == null ? 'Tap to connect an adapter' : v.status);
+    // Connected: the status is the protocol; the bar shows its short form,
+    // the panel the full name.
+    final sub = v.isConnected ? shortProtocol(rawSub) : rawSub;
     final idle = v.state == ConnState.idle || v.state == ConnState.failed;
+    final chevron = expandable
+        ? Icon(
+            _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            size: 18,
+            color: _open ? t.accent : t.muted,
+          )
+        : null;
+    final showRec = v.isConnected || v.logging;
+
+    Widget bar;
     if (t.isStudio) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 16, 6),
-        child: Row(children: [
-          _StudioRecordPill(v: v),
-          const SizedBox(width: 16),
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: InkWell(
-              onTap: () => showConnectSheet(context),
-              child: Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: title, style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
-                  TextSpan(text: '  $sub', style: TextStyle(color: t.muted)),
-                ]),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14),
-              ),
+      // Phone widths: drop the Hz readout and use an icon for connect, so the
+      // row fits next to the Record pill.
+      bar = LayoutBuilder(
+        builder: (context, c) {
+          final narrow = c.maxWidth < 560;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 12, narrow ? 4 : 16, 6),
+            child: Row(
+              children: [
+                _StudioRecordPill(v: v),
+                const SizedBox(width: 16),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('header-details'),
+                    onTap: () => _onTitleTap(v),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: title,
+                                  style: TextStyle(color: t.text, fontWeight: FontWeight.w600),
+                                ),
+                                TextSpan(
+                                  text: '  $sub',
+                                  style: TextStyle(color: t.muted),
+                                ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                        if (chevron != null) ...[const SizedBox(width: 2), chevron],
+                      ],
+                    ),
+                  ),
+                ),
+                if (linked) ...[
+                  Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2),
+                  const SizedBox(width: 8),
+                ],
+                if (v.isConnected && v.hz > 0 && !narrow) ...[
+                  Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
+                  const SizedBox(width: 10),
+                ],
+                if (v.voltage != null) ...[
+                  Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
+                  SizedBox(width: narrow ? 2 : 10),
+                ],
+                if (narrow)
+                  IconButton(
+                    tooltip: idle ? 'Connect' : 'Disconnect',
+                    onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+                    icon: Icon(
+                      idle ? Icons.power_settings_new_rounded : Icons.close_rounded,
+                      color: idle ? t.selection : t.muted,
+                    ),
+                  )
+                else
+                  OutlinedButton(
+                    onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+                    child: Text(idle ? 'Connect' : 'Disconnect'),
+                  ),
+              ],
             ),
-          ),
-          if (linked) ...[Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2), const SizedBox(width: 8)],
-          if (v.isConnected && v.hz > 0) ...[
-            Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
-            const SizedBox(width: 10),
-          ],
-          if (v.voltage != null) ...[
-            Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
-            const SizedBox(width: 10),
-          ],
-          OutlinedButton(
-            onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
-            child: Text(idle ? 'Connect' : 'Disconnect'),
-          ),
-        ]),
+          );
+        },
+      );
+    } else {
+      bar = LayoutBuilder(
+        builder: (context, c) {
+          // Phone widths: the Hz readout moves into the details panel, so the
+          // protocol and the REC pill have room.
+          final narrow = c.maxWidth < 560;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
+            child: Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('header-details'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _onTitleTap(v),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600, shadows: halo),
+                        ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                sub,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: _open ? t.accent : t.muted, fontSize: 13, shadows: halo),
+                              ),
+                            ),
+                            if (chevron != null) ...[const SizedBox(width: 2), chevron],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (linked) ...[
+                  Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2),
+                  const SizedBox(width: 6),
+                ],
+                if (v.isConnected && v.hz > 0 && !narrow) ...[
+                  Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
+                  const SizedBox(width: 8),
+                ],
+                if (v.voltage != null) ...[
+                  Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
+                  const SizedBox(width: 8),
+                ],
+                if (showRec)
+                  RecPill(v: v, onStart: () => startGaugeLog(context, v), onStop: () => stopLogAndOffer(context, v)),
+                IconButton(
+                  tooltip: idle ? 'Connect' : 'Disconnect',
+                  onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+                  icon: Icon(
+                    idle ? Icons.power_settings_new_rounded : Icons.close_rounded,
+                    color: idle ? t.accent : t.muted,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       );
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
-      child: Row(children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: InkWell(
-            onTap: () => showConnectSheet(context),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600)),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 13)),
-            ]),
-          ),
-        ),
-        if (linked) ...[Pill(label: 'Linked', icon: Icons.devices_rounded, color: t.accent2), const SizedBox(width: 6)],
-        if (v.isConnected && v.hz > 0) ...[
-          Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
-          const SizedBox(width: 8),
-        ],
-        if (v.voltage != null) ...[
-          Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
-          const SizedBox(width: 6),
-        ],
-        if (v.isConnected) _RecButton(v: v),
-        IconButton(
-          tooltip: v.state == ConnState.idle || v.state == ConnState.failed ? 'Connect' : 'Disconnect',
-          onPressed: () => v.state == ConnState.idle || v.state == ConnState.failed
-              ? showConnectSheet(context)
-              : v.disconnect(),
-          icon: Icon(
-            v.state == ConnState.idle || v.state == ConnState.failed ? Icons.power_settings_new_rounded : Icons.close_rounded,
-            color: v.state == ConnState.idle || v.state == ConnState.failed ? t.accent : t.muted,
-          ),
-        ),
-      ]),
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: _overlay,
+      child: KeyedSubtree(key: _barKey, child: bar),
     );
   }
 }
-
-class _RecButton extends StatelessWidget {
-  const _RecButton({required this.v});
-  final VehicleRepository v;
-  @override
-  Widget build(BuildContext context) {
-    final t = context.rev;
-    if (v.logging) {
-      return Pill(
-        label: 'REC ${v.logRows}',
-        icon: Icons.fiber_manual_record,
-        color: t.danger,
-        onTap: () => stopLogAndOffer(context, v),
-      );
-    }
-    return IconButton(
-      tooltip: 'Record a CSV log',
-      icon: Icon(Icons.fiber_manual_record_outlined, color: t.danger),
-      onPressed: () => startGaugeLog(context, v),
-    );
-  }
-}
-
 
 /// Start a CSV log of the gauges on screen (plus RPM), or of every supported sensor.
 void startGaugeLog(BuildContext context, VehicleRepository v, {bool allSensors = false}) {
@@ -461,39 +722,43 @@ class _StudioRecordPill extends StatelessWidget {
     final fg = !enabled ? t.muted : (rec ? t.danger : t.text);
     final bg = rec ? t.danger.withValues(alpha: 0.10) : t.surfaceHigh;
     final shape = const StadiumBorder();
-    return Material(
-      color: bg,
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        InkWell(
-          onTap: !enabled ? null : () => rec ? stopLogAndOffer(context, v) : startGaugeLog(context, v),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
-            child: Row(children: [
-              Icon(Icons.circle, size: 11, color: rec ? t.danger : (enabled ? t.text.withValues(alpha: 0.75) : t.muted)),
-              const SizedBox(width: 8),
-              Text(rec ? 'Stop · ${v.logRows} rows' : 'Record',
-                  style: TextStyle(color: fg, fontWeight: FontWeight.w500, fontSize: 14)),
-            ]),
+    // Same slow red glow as the REC pill while recording.
+    return RecGlow(
+      on: rec,
+      child: Material(
+        color: bg,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          InkWell(
+            onTap: !enabled ? null : () => rec ? stopLogAndOffer(context, v) : startGaugeLog(context, v),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
+              child: Row(children: [
+                Icon(Icons.circle, size: 11, color: rec ? t.danger : (enabled ? t.text.withValues(alpha: 0.75) : t.muted)),
+                const SizedBox(width: 8),
+                Text(rec ? 'Stop · ${v.logRows} rows' : 'Record',
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w500, fontSize: 14)),
+              ]),
+            ),
           ),
-        ),
-        Container(width: 1, height: 22, color: t.outline),
-        PopupMenuButton<String>(
-          enabled: enabled && !rec,
-          tooltip: 'Recording options',
-          position: PopupMenuPosition.under,
-          onSelected: (k) => startGaugeLog(context, v, allSensors: k == 'all'),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'gauges', child: Text('Record the gauges on screen')),
-            PopupMenuItem(value: 'all', child: Text('Record every supported sensor')),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: fg),
+          Container(width: 1, height: 22, color: t.outline),
+          PopupMenuButton<String>(
+            enabled: enabled && !rec,
+            tooltip: 'Recording options',
+            position: PopupMenuPosition.under,
+            onSelected: (k) => startGaugeLog(context, v, allSensors: k == 'all'),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'gauges', child: Text('Record the gauges on screen')),
+              PopupMenuItem(value: 'all', child: Text('Record every supported sensor')),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: fg),
+            ),
           ),
-        ),
-      ]),
+        ]),
+      ),
     );
   }
 }

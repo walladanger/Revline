@@ -69,6 +69,13 @@ class VehicleRepository extends ChangeNotifier {
       _client?.transport.name ?? _dongleClient?.transport.name ?? _spec?.label ?? '';
   TransportKind? get transportKind =>
       _client?.transport.kind ?? _dongleClient?.transport.kind;
+
+  /// Serial line speed the adapter answered at (USB, desktop Bluetooth
+  /// serial ports); null for links without one (BLE, Wi-Fi, demo).
+  int? get lineBaud {
+    final t = _client?.transport ?? _dongleClient?.transport;
+    return t is SerialObdTransport ? t.activeBaud : null;
+  }
   Set<int> get supported => _client?.supportedPids ?? _dongleClient?.supportedPids ?? {};
 
   // ── live data ──
