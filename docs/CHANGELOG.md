@@ -1,5 +1,21 @@
 # Revline changelog
 
+## 0.1.13-header.1 — 2026-11-29 (test build, branch `feature/header-details`, on top of `main` with the see-through bars)
+**Tap the top bar for every connection detail; the record button says what it does and glows while recording.**
+- **Details under the bar (Warwick: "tap this area and the rest of the data becomes viewable").** With an adapter connected, connecting, reconnecting or waiting for the ignition, tapping the adapter name / protocol drops a panel down over the page (it doesn't push the gauges). A ▾ / ▲ next to the protocol shows it opens. With nothing connected the tap still opens Connect.
+  - **Car bus:** full protocol name, CAN ID size (11-bit / 29-bit) and bus speed from the protocol (CAN 500 or 250 kbit/s, J1850 PWM 41.6 kbit/s, VPW 10.4 kbit/s, K-line 10.4 kbaud, USER1/2 "set in the adapter").
+  - **Adapter:** name, link (Bluetooth LE, USB …), chip (ATI), device (AT@1), clone warning, and **serial speed**: the baud rate a USB / desktop Bluetooth serial adapter answered at (e.g. 115200 baud); "none (Bluetooth LE link)" where there is no serial line.
+  - **Live:** state, refresh rate (Hz), sensors supported, battery, reconnects, and recording time + rows while recording.
+  - **Car:** VIN, engine computer, calibration ID. Unknown values show "—".
+  - Buttons: *Adapter settings* (the Connect sheet the bar tap used to open) and *Car details* (Vehicle → the connected car → Details tab).
+  - Closes on a second tap of the bar, a tap outside, a page change or a disconnect. Blurred like the see-through bars when they are on.
+- **The bar on a phone:** the second line shows the short protocol ("CAN 11/500") and the Hz readout moves into the panel below 560 px, so the protocol and the record button have room. Wide screens keep Hz on the bar.
+- **REC pill (Warwick: "make it more obvious").** The hollow red circle is now an outlined red **● REC** pill. Recording turns it solid red with **■ m:ss** (h:mm:ss from an hour) counting up; tap to stop. It stays on screen while a dropped link reconnects mid-recording, so a recording can always be stopped.
+- **Glow while recording (Warwick's pick: 2 s pulse, strength 3 of 5).** A slight red glow on the pill's outline fades in and out every 2 s (blur 5 → 13 px, spread 0 → 2 px, opacity 0.23 → 0.58). With the system's "remove animations" on, the glow stays steady. Studio's *Record* pill glows the same way and its status line opens the panel too.
+- **Cost:** the glow runs on a 20 fps timer in its own repaint boundary instead of a 60 fps animation, so a recording on an otherwise still page redraws the screen (and the bar blur) 20 times a second, not 60.
+- How: `ui/features/connect/connection_details.dart` (`connectionDetails`, `ConnectionDetailsPanel`, `shortProtocol`, `busSpeedOf`, `idSizeOf`, `elapsedText`), `ui/features/record/rec_pill.dart` (`RecPill`, `RecGlow`), `_Header` in `ui/shell.dart` (now stateful, `OverlayPortal`), `VehicleRepository.lineBaud`, `GarageRepository.requestTab` / `takeTabRequest`.
+- Tests: app 134 behavioural (+19 `header_details_test.dart`: short protocol, bus speed and ID size for every protocol, time format, serial speed over USB and none over the demo link, panel content connected and with no adapter info, glow levels and 2 s period, glow redraws about 20 times a second, idle tap opens Connect, tap opens / closes, tap outside / page change / disconnect close, *Car details* lands on the Details tab, Studio header, REC start / running time / glow / stop, tap REC starts a recording, steady glow with animations off). Screenshots: `header_phone_*.png` (idle, closed, open, open over USB, recording with the glow, Studio recording, Studio open); `glass_phone_live_*`, `glass_phone_settings_cost`, `garage_phone_connected` re-rendered for the new bar.
+
 ## 0.1.12-glass.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **See-through bars: pages scroll under a blurred top and bottom bar, like Grok.**
 - The page now fills the whole screen, under the status bar, the header (car / adapter, voltage, connect) and the bottom navigation. Both bars float over it: content behind them is blurred and tinted most at the screen edge and fades to sharp where the bar meets the page.
