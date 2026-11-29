@@ -58,14 +58,18 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final settings = SettingsRepository(prefs)..setUnits(UnitSystem.imperial);
-    final care = CareRepository(prefs, imperial: true)..setOdometer(192015);
+    final care = CareRepository(prefs, imperial: true);
     final vehicle = VehicleRepository();
+    // The garage follows the connection: the demo car is added and loaded,
+    // and Care (set up below) belongs to it.
+    care.garage.attach(vehicle);
     await tester.binding.setSurfaceSize(size);
     tester.view.devicePixelRatio = 1.0;
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: care),
+        ChangeNotifierProvider.value(value: care.garage),
         ChangeNotifierProvider(create: (_) => LinkRepository()),
         ChangeNotifierProvider.value(value: vehicle),
         ChangeNotifierProvider.value(value: packs = PackRepository(prefs)),
@@ -81,6 +85,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2500));
     });
     // Seed realistic Care history so bars show.
+    care.setOdometer(192015);
     final now = DateTime.now();
     final odo = care.odometerKm!;
     care.recordService('oil', km: odo - 6400, date: now.subtract(const Duration(days: 120)));
@@ -279,9 +284,14 @@ void main() {
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_draft.png'));
     // Readiness: manual drive cycle from the pack.
     await go(tester, 'Vehicle');
+    // The Readiness tile opens the car's Codes tab (codes + readiness).
     await tester.tap(find.text('Readiness'));
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.textContaining('manual drive cycle'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -420));
     await tester.pump(const Duration(milliseconds: 300));
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_readiness_drivecycle.png'));
     await tester.runAsync(() => vehicle.disconnect());

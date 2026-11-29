@@ -89,6 +89,7 @@ void main() {
       return (prefs, settings, lib);
     });
     final (prefs, settings, lib) = made!;
+    final care = CareRepository(prefs, imperial: units == UnitSystem.imperial);
     await tester.binding.setSurfaceSize(size);
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = size;
@@ -96,7 +97,8 @@ void main() {
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
-        ChangeNotifierProvider(create: (_) => CareRepository(prefs, imperial: units == UnitSystem.imperial)),
+        ChangeNotifierProvider.value(value: care),
+        ChangeNotifierProvider.value(value: care.garage),
         ChangeNotifierProvider(create: (_) => LinkRepository()),
         ChangeNotifierProvider.value(value: VehicleRepository()),
         ChangeNotifierProvider.value(value: PackRepository(prefs)),

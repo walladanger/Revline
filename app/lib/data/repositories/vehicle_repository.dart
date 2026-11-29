@@ -315,6 +315,10 @@ class VehicleRepository extends ChangeNotifier {
   FreezeFrame? freezeFrame;
   String? vin, ecuName, calId;
 
+  /// The VIN, engine computer and readiness have been asked for on this
+  /// connection (any of them may still be null: older cars don't report all).
+  bool identityRead = false;
+
   // ── terminal ──
   final traffic = <TrafficEntry>[];
   StreamSubscription<TrafficEntry>? _trafficSub;
@@ -376,6 +380,18 @@ class VehicleRepository extends ChangeNotifier {
 
   Future<void> connect(TransportSpec spec) async {
     await disconnect(keepError: false);
+    // A new connection may be a different car: forget the last one's identity
+    // and codes (they stay readable after a disconnect until now).
+    vin = null;
+    ecuName = null;
+    calId = null;
+    monitors = null;
+    freezeFrame = null;
+    dtcs = [];
+    dtcsLoaded = false;
+    moduleScan = null;
+    moduleScanAt = null;
+    identityRead = false;
     _spec = spec;
     reconnects = 0;
     reconnectAttempt = 0;
@@ -758,6 +774,7 @@ class VehicleRepository extends ChangeNotifier {
         monitors = await c.readMonitorStatus();
       }
     } catch (_) {}
+    identityRead = true;
     _snapIdentity();
     if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
     notifyListeners();
