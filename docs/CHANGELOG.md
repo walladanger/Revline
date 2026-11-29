@@ -1,5 +1,14 @@
 # Revline changelog
 
+## Unreleased — `feature/tp20-fake-ecu` (2026-11-29, on top of 0.1.10-justworks.1; no app version change)
+**Real traces from both cars: why the module scan finds so few modules, a fuller module table, and a TP2.0 module simulator for the TP2.0 transport work. Notes: `docs/research/icarsoft-vci-traces.md`.**
+- **Source:** the owner's iCarsoft tablet keeps a full VCI trace of every scan (`DataLog\*.bin`, XOR 0x81 records). `tools/icarsoft_fixtures.py` decodes them into test fixtures with the VINs replaced, the immobiliser's replies left out and SecurityAccess traces refused. The raw traces stay on the PC.
+- **Why 4 of 13 on the A5:** 13 of the A5's 18 answering modules and 13 of the CC's 23 speak VW TP2.0 (KWP2000 on CAN), not UDS. One address can be UDS on one car and TP2.0 on the other (17, 53), and the TP2.0 address is not the workshop address (15 airbag = 0x05, 53 parking brake on the CC = 0x19).
+- **Module scan:** `vagUdsModules` gains 37 navigation (0x76C), 53 parking brake (0x752), 55 headlamp range (0x754), 65 tyre pressure (0x70B), 75 emergency call (0x767) and 77 telephone (0x76B), all seen answering; 19 addresses now. On the CC the UDS scan should find 10 modules instead of 5, on the A5 5 instead of 4 (not yet run on the cars).
+- **TP2.0 table:** new `Tp20Module` / `vagTp20Modules` (22 logical addresses seen answering on the two cars) and `vagTp20Module(address)`. Not used by a scan yet: that needs the TP2.0 transport.
+- **TP2.0 simulator** (`obd_core/src/demo/tp20_sim.dart`): `Tp20SimEcu` / `Tp20SimBus` answer real TP2.0 frames — channel setup on 0x200, `A0`/`A1` parameters, `A3` channel test, `A8` disconnect, sequence numbers, ACKs, block size, multi-frame requests and replies — and `Tp20Replay` plays recorded KWP2000 answers in order (live data moves). The segmentation matches the CC engine's sequence numbers over all 3,962 consecutive replies of the trace.
+- Tests: obd_core 229 (+46 `vag_module_map_test.dart`: every module that answered on either car is in the right table with the ids it used, no real VIN in any fixture; +39 `tp20_sim_test.dart`: the CC engine's 3,965 recorded exchanges replayed byte for byte with the ECU's own frame headers, 26 TP2.0 modules from the two scans, TP2.0 rules). App 94 behavioural + 1 skipped, unchanged; `studio_modules.png` re-rendered (longer *Not answering* list; the old image also predated *Drives*).
+
 ## 0.1.10-justworks.1 — 2026-11-28 (test build, in main; not yet tried on the car)
 **Connecting should "just work" with more adapters, closer to Car Scanner's behaviour (clean-room; plan in `GROKBOT_JustWorks_Analysis.md`).**
 - **ATZ with wake and retry (S1):** a bare CR first, then up to three ATZ tries (5, 6, 7 s). Any `>` prompt counts; the banner text is not required. Clones that swallow the first ATZ now connect.

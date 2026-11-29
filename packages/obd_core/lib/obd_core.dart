@@ -6,6 +6,7 @@ export 'src/care/service_schedule.dart';
 export 'src/computed/alarms.dart';
 export 'src/computed/trip_computer.dart';
 export 'src/demo/demo_elm.dart';
+export 'src/demo/tp20_sim.dart';
 export 'src/dongle/dongle_client.dart';
 export 'src/dongle/dongle_session.dart';
 export 'src/dongle/framing.dart';

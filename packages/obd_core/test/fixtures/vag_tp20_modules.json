@@ -1,0 +1,946 @@
+{
+ "about": "TP2.0 channel setup, parameters and KWP2000 / UDS request->reply pairs per module, from the same traces. Immobiliser replies are not kept.",
+ "cars": [
+  {
+   "car": "Audi A5 8T 2014 (US)",
+   "source": "AUDI_SCN_V3430_EN_LOG0001.bin",
+   "modules": [
+    {
+     "address": "08",
+     "name": "Climate Control Module",
+     "logical": "2C",
+     "part": "8K1820043T",
+     "setup_request": "2C C0 00 10 00 03 01",
+     "setup_reply_id": "22C",
+     "setup_reply": "00 D0 00 03 1A 05 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "51A",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 4B 31 38 32 30 30 34 33 54 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "09",
+     "name": "Electronic Central Electric",
+     "logical": "20",
+     "part": "8K0907063DH",
+     "setup_request": "20 C0 00 10 00 03 01",
+     "setup_reply_id": "220",
+     "setup_reply": "00 D0 00 03 C0 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4C0",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 4B 30 39 30 37 30 36 33 44 48"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "7F 10 22"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 01 05 D8 6C"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "31 B8 00 00",
+       "71 B8 01 01 01 02 01 03 01 06 01 07 01 08 01 0C 01 14 01 16"
+      ],
+      [
+       "18 00 FF 00",
+       "58"
+      ],
+      [
+       "22 F1 97",
+       "62 F1 97 42 43 4D 31 20 31 2E 30 20 20 20 20 20"
+      ],
+      [
+       "22 F1 89",
+       "62 F1 89 30 31 30 33"
+      ],
+      [
+       "22 F1 A3",
+       "62 F1 A3 48 31 36"
+      ],
+      [
+       "22 F1 91",
+       "62 F1 91 38 4B 30 39 30 37 30 36 33 44 48"
+      ],
+      [
+       "22 06 00",
+       "62 06 00 26 00 00 91 86 3C AF E0 01 00 48 83 00 00 3D 0D 0F 9C D2 88 A2 09 02 21 00 00 08 00 40 00 03 01 00 00 00 30 00 00 00"
+      ],
+      [
+       "22 F1 A5",
+       "62 F1 A5 00 00 00 00 18 B5"
+      ],
+      [
+       "31 B8 01 03",
+       "71 B8 01 03"
+      ],
+      [
+       "31 BA 01 03",
+       "71 BA 01 03 81"
+      ],
+      [
+       "31 B9 01 03 25",
+       "7F 31 33"
+      ],
+      [
+       "32 B8 01 03",
+       "72 B8 01 03 62"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "16",
+     "name": "Steering Column Electronics Systems",
+     "logical": "2A",
+     "part": "8K0953568Q",
+     "setup_request": "2A C0 00 10 00 03 01",
+     "setup_reply_id": "22A",
+     "setup_reply": "00 D0 00 03 CA 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4CA",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 4B 30 39 35 33 35 36 38 51 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 01 03 76 28"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "17",
+     "name": "Instrument Cluster",
+     "logical": "07",
+     "part": "8T0920984N",
+     "setup_request": "07 C0 00 10 00 03 01",
+     "setup_reply_id": "207",
+     "setup_reply": "00 D0 00 03 15 05 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "515",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "22 22 92",
+       "7F 22 31"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 54 30 39 32 30 39 38 34 4E 20"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "19",
+     "name": "Data Bus OBD Interface",
+     "logical": "1F",
+     "part": "8R0907468N",
+     "setup_request": "1F C0 00 10 00 03 01",
+     "setup_reply_id": "21F",
+     "setup_reply": "00 D0 00 03 BF 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4BF",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 52 30 39 30 37 34 36 38 4E 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ],
+      [
+       "31 B8 00 00",
+       "71 B8 01 06 01 07 01 08 01 0A 01 0C 01 14 0F FF"
+      ]
+     ]
+    },
+    {
+     "address": "36",
+     "name": "Seat Adjustment, Driver Side",
+     "logical": "26",
+     "part": "8T0959760E",
+     "setup_request": "26 C0 00 10 00 03 01",
+     "setup_reply_id": "226",
+     "setup_reply": "00 D0 00 03 19 05 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "519",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 54 30 39 35 39 37 36 30 45 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "42",
+     "name": "Driver's Door Electronics",
+     "logical": "22",
+     "part": "8T0959793P",
+     "setup_request": "22 C0 00 10 00 03 01",
+     "setup_reply_id": "222",
+     "setup_reply": "00 D0 00 03 C2 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4C2",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 54 30 39 35 39 37 39 33 50 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "46",
+     "name": "Comfort System Central Control Module",
+     "logical": "21",
+     "part": "8K0907064JM",
+     "setup_request": "21 C0 00 10 00 03 01",
+     "setup_reply_id": "221",
+     "setup_reply": "00 D0 00 03 C1 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4C1",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 4B 30 39 30 37 30 36 34 4A 4D"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 31"
+      ],
+      [
+       "18 02 FF 00",
+       "58 02 0A 37 69 0A 38 69"
+      ],
+      [
+       "31 B8 00 00",
+       "71 B8 01 01 01 02 01 03 01 06 01 07 01 14 01 08 01 16"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "47",
+     "name": "Sound System",
+     "logical": "53",
+     "part": "8T1035223A",
+     "setup_request": "53 C0 00 10 00 03 01",
+     "setup_reply_id": "253",
+     "setup_reply": "00 D0 00 03 DF 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4DF",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 54 31 30 33 35 32 32 33 41 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 01 03 67 6B"
+      ],
+      [
+       "31 B8 00 00",
+       "71 B8 01 02 01 03 01 06 01 07 01 0C 01 14"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "52",
+     "name": "Passenger's Door Electronics",
+     "logical": "23",
+     "part": "8T0959792P",
+     "setup_request": "23 C0 00 10 00 03 01",
+     "setup_reply_id": "223",
+     "setup_reply": "00 D0 00 03 C3 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4C3",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 54 30 39 35 39 37 39 32 50 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 01 08 4B 2C"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "56",
+     "name": "Radio",
+     "logical": "52",
+     "part": "4G0035082G",
+     "setup_request": "52 C0 00 10 00 03 01",
+     "setup_reply_id": "252",
+     "setup_reply": "00 D0 00 03 DB 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4DB",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 34 47 30 30 33 35 30 38 32 47 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "5F",
+     "name": "Information Electronics 1",
+     "logical": "4D",
+     "part": "8R1035746E",
+     "setup_request": "4D C0 00 10 00 03 01",
+     "setup_reply_id": "24D",
+     "setup_reply": "00 D0 00 03 D0 02 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "2D0",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 38 52 31 30 33 35 37 34 36 45 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 01 0C CC 60"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    },
+    {
+     "address": "6C",
+     "name": "Rear View Camera System",
+     "logical": "49",
+     "part": "8T0907441C~~0040~~BH",
+     "setup_request": "49 C0 00 10 00 03 01",
+     "setup_reply_id": "249",
+     "setup_reply": "00 D0 00 03 FC 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4FC",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 38 54 30 39 30 37 34 34 31 43 20 20 30 30 34 30 03 0F 42 48 00 00 00 00 18 B5 4A 37 37 32 5F 5F 52 65 61 72 76 69 65 77 20 20 20 20 20 20"
+      ],
+      [
+       "82",
+       "C2"
+      ],
+      [
+       "10 89",
+       "50 89"
+      ],
+      [
+       "18 00 FF 00",
+       "7F 18 12"
+      ],
+      [
+       "18 02 FF 00",
+       "58 01 08 9B 2B"
+      ],
+      [
+       "14 FF 00",
+       "54 FF 00"
+      ],
+      [
+       "18 02 FF 00",
+       "58 00"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "car": "VW CC 2014 (US, PQ46)",
+   "source": "VW_TBC_V3430_EN_LOG0005.bin",
+   "modules": [
+    {
+     "address": "01",
+     "name": "Engine Electronics",
+     "logical": "01",
+     "part": "06J906027GP~5696",
+     "setup_request": "01 C0 00 10 00 03 01",
+     "setup_reply_id": "201",
+     "setup_reply": "00 D0 00 03 40 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "740",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 30 36 4A 39 30 36 30 32 37 47 50 20 35 36 39 36 10 00 00 00 00 00 00 00 00 01 4D 45 44 31 37 2E 35 2E 32 20 54 46 53 49 20 32 20 30 36 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "02",
+     "name": "Transmission Electronics",
+     "logical": "02",
+     "part": "02E300062C~~4017",
+     "setup_request": "02 C0 00 10 00 03 01",
+     "setup_reply_id": "202",
+     "setup_reply": "00 D0 00 03 60 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F CA FF 54 FF",
+     "tester_tx": "760",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 30 32 45 33 30 30 30 36 32 43 20 20 34 30 31 37 03 00 00 14 30 30 30 36 32 43 47 53 47 20 44 53 47 20 41 47 36 20 20 20 20 20 35 32 31 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "03",
+     "name": "Brake Electronics",
+     "logical": "03",
+     "part": "3AA614109AP~0030",
+     "setup_request": "03 C0 00 10 00 03 01",
+     "setup_reply_id": "203",
+     "setup_reply": "00 D0 00 03 90 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "790",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 33 41 41 36 31 34 31 30 39 41 50 20 30 30 33 30 03 00 11 8F 00 00 08 00 14 BF 4A 31 30 34 20 20 20 43 32 20 34 35 30 4D 20 56 34 37 30 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "09",
+     "name": "Electronic Central Electric",
+     "logical": "20",
+     "part": "3AA937087R",
+     "setup_request": "20 C0 00 10 00 03 01",
+     "setup_reply_id": "220",
+     "setup_reply": "00 D0 00 03 38 03 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "338",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 33 41 41 39 33 37 30 38 37 52 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "15",
+     "name": "Airbag",
+     "logical": "05",
+     "part": "5N0959655AE~2418~17",
+     "setup_request": "05 C0 00 10 00 03 01",
+     "setup_reply_id": "205",
+     "setup_reply": "00 D0 00 03 68 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "768",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 35 4E 30 39 35 39 36 35 35 41 45 20 32 34 31 38 03 00 31 37 00 00 08 00 14 BF 4A 32 33 34 5F 5F 35 31 37 20 56 57 31 30 20 48 49 20 20 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "19",
+     "name": "Data Bus OBD Interface",
+     "logical": "1F",
+     "part": "7N0907530AN",
+     "setup_request": "1F C0 00 10 00 03 01",
+     "setup_reply_id": "21F",
+     "setup_reply": "00 D0 00 03 2E 03 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "32E",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 37 4E 30 39 30 37 35 33 30 41 4E"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "25",
+     "name": "Anti-Theft Immobilizer",
+     "logical": "14",
+     "part": "3AA959433C~~0407",
+     "setup_request": "14 C0 00 10 00 03 01",
+     "setup_reply_id": "214",
+     "setup_reply": "00 D0 00 03 81 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "781",
+     "tester_rx": "300",
+     "pairs_omitted": "immobiliser"
+    },
+    {
+     "address": "44",
+     "name": "Power Steering",
+     "logical": "09",
+     "part": "5N1909144R~~1401",
+     "setup_request": "09 C0 00 10 00 03 01",
+     "setup_reply_id": "209",
+     "setup_reply": "00 D0 00 03 A8 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "7A8",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 35 4E 31 39 30 39 31 34 34 52 20 20 31 34 30 31 03 00 01 02 00 00 08 00 14 BF 4A 35 30 30 5F 5F 41 50 41 2D 42 53 20 4B 4C 2E 33 30 32 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "46",
+     "name": "Comfort System Central Control Module",
+     "logical": "21",
+     "part": "3AA959433C~~0645",
+     "setup_request": "21 C0 00 10 00 03 01",
+     "setup_reply_id": "221",
+     "setup_reply": "00 D0 00 03 29 03 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "329",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "4F",
+     "name": "Electronic Central Electrical System 2",
+     "logical": "28",
+     "part": "7N0907532",
+     "setup_request": "28 C0 00 10 00 03 01",
+     "setup_reply_id": "228",
+     "setup_reply": "00 D0 00 03 2E 03 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "32E",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 37 4E 30 39 30 37 35 33 32 20 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "53",
+     "name": "Parking Brake",
+     "logical": "19",
+     "part": "3AA907801H~~0010~V",
+     "setup_request": "19 C0 00 10 00 03 01",
+     "setup_reply_id": "219",
+     "setup_reply": "00 D0 00 03 94 07 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "794",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 33 41 41 39 30 37 38 30 31 48 20 20 30 30 31 30 03 00 56 8C 00 00 08 00 14 BF 4A 35 34 30 20 45 50 42 34 20 20 56 57 2D 38 36 35 39 34 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "61",
+     "name": "Battery Regulation",
+     "logical": "33",
+     "part": "7N0907534",
+     "setup_request": "33 C0 00 10 00 03 01",
+     "setup_reply_id": "233",
+     "setup_reply": "00 D0 00 03 2D 03 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "32D",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "7F 1A 11"
+      ],
+      [
+       "22 F1 87",
+       "62 F1 87 37 4E 30 39 30 37 35 33 34 20 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    },
+    {
+     "address": "6C",
+     "name": "Rear View Camera System",
+     "logical": "49",
+     "part": "3C8907441~~~0040",
+     "setup_request": "49 C0 00 10 00 03 01",
+     "setup_reply_id": "249",
+     "setup_reply": "00 D0 00 03 FC 04 01",
+     "params_request": "A0 0F 8A FF 32 FF",
+     "params_reply": "A1 0F 8A FF 4A FF",
+     "tester_tx": "4FC",
+     "tester_rx": "300",
+     "pairs": [
+      [
+       "1A 9B",
+       "5A 9B 33 43 38 39 30 37 34 34 31 20 20 20 30 30 34 30 03 00 00 08 00 00 08 00 14 BF 4A 37 37 32 5F 5F 52 65 61 72 76 69 65 77 20 20 20 20 20 20"
+      ],
+      [
+       "82",
+       "C2"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}
