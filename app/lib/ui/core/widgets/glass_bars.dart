@@ -49,21 +49,20 @@ class EdgeBlur extends StatelessWidget {
   final bool top;
   final Widget child;
 
-  /// How far the fade reaches past the bar into the page: a little below the
-  /// header (where its text would otherwise meet sharp content), nothing above
-  /// the bottom bar (its icons start well below its top edge).
-  static double featherFor({required bool top}) => top ? 12 : 0;
+  /// How far the fade reaches past the bar into the page. Both bars use the
+  /// same fade (Warwick: the top one "is perfect", make the bottom match).
+  static double featherFor({required bool top}) => 12;
 
   /// Height of the ramp from no blur to [midSigma], measured from the page
   /// side of the blur zone.
-  static double rampFor({required bool top}) => top ? 20 : 14;
+  static double rampFor({required bool top}) => 20;
 
   static const rampStrips = 8;
   static const restStrips = 6;
   static const midSigma = 6.0;
 
   /// Blur at the screen edge (Gaussian sigma, logical px).
-  static double maxSigmaFor({required bool top}) => top ? 16 : 14;
+  static double maxSigmaFor({required bool top}) => 16;
 
   /// Blur at [depth] px from the page side of a zone [h] px tall: smoothstep
   /// from 0 to [midSigma] over the ramp, then rising evenly to the maximum.
@@ -164,9 +163,10 @@ class EdgeBlur extends StatelessWidget {
 
 /// Page content full-screen with the bars floating over it. [header] goes at
 /// the top (inside the status-bar inset), [bottom] at the bottom (it handles
-/// its own bottom inset, like [NavigationBar]). The blur covers the bars (plus
-/// a 12 px fade below the header), so at rest a page starts just below the
-/// header and ends right above the bottom bar. When [scrollsUnder] is false the page is padded clear of
+/// its own bottom inset, like [NavigationBar]). The blur covers the bars plus
+/// a 12 px fade into the page on each side, so at rest a page starts just
+/// below that fade under the header and ends just above it over the bottom
+/// bar. When [scrollsUnder] is false the page is padded clear of
 /// the bars instead (pages that don't scroll, such as the terminal's input
 /// row), so the bars only blur the background.
 class GlassFrame extends StatefulWidget {
