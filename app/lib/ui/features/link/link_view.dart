@@ -9,6 +9,7 @@ import '../../../data/repositories/link_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/services/platform/io_bits.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../shell.dart';
 
@@ -29,7 +30,7 @@ class LinkView extends StatelessWidget {
     }
     final host = _HostPanel();
     final client = _ClientPanel();
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 0, 16, 32)), children: [
       Padding(
         padding: const EdgeInsets.only(top: 8),
         child: Text(

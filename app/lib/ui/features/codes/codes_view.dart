@@ -7,6 +7,7 @@ import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../../data/models/garage_car.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
@@ -42,7 +43,7 @@ class _CodesViewState extends State<CodesView> {
       WidgetsBinding.instance.addPostFrameCallback((_) => v.readCodes());
     }
     final mil = v.monitors?.milOn ?? false;
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)), children: [
       RevCard(
         highlight: mil ? t.warn : null,
         child: Row(children: [
@@ -201,7 +202,7 @@ class _SavedCodes extends StatelessWidget {
     final mil = snap.readiness?.milOn ?? false;
     final v = context.watch<VehicleRepository>();
     final idle = v.state == ConnState.idle || v.state == ConnState.failed;
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)), children: [
       const LoadedCarBar(caption: 'Codes for'),
       RevCard(
         highlight: mil ? t.warn : null,

@@ -1,5 +1,15 @@
 # Revline changelog
 
+## 0.1.12-glass.1 — 2026-11-29 (test build, branch `feature/glass-bars`)
+**See-through bars: pages scroll under a blurred top and bottom bar, like Grok.**
+- The page now fills the whole screen, under the status bar, the header (car / adapter, voltage, connect) and the bottom navigation. Both bars float over it: content behind them is blurred and tinted most at the screen edge and fades to sharp toward the middle, with no hard line where a bar ends. The fade reaches about 24 px past the header and 16 px above the navigation bar.
+- Pages that scroll (Live, Codes, Vehicle, Care, Service, Settings, More, Link) start just below the bars and slide under them; empty and "connect" screens centre in the visible part. Drives, Terminal and Dash stay clear of the bars (the bars still blur the background there).
+- Works on every style (dark presets fade to their background, Studio and Workshop to white) and on tablet / desktop for the header.
+- **Settings → Behaviour → See-through bars** (on by default) turns it off if scrolling feels slow; off gives the old solid bars.
+- How: `ui/core/widgets/glass_bars.dart` — `EdgeBlur` (six stacked `BackdropFilter` bands, sigma 1.5–12, plus a tint gradient; a true variable blur needs a custom shader not every renderer has), `GlassFrame` (page full-screen, bars on top, their measured heights passed to pages as `BarInsets`; pages pad lists with `underBars(context, …)`).
+- Fix: the Studio header overflowed by 37 px on phone widths when connected; under 560 px it now drops the Hz readout and uses a power / close icon for Connect / Disconnect.
+- Tests: app 114 behavioural (+4 `glass_bars_test.dart`: page fills the screen and starts below the bars, nav bar transparent, setting off gives solid bars, switch flips it live and is saved, `underBars` outside the shell). Screenshots: `glass_phone_*.png` (Care, Vehicle and Live scrolled under the bars; Live in Studio and Glass).
+
 ## 0.1.11-garage.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **The Vehicle tab is now a garage: every car you own, with its latest data, readable without an adapter.**
 - **Garage instead of "Connect".** The Vehicle tab lists your cars as panels. Nothing needs an OBD dongle: service due dates, the last codes, readiness, battery voltage, VIN details and drives are all there offline, each marked with when it was read.

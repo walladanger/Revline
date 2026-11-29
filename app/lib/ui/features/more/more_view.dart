@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../shell.dart';
 
@@ -34,7 +35,7 @@ class MoreView extends StatelessWidget {
           childAspectRatio: 1.35,
           children: children,
         );
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 0, 16, 24)), children: [
       const SectionLabel('Diagnostics'),
       grid([
         tile(Section.live, 'Live data', sub: 'Gauges & sensors'),

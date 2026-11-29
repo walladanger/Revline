@@ -6,6 +6,7 @@ import '../../../data/repositories/garage_repository.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
 import '../packs/packs_view.dart';
@@ -68,7 +69,7 @@ class _VehicleViewState extends State<VehicleView> {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 860),
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: [
+        child: ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 28)), children: [
           if (garage.loadError != null) ...[
             RevCard(highlight: t.warn, child: Text(garage.loadError!, style: TextStyle(color: t.text))),
             const SizedBox(height: 12),

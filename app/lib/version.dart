@@ -1,3 +1,3 @@
 /// Shown in Settings → About and written into every recorded drive.
 /// Keep in step with `version:` in pubspec.yaml.
-const appVersion = '0.1.11-garage.1';
+const appVersion = '0.1.12-glass.1';

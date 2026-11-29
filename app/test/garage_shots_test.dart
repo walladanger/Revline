@@ -240,4 +240,44 @@ void main() {
     await go(tester, 'Vehicle');
     await shot(tester, 'garage_studio');
   });
+
+  testWidgets('phone: see-through bars, content scrolled under them', (tester) async {
+    final (settings, garage, vehicle) = await boot(tester, phone, many: true);
+    // A phone's status bar and gesture bar, so the bars sit like on the device.
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 16);
+    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 16);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    settings.setPreset(Presets.garage);
+    await settle(tester);
+    await go(tester, 'Care');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -260));
+    await settle(tester);
+    await shot(tester, 'glass_phone_care_scrolled');
+    await go(tester, 'Vehicle');
+    garage.setAllOpen(true);
+    await settle(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -330));
+    await settle(tester);
+    await shot(tester, 'glass_phone_vehicle_scrolled');
+    await tester.runAsync(() async {
+      await vehicle.connect(TransportSpec('Demo car', () => DemoTransport(latency: const Duration(milliseconds: 1))));
+      for (var i = 0; i < 300 && !vehicle.isConnected; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    });
+    await go(tester, 'Live');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
+    await settle(tester);
+    await shot(tester, 'glass_phone_live_scrolled');
+    settings.setPreset(Presets.studio);
+    await settle(tester);
+    await shot(tester, 'glass_phone_live_studio');
+    settings.setPreset(Presets.glass);
+    await settle(tester);
+    await shot(tester, 'glass_phone_live_glass');
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
 }

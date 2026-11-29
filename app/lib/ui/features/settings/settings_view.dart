@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../../data/services/reminder_service.dart';
@@ -18,7 +19,7 @@ class SettingsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.rev;
     final s = context.watch<SettingsRepository>();
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 0, 16, 32)), children: [
       const SectionLabel('Style'),
       LayoutBuilder(builder: (context, c) {
         final cols = (c.maxWidth / 220).floor().clamp(1, 5);
@@ -56,6 +57,13 @@ class SettingsView extends StatelessWidget {
             subtitle: Text('Full-width LED strip above the gauges', style: TextStyle(color: t.muted)),
             value: s.showRpmBar,
             onChanged: s.setShowRpmBar,
+          ),
+          SwitchListTile(
+            title: Text('See-through bars', style: TextStyle(color: t.text)),
+            subtitle: Text('Pages scroll under a blurred top and bottom bar. Turn off if scrolling feels slow.',
+                style: TextStyle(color: t.muted)),
+            value: s.glassBars,
+            onChanged: s.setGlassBars,
           ),
           SwitchListTile(
             title: Text('Keep screen on while connected', style: TextStyle(color: t.text)),
