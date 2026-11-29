@@ -119,6 +119,7 @@ class VehicleRepository extends ChangeNotifier {
     scanDone = 0;
     scanTotal = vagUdsModules.length;
     scanStatus = 'Starting…';
+    _event('module scan start');
     notifyListeners();
     try {
       void onProgress(int done, int total, ModuleResult r) {
@@ -134,8 +135,11 @@ class VehicleRepository extends ChangeNotifier {
         moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: onProgress));
       }
       moduleScanAt = DateTime.now();
+      final found = moduleScan!.where((r) => r.present).length;
+      _event('module scan done: $found/${moduleScan!.length} found');
     } catch (e) {
       scanError = 'Scan failed: $e';
+      _event('module scan failed: $e');
     } finally {
       scanningModules = false;
       notifyListeners();
@@ -233,6 +237,7 @@ class VehicleRepository extends ChangeNotifier {
   Future<void> connect(TransportSpec spec) async {
     await disconnect(keepError: false);
     _spec = spec;
+    _event('connect ${spec.label}${spec.isDongle ? ' (dongle)' : ''}');
     reconnects = 0;
     reconnectAttempt = 0;
     droppedAt = null;
@@ -269,6 +274,7 @@ class VehicleRepository extends ChangeNotifier {
       voltage = info?.voltage;
       state = ConnState.connected;
       status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
+      _event('connected: ${info?.protocolText ?? ''}');
       if (isReconnect) {
         reconnects++;
         final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
@@ -292,6 +298,7 @@ class VehicleRepository extends ChangeNotifier {
       state = ConnState.failed;
       error = _friendly(e);
       status = 'Connection failed';
+      _event('connect failed: ${_friendly(e)}');
       notifyListeners();
     }
   }
@@ -314,6 +321,7 @@ class VehicleRepository extends ChangeNotifier {
       _dongleClient = client;
       state = ConnState.connected;
       status = 'Connected (native dongle)';
+      _event('connected (native dongle)');
       if (isReconnect) {
         reconnects++;
         droppedAt = null;
@@ -334,6 +342,7 @@ class VehicleRepository extends ChangeNotifier {
       state = ConnState.failed;
       error = _friendly(e);
       status = 'Connection failed';
+      _event('connect failed: ${_friendly(e)}');
       notifyListeners();
     }
   }
@@ -642,7 +651,56 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   /// A marker row with no values (link lost, reconnected …).
-  void _logEvent(String event) => _writeLogRow(event: event);
+  void _logEvent(String event) {
+    _event(event);
+    _writeLogRow(event: event);
+  }
+
+  // ── always-on diagnostics log ──
+  final _events = <String>[];
+  static const _maxEvents = 300;
+
+  void _event(String message) {
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    _events.add('${two(n.hour)}:${two(n.minute)}:${two(n.second)}  $message');
+    if (_events.length > _maxEvents) {
+      _events.removeRange(0, _events.length - _maxEvents);
+    }
+  }
+
+  /// A copyable snapshot of connection + scan state and the recent event log.
+  String diagnosticsReport() {
+    final b = StringBuffer('Revline diagnostics\n');
+    b.writeln('captured: ${DateTime.now()}');
+    b.writeln('state: ${state.name}');
+    b.writeln('status: $status');
+    if (error != null) b.writeln('error: $error');
+    b.writeln('transport: ${transportKind?.name ?? 'none'}');
+    b.writeln('dongle: ${isDongle ? 'yes' : 'no'}');
+    b.writeln('adapter: ${adapterName.isEmpty ? '-' : adapterName}');
+    if (info != null) {
+      b.writeln('protocol: ${info!.protocolText}');
+      b.writeln('firmware: ${info!.version}');
+    }
+    b.writeln('vin: ${vin ?? '-'}');
+    final ms = moduleScan;
+    if (ms != null) {
+      final found = ms.where((r) => r.present).length;
+      b.writeln('module scan: $found/${ms.length} found');
+      for (final r in ms) {
+        b.writeln('  ${r.module.address.padLeft(2, '0')} ${r.module.name}: '
+            '${r.present ? 'part ${r.partNumber ?? '?'}' : 'no answer'}');
+      }
+    } else {
+      b.writeln('module scan: not run');
+    }
+    b.writeln('events:');
+    for (final e in _events) {
+      b.writeln('  $e');
+    }
+    return b.toString();
+  }
 
   Future<String?> stopLog() async {
     final sink = _log;
