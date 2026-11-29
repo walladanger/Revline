@@ -5,6 +5,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/garage_car.dart';
+
 /// Which items should notify now: those that got *worse* (ok → due soon →
 /// overdue) since we last told the user. Recording a service resets an item.
 /// Returns the items to notify and the new state map to persist.
@@ -86,18 +88,50 @@ class ReminderService {
     }
   }
 
-  /// Call whenever Care data changes. Cheap; only notifies on transitions.
-  Future<void> check(List<(ServiceItem, ServiceStatus)> items, DistanceUnit unit, {required bool enabled}) async {
-    final (due, next) = reminderTransitions(items, _load());
+  /// Call whenever Care data changes, with every garage car. Cheap; only
+  /// notifies on transitions. Each car's items are tracked separately; with
+  /// more than one car the notification names the car. [migratedCarId] is the
+  /// car that took over the pre-garage schedule, whose old (unprefixed) state
+  /// still counts so nothing notifies twice after the update.
+  Future<void> check(List<GarageCar> cars, DistanceUnit unit, {required bool enabled, String? migratedCarId}) async {
+    final stored = _load();
+    final last = {...stored};
+    if (migratedCarId != null) {
+      for (final e in stored.entries) {
+        if (!e.key.contains('/')) last.putIfAbsent('$migratedCarId/${e.key}', () => e.value);
+      }
+    }
+    final current = <(ServiceItem, ServiceStatus)>[];
+    final titles = <String, String>{};
+    final multi = cars.length > 1;
+    for (final car in cars) {
+      for (final (item, status) in car.care.sorted()) {
+        final key = '${car.id}/${item.id}';
+        current.add((
+          ServiceItem(
+            id: key,
+            name: item.name,
+            intervalKm: item.intervalKm,
+            intervalMonths: item.intervalMonths,
+            lastKm: item.lastKm,
+            lastDate: item.lastDate,
+          ),
+          status,
+        ));
+        titles[key] = multi ? '${car.title()}: ${item.name}' : item.name;
+      }
+    }
+    final (due, next) = reminderTransitions(current, last);
     final changed = jsonEncode(next) != _prefs.getString(_key);
     if (changed) await _prefs.setString(_key, jsonEncode(next));
     if (!enabled || !_ready || due.isEmpty) return;
     for (final (item, status) in due) {
       final overdue = status.state == ServiceState.overdue;
+      final name = titles[item.id] ?? item.name;
       try {
         await _plugin.show(
           id: item.id.hashCode & 0x7fffffff,
-          title: overdue ? '${item.name} is overdue' : '${item.name} is due soon',
+          title: overdue ? '$name is overdue' : '$name is due soon',
           body: status.describe(unit),
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(

@@ -9,6 +9,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/repositories/care_repository.dart';
 import '../data/repositories/drive_library.dart';
+import '../data/repositories/garage_repository.dart';
+import '../data/repositories/pack_repository.dart';
 import '../data/services/drives/drive_io.dart' show isDesktopPlatform;
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
@@ -28,6 +30,7 @@ import 'features/more/more_view.dart';
 import 'features/service/service_view.dart';
 import 'features/settings/settings_view.dart';
 import 'features/terminal/terminal_view.dart';
+import 'features/vehicle/car_panel.dart' show carTitle;
 import 'features/vehicle/vehicle_view.dart';
 import 'features/settings/alarm_settings.dart';
 
@@ -290,8 +293,16 @@ class _Header extends StatelessWidget {
       ConnState.failed => t.danger,
       ConnState.idle => t.muted,
     };
-    final title = v.state == ConnState.idle ? 'Not connected' : v.adapterName;
-    final sub = v.state == ConnState.failed ? (v.error ?? v.status) : v.status;
+    // Not connected: name the loaded garage car, so it's clear which car
+    // Care and Codes are showing.
+    final loaded = context.watch<GarageRepository?>()?.loaded;
+    final packs = context.watch<PackRepository?>();
+    final title = v.state == ConnState.idle
+        ? (loaded != null && packs != null ? carTitle(packs, loaded) : 'Not connected')
+        : v.adapterName;
+    final sub = v.state == ConnState.failed
+        ? (v.error ?? v.status)
+        : (v.state == ConnState.idle && loaded == null ? 'Tap to connect an adapter' : v.status);
     final idle = v.state == ConnState.idle || v.state == ConnState.failed;
     if (t.isStudio) {
       return Padding(

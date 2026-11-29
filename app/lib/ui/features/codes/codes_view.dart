@@ -2,11 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 
+import '../../../data/repositories/garage_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
+import '../../../data/models/garage_car.dart';
 import '../../core/tokens.dart';
+import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
+import '../vehicle/car_panel.dart' show LoadedCarBar, agoText;
 import 'module_scan_card.dart';
 
 class CodesView extends StatefulWidget {
@@ -24,6 +28,8 @@ class _CodesViewState extends State<CodesView> {
     final v = context.watch<VehicleRepository>();
     final u = context.watch<SettingsRepository>().unitsHelper;
     if (!v.isConnected) {
+      final saved = context.watch<GarageRepository?>()?.loaded?.snapshot;
+      if (saved?.dtcs != null) return _SavedCodes(snap: saved!, units: u);
       return EmptyState(
         icon: Icons.warning_amber_rounded,
         title: 'Trouble codes',
@@ -85,7 +91,7 @@ class _CodesViewState extends State<CodesView> {
         if (v.dtcs.any((d) => d.kind == kind)) ...[
           SectionLabel('${kind.label} codes'),
           for (final d in v.dtcs.where((d) => d.kind == kind)) ...[
-            _DtcCard(d: d),
+            DtcCard(d: d),
             const SizedBox(height: 10),
           ],
         ],
@@ -144,8 +150,8 @@ class _CodesViewState extends State<CodesView> {
   }
 }
 
-class _DtcCard extends StatelessWidget {
-  const _DtcCard({required this.d});
+class DtcCard extends StatelessWidget {
+  const DtcCard({super.key, required this.d});
   final Dtc d;
   @override
   Widget build(BuildContext context) {
@@ -178,5 +184,73 @@ class _DtcCard extends StatelessWidget {
         Pill(label: d.kind.label, color: color),
       ]),
     );
+  }
+}
+
+/// Not connected: the loaded garage car's codes from the last time they were
+/// read. Read-only; connect to read again or clear.
+class _SavedCodes extends StatelessWidget {
+  const _SavedCodes({required this.snap, required this.units});
+  final CarSnapshot snap;
+  final Units units;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final dtcs = snap.dtcs ?? const <Dtc>[];
+    final mil = snap.readiness?.milOn ?? false;
+    final v = context.watch<VehicleRepository>();
+    final idle = v.state == ConnState.idle || v.state == ConnState.failed;
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+      const LoadedCarBar(caption: 'Codes for'),
+      RevCard(
+        highlight: mil ? t.warn : null,
+        child: Row(children: [
+          Icon(Icons.history_rounded, color: t.muted, size: 30),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(dtcs.isEmpty ? 'No trouble codes last time' : '${dtcs.length} code${dtcs.length == 1 ? '' : 's'} last time',
+                  style: TextStyle(color: t.text, fontSize: 17, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text(
+                'Read ${agoText(snap.codesAt ?? DateTime.now())}'
+                '${snap.readiness == null ? '' : ' · check-engine light ${mil ? 'ON' : 'off'}'} · connect to read again or clear',
+                style: TextStyle(color: t.muted, fontSize: 13),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: idle ? () => showConnectSheet(context) : null,
+        icon: const Icon(Icons.power_settings_new_rounded),
+        label: const Text('Connect'),
+      ),
+      for (final kind in DtcKind.values)
+        if (dtcs.any((d) => d.kind == kind)) ...[
+          SectionLabel('${kind.label} codes'),
+          for (final d in dtcs.where((d) => d.kind == kind)) ...[
+            DtcCard(d: d),
+            const SizedBox(height: 10),
+          ],
+        ],
+      if (snap.freeze != null) ...[
+        SectionLabel('Freeze frame · ${snap.freeze!.triggerDtc ?? ''}'),
+        RevCard(
+          child: Column(children: [
+            for (final e in snap.freeze!.values.entries)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(children: [
+                  Expanded(child: Text(e.key.name, style: TextStyle(color: t.text))),
+                  Text('${units.format(e.key, e.value)} ${units.unit(e.key)}', style: t.number(15)),
+                ]),
+              ),
+          ]),
+        ),
+      ],
+    ]);
   }
 }

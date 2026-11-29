@@ -59,6 +59,21 @@ class PackRepository extends ChangeNotifier {
 
   bool get activeMatchesVin => active != null && active!.meta.coversVin(_vin);
 
+  /// The installed pack covering [vin] (any garage car, not only the loaded one).
+  InstalledPack? packFor(String? vin) {
+    if (vin == null) return null;
+    for (final p in installed.values) {
+      if (p.meta.coversVin(vin)) return p;
+    }
+    return null;
+  }
+
+  /// The pack's model name for [vin], e.g. "A5 / S5 (8T)"; null if no pack knows it.
+  String? modelFor(String? vin) {
+    final m = packFor(vin)?.data.modelsForVin(vin) ?? const <String>[];
+    return m.isEmpty ? null : m.first;
+  }
+
   /// A pack a source offers for this car that isn't installed yet.
   (PackSource, PackMeta)? get suggestion {
     if (_vin == null || installed.values.any((p) => p.meta.coversVin(_vin))) return null;
