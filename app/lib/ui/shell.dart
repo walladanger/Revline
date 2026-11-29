@@ -322,6 +322,12 @@ class _Header extends StatelessWidget {
     final t = context.rev;
     final v = context.watch<VehicleRepository>();
     final linked = context.select<LinkRepository, bool>((l) => l.linked);
+    // With see-through bars the blur behind the header's lower line is light,
+    // so its text gets a soft halo in the background colour to stay readable.
+    final glass = context.select<SettingsRepository, bool>((s) => s.glassBars);
+    final halo = glass
+        ? [Shadow(color: t.bg.withValues(alpha: 0.9), blurRadius: 10), Shadow(color: t.bg.withValues(alpha: 0.7), blurRadius: 3)]
+        : null;
     final dotColor = switch (v.state) {
       ConnState.connected => t.ok,
       ConnState.connecting || ConnState.reconnecting || ConnState.waitingForCar => t.warn,
@@ -399,8 +405,9 @@ class _Header extends StatelessWidget {
             onTap: () => showConnectSheet(context),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600)),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted, fontSize: 13)),
+                  style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w600, shadows: halo)),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.muted, fontSize: 13, shadows: halo)),
             ]),
           ),
         ),

@@ -49,42 +49,58 @@ class EdgeBlur extends StatelessWidget {
   final bool top;
   final Widget child;
 
-  /// How far the fade reaches past the bar into the page. Both bars use the
-  /// same fade (Warwick: the top one "is perfect", make the bottom match).
-  static double featherFor({required bool top}) => 12;
+  /// How far the blur zone reaches past the bar into the page; negative
+  /// starts it inside the bar. Warwick (2026-11-29): the blur started too
+  /// soon and too abruptly. The top zone now reaches 8 px below the header
+  /// (was 12): the header's second line sits only ~10 px above its bottom
+  /// edge, so the blur must already be medium there or the page shows through
+  /// the text. The bottom zone starts 8 px below the top of the navigation
+  /// bar (its icons begin about 12 px down).
+  static double featherFor({required bool top}) => top ? 8 : -8;
 
   /// Height of the ramp from no blur to [midSigma], measured from the page
-  /// side of the blur zone.
-  static double rampFor({required bool top}) => 20;
+  /// side of the blur zone. Ease-in, so the start is barely noticeable; the
+  /// bottom ramp is longer and softer still (1/10 of the way in about 0.04 px
+  /// of blur, half way 1.3).
+  static double rampFor({required bool top}) => top ? 24 : 36;
 
-  static const rampStrips = 8;
+  /// Ease-in power of the ramp (higher = softer start).
+  static double rampPowerFor({required bool top}) => top ? 1.8 : 2.2;
+
+  static const rampStrips = 10;
   static const restStrips = 6;
   static const midSigma = 6.0;
 
   /// Blur at the screen edge (Gaussian sigma, logical px).
   static double maxSigmaFor({required bool top}) => 16;
 
-  /// Blur at [depth] px from the page side of a zone [h] px tall: smoothstep
+  /// Blur at [depth] px from the page side of a zone [h] px tall: ease-in
   /// from 0 to [midSigma] over the ramp, then rising evenly to the maximum.
   static double sigmaAt(double depth, double h, {required bool top}) {
     final ramp = math.min(rampFor(top: top), h * 0.6);
     if (depth <= ramp) {
       final x = (depth / ramp).clamp(0.0, 1.0);
-      return midSigma * x * x * (3 - 2 * x);
+      return midSigma * math.pow(x, rampPowerFor(top: top));
     }
     final x = ((depth - ramp) / math.max(1, h - ramp)).clamp(0.0, 1.0);
     return midSigma + (maxSigmaFor(top: top) - midSigma) * x;
   }
 
-  /// Tint opacity (0..1 of the preset's strength) at the same depth.
+  /// Darkening (tint) ramp length. Shorter than the blur ramp: a colour
+  /// gradient never looks stepped, and it dims what sits behind the bar's
+  /// own text while the blur there is still light.
+  static const tintRamp = 22.0;
+
+  /// Tint opacity (0..1 of the preset's strength) at the same depth:
+  /// smoothstep to 0.6 over [tintRamp], then up to full at the screen edge.
   static double tintAt(double depth, double h, {required bool top}) {
-    final ramp = math.min(rampFor(top: top), h * 0.6);
+    final ramp = math.min(tintRamp, h * 0.5);
     if (depth <= ramp) {
       final x = (depth / ramp).clamp(0.0, 1.0);
-      return 0.45 * x * x * (3 - 2 * x);
+      return 0.6 * x * x * (3 - 2 * x);
     }
     final x = ((depth - ramp) / math.max(1, h - ramp)).clamp(0.0, 1.0);
-    return 0.45 + 0.55 * math.pow(x, 1.2);
+    return 0.6 + 0.4 * math.pow(x, 1.2);
   }
 
   /// Strip edges as depths from the page side (0) to the screen edge (h),
@@ -163,10 +179,9 @@ class EdgeBlur extends StatelessWidget {
 
 /// Page content full-screen with the bars floating over it. [header] goes at
 /// the top (inside the status-bar inset), [bottom] at the bottom (it handles
-/// its own bottom inset, like [NavigationBar]). The blur covers the bars plus
-/// a 12 px fade into the page on each side, so at rest a page starts just
-/// below that fade under the header and ends just above it over the bottom
-/// bar. When [scrollsUnder] is false the page is padded clear of
+/// its own bottom inset, like [NavigationBar]). The blur stays inside the
+/// bars, so at rest a page starts right below the header and ends right above
+/// the bottom bar. When [scrollsUnder] is false the page is padded clear of
 /// the bars instead (pages that don't scroll, such as the terminal's input
 /// row), so the bars only blur the background.
 class GlassFrame extends StatefulWidget {
@@ -189,10 +204,10 @@ class _GlassFrameState extends State<GlassFrame> {
     // Measured after the first layout; until then a close guess avoids a jump.
     final head = widget.header == null
         ? mq.padding.top
-        : (_head ?? mq.padding.top + 62) + EdgeBlur.featherFor(top: true);
+        : (_head ?? mq.padding.top + 62) + math.max(0, EdgeBlur.featherFor(top: true));
     final foot = widget.bottom == null
         ? mq.padding.bottom
-        : (_foot ?? mq.padding.bottom + 66) + EdgeBlur.featherFor(top: false);
+        : (_foot ?? mq.padding.bottom + 66) + math.max(0, EdgeBlur.featherFor(top: false));
     final insets = EdgeInsets.only(top: head, bottom: foot);
 
     // The page gets no top/bottom screen padding (as inside the old
