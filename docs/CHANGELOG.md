@@ -1,6 +1,6 @@
 # Revline changelog
 
-## 0.1.12-glass.1 — 2026-11-29 (test build, branch `feature/glass-bars`)
+## 0.1.12-glass.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **See-through bars: pages scroll under a blurred top and bottom bar, like Grok.**
 - The page now fills the whole screen, under the status bar, the header (car / adapter, voltage, connect) and the bottom navigation. Both bars float over it: content behind them is blurred and tinted most at the screen edge and fades to sharp where the bar meets the page.
 - **Smooth fade (Warwick's review):** the blur is built from thin strips that do not overlap, each slightly blurrier than the last: 8 very thin strips rise from no blur to medium (sigma 6) over the 20 px where a bar meets the page, then 6 strips rise to full (sigma 16 at the screen edge). The tint follows the same curve, so there are no visible steps and the header text always sits on a blurred, tinted background.
