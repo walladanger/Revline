@@ -1,6 +1,6 @@
 # Revline changelog
 
-## 0.1.11-garage.1 — 2026-11-28 (test build, branch `feature/garage`)
+## 0.1.11-garage.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **The Vehicle tab is now a garage: every car you own, with its latest data, readable without an adapter.**
 - **Garage instead of "Connect".** The Vehicle tab lists your cars as panels. Nothing needs an OBD dongle: service due dates, the last codes, readiness, battery voltage, VIN details and drives are all there offline, each marked with when it was read.
 - **Minimised panel:** name, year · engine · odometer, the most urgent service with its bar (e.g. *Engine air filter · 487 mi left*), and a code count. **Open panel:** *Load* / *Connect*, edit, remove, and four tabs — *Overview* (odometer, service, codes, readiness, battery and drives tiles; next three services), *Service* (whole schedule for that car), *Codes* (codes with descriptions, freeze-frame note, module scan summary, readiness monitors and the pack's drive cycle) and *Details* (VIN decode, engine computer, protocol, adapter, last battery; adapter self-test when connected).
