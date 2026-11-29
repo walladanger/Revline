@@ -189,7 +189,7 @@ class BleScanner {
   /// characteristic once connected.
   bool looksLikeBinaryDongle(BleDevice d) {
     final n = (d.name ?? '').toUpperCase();
-    return n.contains('ELEVEN');
+    return n.contains('ELEVEN') || n.contains('OBD11');
   }
 
   Future<void> stop() async {

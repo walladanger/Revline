@@ -23,8 +23,25 @@ import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Locate the Flutter SDK's bundled fonts without assuming a Linux layout.
+String _materialFontsDir() {
+  final candidates = <String>[
+    if (Platform.environment['FLUTTER_ROOT'] case final r?)
+      '$r/bin/cache/artifacts/material_fonts',
+    '/opt/flutter/bin/cache/artifacts/material_fonts',
+  ];
+  // <flutter>/bin/cache/dart-sdk/bin/dart[.exe]
+  final exe = Platform.resolvedExecutable.replaceAll('\\', '/');
+  final i = exe.indexOf('/bin/cache/');
+  if (i > 0) candidates.add('${exe.substring(0, i)}/bin/cache/artifacts/material_fonts');
+  for (final c in candidates) {
+    if (Directory(c).existsSync()) return c;
+  }
+  return candidates.first;
+}
+
 Future<void> _loadFonts() async {
-  const dir = '/opt/flutter/bin/cache/artifacts/material_fonts';
+  final dir = _materialFontsDir();
   Future<void> load(String family, List<String> files) async {
     final l = FontLoader(family);
     for (final f in files) {

@@ -302,7 +302,14 @@ class VehicleRepository extends ChangeNotifier {
       await client.connect();
       status = 'Finding supported sensors…';
       notifyListeners();
-      client.supportedPids = await client.discoverSupportedPids();
+      // Sensor discovery needs the ignition on and a car that answers generic
+      // OBD-II. The dongle already ACKed SetProtocol, which proves it is alive,
+      // so a failure here must not be reported as a failed connection.
+      try {
+        client.supportedPids = await client.discoverSupportedPids();
+      } catch (_) {
+        client.supportedPids = {};
+      }
       if (gen != _gen) return;
       _dongleClient = client;
       state = ConnState.connected;
