@@ -322,7 +322,6 @@ class MultiProtocolElm implements ObdTransport {
       case 0x04:
         m.stored = [];
         m.pending = [];
-        m.permanent = [];
         m.freezeDtc = null;
         return [
           [0x44],

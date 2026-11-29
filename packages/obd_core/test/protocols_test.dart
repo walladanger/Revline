@@ -27,12 +27,10 @@ const _expectedLive = {
 
 ObdProtocol _byCode(String code) => ObdProtocol.values.firstWhere((p) => p.code == code);
 
-/// Bring-up exactly as VehicleRepository does it.
 Future<ObdClient> _bringUp(MultiProtocolElm t, {ObdProtocol? force}) async {
   final c = ObdClient(t);
-  await t.connect();
-  await c.session.initialize(forceProtocol: force);
-  c.supportedPids = await c.discoverSupportedPids();
+  addTearDown(c.disconnect);
+  await c.connect(forceProtocol: force);
   return c;
 }
 
@@ -74,10 +72,12 @@ Future<void> _fullRun(String code, {bool forced = false, bool pad = true, bool s
   expect(ff?.values[pidById[0x05]!], 88);
 
   expect(await c.clearDtcs(), isTrue, reason: 'Mode 04 answered with 44');
-  expect(await c.readDtcs(), isEmpty, reason: 'codes gone after clear');
+  expect(
+    [for (final dtc in await c.readDtcs()) (dtc.kind, dtc.code)],
+    isCanCode(code) ? [(DtcKind.permanent, 'P0420')] : isEmpty,
+    reason: 'Mode 04 clears stored and pending codes but preserves permanent codes',
+  );
   expect((await c.readMonitorStatus())!.milOn, isFalse);
-
-  await c.disconnect();
 }
 
 void main() {
@@ -124,11 +124,9 @@ void main() {
     for (final code in ['B', 'C']) {
       final name = '$code ${elmProtocolNames[code]}';
       test('$name: Detect does not find it (the ELM search covers 1-9)', () async {
-        final t = MultiProtocolElm(testCar(code));
-        await expectLater(
-          _bringUp(t),
-          throwsA(isA<ElmException>().having((e) => e.kind, 'kind', ElmErrorKind.unableToConnect)),
-        );
+        final c = await _bringUp(MultiProtocolElm(testCar(code)));
+        expect(c.carConnected, isFalse);
+        expect(c.supportedPids, isEmpty);
       });
       test('$name: forced', () => _fullRun(code, forced: true));
     }
@@ -139,11 +137,9 @@ void main() {
     // requests instead, so bring-up stops at 0100. These pin today's
     // behaviour; they change when J1939 support lands.
     test('Detect does not find it', () async {
-      final t = MultiProtocolElm(testCar('A'));
-      await expectLater(
-        _bringUp(t),
-        throwsA(isA<ElmException>().having((e) => e.kind, 'kind', ElmErrorKind.unableToConnect)),
-      );
+      final c = await _bringUp(MultiProtocolElm(testCar('A')));
+      expect(c.carConnected, isFalse);
+      expect(c.supportedPids, isEmpty);
     });
     test('forced: the truck does not answer Mode 01, so it looks like ignition off', () async {
       // Since the just-works bring-up (S2), a silent car is "adapter
