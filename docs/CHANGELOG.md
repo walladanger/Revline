@@ -1,6 +1,6 @@
 # Revline changelog
 
-## 0.1.13-header.1 — 2026-11-29 (test build, branch `feature/header-details`, on top of `main` with the see-through bars)
+## 0.1.13-header.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **Tap the top bar for every connection detail; the record button says what it does and glows while recording.**
 - **Details under the bar (Warwick: "tap this area and the rest of the data becomes viewable").** With an adapter connected, connecting, reconnecting or waiting for the ignition, tapping the adapter name / protocol drops a panel down over the page (it doesn't push the gauges). A ▾ / ▲ next to the protocol shows it opens. With nothing connected the tap still opens Connect.
   - **Car bus:** full protocol name, CAN ID size (11-bit / 29-bit) and bus speed from the protocol (CAN 500 or 250 kbit/s, J1850 PWM 41.6 kbit/s, VPW 10.4 kbit/s, K-line 10.4 kbaud, USER1/2 "set in the adapter").
