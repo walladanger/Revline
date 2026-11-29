@@ -167,6 +167,27 @@ class GarageRepository extends ChangeNotifier {
     changed();
   }
 
+  // ── one-shot tab request (top bar → "Car details") ──
+  String? _tabCar;
+  int? _tab;
+
+  /// Ask the car's panel to show [tab] (0 Overview … 3 Details) next time it
+  /// builds. Not saved.
+  void requestTab(String id, int tab) {
+    _tabCar = id;
+    _tab = tab;
+    notifyListeners();
+  }
+
+  /// The tab asked for [id], once; clears the request without notifying.
+  int? takeTabRequest(String id) {
+    if (_tabCar != id) return null;
+    final t = _tab;
+    _tabCar = null;
+    _tab = null;
+    return t;
+  }
+
   /// Adds a car typed in by the owner and loads it. A VIN already in the
   /// garage updates that car instead of adding a second one.
   GarageCar addManual({

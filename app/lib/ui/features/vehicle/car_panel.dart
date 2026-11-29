@@ -104,6 +104,9 @@ class _CarPanelState extends State<CarPanel> {
     final t = context.rev;
     final garage = context.watch<GarageRepository>();
     final car = widget.car;
+    // The top bar's "Car details" asks for a tab before switching pages.
+    final asked = garage.takeTabRequest(car.id);
+    if (asked != null) tab = asked;
     final open = garage.isOpen(car.id);
     final loaded = garage.loadedId == car.id;
     return RevCard(
