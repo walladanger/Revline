@@ -9,6 +9,7 @@ import 'package:universal_ble/universal_ble.dart';
 const _layouts = <(String, String, String)>[
   ('fff0', 'fff1', 'fff2'), // OBDLink CX and most clones
   ('ffe0', 'ffe1', 'ffe1'), // HM-10 style single characteristic
+  ('ffe3', 'ffe4', 'ffe4'), // CC254x single-characteristic serial (19-byte writes)
   ('18f0', '2af0', '2af1'), // vLinker MC+/FS BLE
   ('6e400001-b5a3-f393-e0a9-e50e24dcca9e', '6e400003-b5a3-f393-e0a9-e50e24dcca9e', '6e400002-b5a3-f393-e0a9-e50e24dcca9e'), // Nordic UART
 ];
@@ -33,6 +34,7 @@ class BleObdTransport implements ObdTransport {
   late final BleDevice _device = BleDevice(deviceId: deviceId, name: _name);
   BleCharacteristic? _rx, _tx;
   bool _txNoResponse = false;
+  int _writeChunk = 20;
   final _in = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
   StreamSubscription<Uint8List>? _sub;
@@ -104,6 +106,9 @@ class BleObdTransport implements ObdTransport {
     _tx = tx;
     _txNoResponse = tx.properties.contains(CharacteristicProperty.writeWithoutResponse) &&
         !tx.properties.contains(CharacteristicProperty.write);
+    // Binary-framed dongles want 19-byte ATT writes so a chunk never straddles
+    // their frame boundary; a raw ELM327 takes the full 20.
+    _writeChunk = _norm(tx.uuid) == _norm('ffe4') ? 19 : 20;
     _sub = rx.onValueReceived.listen(_in.add);
     if (rx.properties.contains(CharacteristicProperty.notify)) {
       await rx.notifications.subscribe();
@@ -123,9 +128,9 @@ class BleObdTransport implements ObdTransport {
   Future<void> write(Uint8List data) async {
     final tx = _tx;
     if (tx == null) throw StateError('not connected');
-    // Default ATT MTU is 23 → 20 byte payloads. Commands are short anyway.
-    for (var i = 0; i < data.length; i += 20) {
-      final end = i + 20 > data.length ? data.length : i + 20;
+    // Default ATT MTU is 23 → 20 byte payloads; some dongles need 19.
+    for (var i = 0; i < data.length; i += _writeChunk) {
+      final end = i + _writeChunk > data.length ? data.length : i + _writeChunk;
       await tx.write(data.sublist(i, end), withResponse: !_txNoResponse);
     }
   }
@@ -177,6 +182,15 @@ class BleScanner {
   }
 
   bool looksLikeObd(BleDevice d) => _looksLikeObd(d);
+
+  /// True for the native binary-framed dongle, which advertises a distinctive
+  /// name and needs a different client than a raw ELM327. The name is the only
+  /// signal available before GATT discovery; the transport re-checks the
+  /// characteristic once connected.
+  bool looksLikeBinaryDongle(BleDevice d) {
+    final n = (d.name ?? '').toUpperCase();
+    return n.contains('ELEVEN');
+  }
 
   Future<void> stop() async {
     await _sub?.cancel();

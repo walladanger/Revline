@@ -4,7 +4,7 @@ import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../shell.dart';
 
-/// Phone overflow page: an icon-tile grid (OBDeleven style).
+/// Phone overflow page: an icon-tile grid.
 class MoreView extends StatelessWidget {
   const MoreView({super.key});
 

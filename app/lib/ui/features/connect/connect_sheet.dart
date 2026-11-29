@@ -232,7 +232,8 @@ class _ConnectSheetState extends State<ConnectSheet> {
               detail: '${d.deviceId}${d.rssi == null ? '' : ' · ${d.rssi} dBm'}',
               highlight: _scanner.looksLikeObd(d),
               onTap: () => _go(TransportSpec(d.name ?? d.deviceId,
-                  () => BleObdTransport(deviceId: d.deviceId, name: d.name ?? ''), forceProtocol: force)),
+                  () => BleObdTransport(deviceId: d.deviceId, name: d.name ?? ''),
+                  forceProtocol: force, isDongle: _scanner.looksLikeBinaryDongle(d))),
             ),
         ]);
       case _Tab.classic:
