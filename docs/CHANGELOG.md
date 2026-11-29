@@ -1,5 +1,12 @@
 # Revline changelog
 
+## Unreleased — protocol coverage (branch `feature/protocol-coverage`)
+**Every ELM protocol has end-to-end tests; the VIN is right on cars where two modules answer; USER1 / USER2 are in the Protocol menu.**
+- **Every ELM protocol is tested end to end** (`packages/obd_core/test/protocols_test.dart`, fake adapter `test/support/multi_protocol_elm.dart` that answers in each protocol's wire format: J1850 CRC, ISO checksums, KWP format byte, ISO-TP multi-frame, the ELM's search over 1–9 only, BUS INIT). J1850 PWM and VPW, ISO 9141-2, KWP 5-baud and fast, the four ISO 15765-4 CAN variants, and USER1 / USER2: with Detect and forced, CAN padded and unpadded, and adapters that drop the spaces. Each run checks protocol detection, supported PIDs from two modules, live data, stored / pending / permanent codes, VIN / calibration ID / ECU name, readiness, freeze frame and Clear codes. J1939 is pinned as *not supported yet* (plan: EFI2000 project doc `Revline-J1939-PLAN.md`).
+- Fix: on J1850 and K-line cars where two modules answer the VIN request (common on GM VPW), the VIN, calibration ID and ECU name came out garbled (e.g. `33A003A0043524352`). On CAN, a module that answered first with a blank VIN hid the real one. Answers are now grouped by module and put in sequence order, and the first complete one wins.
+- Connect sheet → *Setup & adapter options* → *Protocol* now lists USER1 and USER2 CAN (B, C) as well, says that Detect finds the nine OBD-II car protocols (1–9), and labels J1939 *trucks (not supported yet)*.
+- Tests: obd_core 210 (+66: every ELM protocol, VIN from two modules; a forced J1939 truck that stays silent is expected to give the S2 *adapter connected · turn the ignition on* state), app 112 behavioural (+2: Protocol menu), screenshots +1 (`connect_phone_protocols.png`).
+
 ## 0.1.13-header.1 — 2026-11-29 (test build, in main; not yet tried on the phone)
 **Tap the top bar for every connection detail; the record button says what it does and glows while recording.**
 - **Details under the bar (Warwick: "tap this area and the rest of the data becomes viewable").** With an adapter connected, connecting, reconnecting or waiting for the ignition, tapping the adapter name / protocol drops a panel down over the page (it doesn't push the gauges). A ▾ / ▲ next to the protocol shows it opens. With nothing connected the tap still opens Connect.

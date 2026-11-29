@@ -221,23 +221,44 @@ class ObdClient {
   Future<String?> readCalibrationId() => _readMode09String('04', null);
   Future<String?> readEcuName() => _readMode09String('0A', null);
 
+  /// Mode 09 text (VIN, calibration ID, ECU name).
+  ///
+  /// CAN: each module sends one reassembled message `49 <type> <count> <data…>`.
+  /// J1850 / ISO 9141 / KWP: each module sends one message per 4 bytes,
+  /// `49 <type> <seq> b b b b`, and when two modules answer (common on GM VPW
+  /// and K-line cars) their messages arrive interleaved. So the answers are
+  /// grouped by module, put in sequence order, and the first module that
+  /// gives a complete string wins; a module that sends only 00 bytes is skipped.
   Future<String?> _readMode09String(String infoType, int? expectedLen) async {
+    final type = int.parse(infoType, radix: 16);
     try {
       final msgs = await session.request('09$infoType', timeout: const Duration(seconds: 6));
-      final bytes = <int>[];
+      final byModule = <String, List<ObdMessage>>{};
       for (final m in msgs) {
-        if (m.data.length < 3 || m.data[0] != 0x49) continue;
-        // CAN: 49 02 01 <data...>; K-line: 49 02 <seq> <4 bytes> per message.
-        bytes.addAll(m.data.sublist(3));
-        if (isCan) break;
+        if (m.data.length < 3 || m.data[0] != 0x49 || m.data[1] != type) continue;
+        (byModule[m.ecu] ??= []).add(m);
       }
-      var s = latin1
-          .decode(bytes.where((b) => b >= 0x20 && b < 0x7F).toList())
-          .trim();
-      if (expectedLen != null && s.length > expectedLen) {
-        s = s.substring(s.length - expectedLen);
+      String? partial;
+      for (final parts in byModule.values) {
+        final bytes = <int>[];
+        if (isCan) {
+          bytes.addAll(parts.first.data.sublist(3));
+        } else {
+          final seen = <int>{};
+          parts.sort((a, b) => a.data[2].compareTo(b.data[2]));
+          for (final m in parts) {
+            if (seen.add(m.data[2])) bytes.addAll(m.data.sublist(3));
+          }
+        }
+        var s = latin1.decode(bytes.where((b) => b >= 0x20 && b < 0x7F).toList()).trim();
+        if (expectedLen != null && s.length > expectedLen) {
+          s = s.substring(s.length - expectedLen);
+        }
+        if (s.isEmpty) continue;
+        if (expectedLen == null || s.length == expectedLen) return s;
+        partial ??= s;
       }
-      return s.isEmpty ? null : s;
+      return partial;
     } on ElmException catch (e) {
       if (e.isBenign) return null;
       rethrow;
