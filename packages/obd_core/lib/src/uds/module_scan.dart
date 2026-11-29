@@ -2,9 +2,11 @@
 /// through an ELM327: set the request header, receive filter and ISO-TP flow
 /// control per module, then read identification, coding and fault memory.
 ///
-/// Addresses are the widely published VW-group UDS CAN pairs. Modules that
-/// still use the older TP2.0/KWP2000 transport (common on pre-MQB cars) will
-/// not answer here and are reported as "not found".
+/// Addresses are the widely published VW-group UDS CAN pairs plus the ones
+/// seen answering on the owner's cars. Modules that still use the older
+/// TP2.0/KWP2000 transport (common on pre-MQB cars) will not answer here and
+/// are reported as "not found"; their TP2.0 addresses are in
+/// [vagTp20Modules] for the TP2.0 transport.
 library;
 
 import 'dart:convert';
@@ -30,6 +32,11 @@ class UdsModule {
 }
 
 /// Common VW-group UDS addresses (request → response CAN id).
+///
+/// 37, 53, 55, 65, 75 and 77 were added from iCarsoft traces of the owner's
+/// cars (2014 Audi A5 8T and 2014 VW CC); every entry the cars answered is
+/// checked against `test/fixtures/vag_module_map.json`. The answer always
+/// comes back on the request id + 0x6A (+ 8 for 0x7E0 / 0x7E1).
 const vagUdsModules = <UdsModule>[
   UdsModule('01', 'Engine electronics', 0x7E0, 0x7E8),
   UdsModule('02', 'Transmission electronics', 0x7E1, 0x7E9),
@@ -40,11 +47,71 @@ const vagUdsModules = <UdsModule>[
   UdsModule('16', 'Steering column electronics', 0x70C, 0x776),
   UdsModule('17', 'Instrument cluster', 0x714, 0x77E),
   UdsModule('19', 'Diagnostic gateway', 0x710, 0x77A),
+  UdsModule('37', 'Navigation', 0x76C, 0x7D6),
   UdsModule('42', 'Driver door', 0x74A, 0x7B4),
   UdsModule('44', 'Power steering', 0x712, 0x77C),
   UdsModule('52', 'Passenger door', 0x74B, 0x7B5),
+  UdsModule('53', 'Parking brake', 0x752, 0x7BC),
+  UdsModule('55', 'Headlamp range control', 0x754, 0x7BE),
   UdsModule('5F', 'Infotainment', 0x773, 0x7DD),
+  UdsModule('65', 'Tyre pressure monitoring', 0x70B, 0x775),
+  UdsModule('75', 'Emergency call / telematics', 0x767, 0x7D1),
+  UdsModule('77', 'Telephone', 0x76B, 0x7D5),
 ];
+
+/// A VW-group module reached over VW TP2.0 (KWP2000 on CAN): the tester opens
+/// a channel by sending `<logical> C0 …` on 0x200, the module answers on
+/// 0x200 + [logical] with the channel ids to use.
+class Tp20Module {
+  const Tp20Module(this.address, this.name, this.logical);
+
+  /// VW diagnostic address as shown in workshop tools ("01", "53" …).
+  final String address;
+  final String name;
+
+  /// TP2.0 destination byte in the channel setup frame. Not always the
+  /// workshop address: airbag 15 is 0x05, parking brake 53 is 0x19.
+  final int logical;
+
+  String get logicalHex => logical.toRadixString(16).toUpperCase().padLeft(2, '0');
+}
+
+/// TP2.0 addresses seen answering on the owner's cars (iCarsoft traces of the
+/// 2014 Audi A5 8T and 2014 VW CC, `test/fixtures/vag_module_map.json`).
+/// One address can be UDS on one car and TP2.0 on another (17 and 53 are),
+/// so a scan tries UDS first and then TP2.0, the way the iCarsoft VCI does.
+const vagTp20Modules = <Tp20Module>[
+  Tp20Module('01', 'Engine electronics', 0x01),
+  Tp20Module('02', 'Transmission electronics', 0x02),
+  Tp20Module('03', 'Brake electronics (ABS/ESC)', 0x03),
+  Tp20Module('08', 'Climate control', 0x2C),
+  Tp20Module('09', 'Central electrics', 0x20),
+  Tp20Module('15', 'Airbag', 0x05),
+  Tp20Module('16', 'Steering column electronics', 0x2A),
+  Tp20Module('17', 'Instrument cluster', 0x07),
+  Tp20Module('19', 'Diagnostic gateway', 0x1F),
+  Tp20Module('25', 'Immobiliser', 0x14),
+  Tp20Module('36', 'Driver seat adjustment', 0x26),
+  Tp20Module('42', 'Driver door', 0x22),
+  Tp20Module('44', 'Power steering', 0x09),
+  Tp20Module('46', 'Comfort system central module', 0x21),
+  Tp20Module('47', 'Sound system', 0x53),
+  Tp20Module('4F', 'Central electrics 2', 0x28),
+  Tp20Module('52', 'Passenger door', 0x23),
+  Tp20Module('53', 'Parking brake', 0x19),
+  Tp20Module('56', 'Radio', 0x52),
+  Tp20Module('5F', 'Infotainment', 0x4D),
+  Tp20Module('61', 'Battery regulation', 0x33),
+  Tp20Module('6C', 'Rear view camera', 0x49),
+];
+
+/// The TP2.0 entry for a workshop [address], if one is known.
+Tp20Module? vagTp20Module(String address) {
+  for (final m in vagTp20Modules) {
+    if (m.address == address) return m;
+  }
+  return null;
+}
 
 /// ISO 15031-6 / SAE J2012 failure-type byte (the 3rd byte of a UDS DTC).
 String failureTypeText(int ftb) => switch (ftb) {
