@@ -3,11 +3,14 @@ import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/repositories/care_repository.dart';
+import '../../../data/repositories/garage_repository.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
+import '../vehicle/car_panel.dart' show LoadedCarBar;
 
 class CareView extends StatelessWidget {
   const CareView({super.key});
@@ -20,9 +23,13 @@ class CareView extends StatelessWidget {
     final v = context.watch<VehicleRepository>();
     final unit = s.unitsHelper.distance;
     final odo = care.odometerKm;
-    final canRead = v.isConnected && v.supported.contains(0xA6);
+    // "Read from car" only when the loaded car is the one on the line.
+    final garage = context.watch<GarageRepository?>();
+    final isThisCar = garage == null || garage.loaded == null || garage.loadedIsConnected;
+    final canRead = v.isConnected && isThisCar && v.supported.contains(0xA6);
 
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 32)), children: [
+      const LoadedCarBar(),
       if (care.loadError != null) ...[
         RevCard(highlight: t.warn, child: Text(care.loadError!, style: TextStyle(color: t.text))),
         const SizedBox(height: 12),
@@ -59,7 +66,13 @@ class CareView extends StatelessWidget {
               child: const Text('Read from car'),
             ),
           ]),
-          if (v.isConnected && !canRead)
+          if (v.isConnected && !isThisCar)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Connected to a different car. Load it in Vehicle to read its odometer.',
+                  style: TextStyle(color: t.muted, fontSize: 12, height: 1.35)),
+            ),
+          if (v.isConnected && isThisCar && !canRead)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text('This car does not report its odometer over OBD (PID A6). Enter it once and Revline keeps it '
@@ -331,9 +344,12 @@ class _PackScheduleCard extends StatelessWidget {
     final t = context.rev;
     final packs = context.watch<PackRepository>();
     final pack = packs.active;
-    final sched = pack?.data.maintenanceFor(packs.lastVin) ?? const <PackMaintenanceItem>[];
-    if (pack == null || sched.isEmpty) return const SizedBox.shrink();
-    final label = '${pack.meta.title} · ${sched.first.schedule}';
+    // The loaded car's schedule (its VIN), not just the last car connected.
+    final vin = care.car?.vin ?? packs.lastVin;
+    final carPack = care.car?.vin == null ? pack : packs.packFor(vin);
+    final sched = carPack?.data.maintenanceFor(vin) ?? const <PackMaintenanceItem>[];
+    if (carPack == null || sched.isEmpty) return const SizedBox.shrink();
+    final label = '${carPack.meta.title} · ${sched.first.schedule}';
     final applied = care.scheduleSource == label;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -346,7 +362,7 @@ class _PackScheduleCard extends StatelessWidget {
               Text(applied ? 'Using the manufacturer schedule' : 'Manufacturer schedule available',
                   style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
               const SizedBox(height: 2),
-              Text('${sched.length} items · ${sched.first.schedule} · from your ${pack.meta.make} pack',
+              Text('${sched.length} items · ${sched.first.schedule} · from your ${carPack.meta.make} pack',
                   style: TextStyle(color: t.muted, fontSize: 12.5)),
             ]),
           ),

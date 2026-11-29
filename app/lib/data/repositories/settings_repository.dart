@@ -56,6 +56,9 @@ class SettingsRepository extends ChangeNotifier {
   DashSkin dashSkin = DashSkin.gt;
   bool showRpmBar = true;
   bool keepScreenOn = true;
+
+  /// Page content scrolls under see-through, blurred top and bottom bars.
+  bool glassBars = true;
   bool autoOdometer = true;
   List<GaugeSlot> slots = defaultSlots;
   List<AlarmRule> alarmRules = defaultAlarmRules;
@@ -86,6 +89,7 @@ class SettingsRepository extends ChangeNotifier {
     dashSkin = DashSkin.values.asNameMap()[_prefs.getString('dashSkin')] ?? DashSkin.gt;
     showRpmBar = _prefs.getBool('rpmBar') ?? true;
     keepScreenOn = _prefs.getBool('keepOn') ?? true;
+    glassBars = _prefs.getBool('glassBars') ?? true;
     autoOdometer = _prefs.getBool('autoOdo') ?? true;
     alarmSound = _prefs.getBool('alarmSound') ?? true;
     reminders = _prefs.getBool('reminders') ?? true;
@@ -134,6 +138,12 @@ class SettingsRepository extends ChangeNotifier {
   void setKeepScreenOn(bool v) {
     keepScreenOn = v;
     _prefs.setBool('keepOn', v);
+    notifyListeners();
+  }
+
+  void setGlassBars(bool v) {
+    glassBars = v;
+    _prefs.setBool('glassBars', v);
     notifyListeners();
   }
 

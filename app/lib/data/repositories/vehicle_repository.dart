@@ -69,6 +69,13 @@ class VehicleRepository extends ChangeNotifier {
       _client?.transport.name ?? _dongleClient?.transport.name ?? _spec?.label ?? '';
   TransportKind? get transportKind =>
       _client?.transport.kind ?? _dongleClient?.transport.kind;
+
+  /// Serial line speed the adapter answered at (USB, desktop Bluetooth
+  /// serial ports); null for links without one (BLE, Wi-Fi, demo).
+  int? get lineBaud {
+    final t = _client?.transport ?? _dongleClient?.transport;
+    return t is SerialObdTransport ? t.activeBaud : null;
+  }
   Set<int> get supported => _client?.supportedPids ?? _dongleClient?.supportedPids ?? {};
 
   // ── live data ──
@@ -315,6 +322,10 @@ class VehicleRepository extends ChangeNotifier {
   FreezeFrame? freezeFrame;
   String? vin, ecuName, calId;
 
+  /// The VIN, engine computer and readiness have been asked for on this
+  /// connection (any of them may still be null: older cars don't report all).
+  bool identityRead = false;
+
   // ── terminal ──
   final traffic = <TrafficEntry>[];
   StreamSubscription<TrafficEntry>? _trafficSub;
@@ -376,6 +387,18 @@ class VehicleRepository extends ChangeNotifier {
 
   Future<void> connect(TransportSpec spec) async {
     await disconnect(keepError: false);
+    // A new connection may be a different car: forget the last one's identity
+    // and codes (they stay readable after a disconnect until now).
+    vin = null;
+    ecuName = null;
+    calId = null;
+    monitors = null;
+    freezeFrame = null;
+    dtcs = [];
+    dtcsLoaded = false;
+    moduleScan = null;
+    moduleScanAt = null;
+    identityRead = false;
     _spec = spec;
     reconnects = 0;
     reconnectAttempt = 0;
@@ -758,6 +781,7 @@ class VehicleRepository extends ChangeNotifier {
         monitors = await c.readMonitorStatus();
       }
     } catch (_) {}
+    identityRead = true;
     _snapIdentity();
     if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
     notifyListeners();
