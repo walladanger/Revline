@@ -1,6 +1,6 @@
 # Revline changelog
 
-## 0.1.14-logs.1 — `feature/debug-log-screens` (2026-11-30, on top of `main` `184cc87`)
+## 0.1.15 — `feature/debug-log-screens` (2026-11-30, on top of `main` `184cc87`)
 **The debug log is on from launch on every platform (Android, iOS, Windows, macOS, Linux), with its own page under Settings, and the Revline data folder gets a first-launch choice and a Storage page.**
 - **From launch:** the log starts on the first line of `main()`, catches uncaught errors (Flutter, platform dispatcher, zone), times each start-up step, and opens `Revline/debug/revline-YYYYMMDD-HHMMSS.log` once the folder is known. The file begins with app version, platform, locale + time zone, data folder, level and launch time. Resume / pause / detach / exit go in, and `— session end —` when the app closes, so a crashed or killed run shows as *ended early* next time.
 - **Settings → Data → Debug log** (tabs *Settings · Live · Files*): level *Basic / Detailed / Verbose* with what each records; size limit 25 / 50 / 100 / 250 MB (current and previous run always kept); the file being written (desktop: *Show in folder*); a notice when the last run ended early or the file can't be written. *Live*: the last 5 000 lines as they come, level chips E W I D V, area filter, search, pause, long-press to copy a line. *Files*: every log with size, date and *current* / *ended early* badges; tap to read the last 5 000 lines with search; *Clear old logs* (asks, keeps the current file).
