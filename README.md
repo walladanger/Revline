@@ -1,8 +1,3 @@
-Here's a polished README for the repo landing page, matching the style of the pre-release note (banner, badges, clean sections, no icons).
-
----
-
-```markdown
 # Revline
 
 <p align="center">
@@ -55,8 +50,3 @@ Every APK is signed with one permanent release key, so updates install over the 
 ## Licence
 
 MIT (see `LICENSE`). DM Sans font: SIL OFL. Dependencies are MIT, BSD or Apache-2.0, listed under Settings → Licences.
-```
-
----
-
-Want me to write this directly to `README.md` (replacing the current one), or keep it in chat? I can also add a real logo/banner image slot at the top if you have one, and wire up CI/build-status badges if you make the repo public.
