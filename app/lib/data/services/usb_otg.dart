@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:obd_core/obd_core.dart';
 
+import 'log/debug_log.dart';
+
+final _log = RevLog.of('usb');
+
 /// A USB device plugged into the phone or tablet through OTG, as Android
 /// reports it (see UsbSerialBridge.kt).
 class OtgDevice {
@@ -86,12 +90,23 @@ class UsbOtg {
       final y = (b.supported ? 0 : 2) + (b.likelyObd ? 0 : 1);
       return x - y;
     });
+    for (final d in out) {
+      if (d.serial != null && d.serial!.isNotEmpty) {
+        DebugLog.instance.redactor.note(RedactKind.adapterId, d.serial!, tag: 'SERIAL');
+      }
+    }
+    _log.fine('OTG: ${out.length} devices'
+        '${out.isEmpty ? '' : ' (${out.map((d) => '${d.vidPid}${d.supported ? '' : ' unsupported'}').join(', ')})'}');
     return out;
   }
 
   /// Shows Android's "Allow Revline to access …" prompt if needed.
-  static Future<bool> requestPermission(String id) async =>
-      await _method.invokeMethod<bool>('requestPermission', {'id': id}) ?? false;
+  static Future<bool> requestPermission(String id) async {
+    _log.fine('OTG: asking for USB permission');
+    final ok = await _method.invokeMethod<bool>('requestPermission', {'id': id}) ?? false;
+    _log.info('OTG: USB permission ${ok ? 'allowed' : 'refused'}');
+    return ok;
+  }
 
   /// Plug-in events: {t: attached, id, vid, pid, …, launch?} / {t: detached, id}.
   static Stream<OtgDevice> get attached =>
@@ -145,9 +160,11 @@ class UsbOtgLink implements SerialLink {
     } on PlatformException catch (e) {
       await _sub?.cancel();
       _sub = null;
+      _log.info('OTG: open ${device.vidPid} failed: ${e.message}');
       throw StateError(e.message ?? 'Could not open the USB adapter');
     }
     closeReason = null;
+    _log.fine('OTG: opened ${device.label} (${device.vidPid}) at $baud baud');
   }
 
   void _onEvent(Map<Object?, Object?> e) {
@@ -155,9 +172,12 @@ class UsbOtgLink implements SerialLink {
     if (h == null || e['h'] != h) return;
     switch (e['t']) {
       case 'data':
-        _in.add(e['d']! as Uint8List);
+        final d = e['d']! as Uint8List;
+        _log.finest(() => 'rx ${d.length} bytes ${hexAscii(d)}');
+        _in.add(d);
       case 'closed':
         closeReason = e['reason'] as String?;
+        _log.info('OTG: ${device.vidPid} closed (${closeReason ?? 'no reason'})');
         _finish();
     }
   }
@@ -201,6 +221,7 @@ class UsbOtgLink implements SerialLink {
   Future<void> write(Uint8List data) async {
     final h = _handle;
     if (h == null) throw StateError('port closed');
+    _log.finest(() => 'tx ${data.length} bytes ${hexAscii(data)}');
     await UsbOtg._method.invokeMethod<void>('write', {'h': h, 'data': data});
   }
 

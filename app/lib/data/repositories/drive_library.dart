@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/drives/drive_io.dart';
 
+final _log = RevLog.of('drives');
+
 /// One file in the library with its summary.
 class DriveEntry {
   DriveEntry(this.file, this.summary);
@@ -79,6 +81,7 @@ class DriveLibrary extends ChangeNotifier {
     }
     openPath = null;
     comparePath = null;
+    _log.info(customDir == null ? 'drives folder: back to the default' : 'drives folder: $customDir');
     await refresh();
   }
 
@@ -103,8 +106,10 @@ class DriveLibrary extends ChangeNotifier {
       _sessions.removeWhere((k, _) => !paths.contains(k));
       if (openPath != null && !paths.contains(openPath)) openPath = null;
       if (comparePath != null && !paths.contains(comparePath)) comparePath = null;
+      _log.fine('library: ${out.length} drives in $d');
     } catch (e) {
       error = 'Could not read the drives folder: $e';
+      _log.warning(error);
     } finally {
       loading = false;
       loadedOnce = true;
@@ -219,6 +224,8 @@ class DriveLibrary extends ChangeNotifier {
         problems.add('$name: ${_short(e)}');
       }
     }
+    _log.info('import: ${imported.length} added, ${problems.length} skipped'
+        '${problems.isEmpty ? '' : ' (${problems.join('; ')})'}');
     await refresh();
     if (imported.isNotEmpty) open(imported.last);
     return (imported, problems);

@@ -1,15 +1,19 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:obd_core/obd_core.dart' show DebugLevel, DebugLevelX;
 import 'package:provider/provider.dart';
 
 import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
+import '../../../data/services/storage/data_folder.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../../data/services/frame_stats.dart';
 import '../../../data/services/reminder_service.dart';
+import '../debuglog/debug_log_view.dart';
 import '../packs/packs_view.dart';
+import '../storage/storage_view.dart';
 import 'alarm_settings.dart';
 import '../../../version.dart';
 
@@ -109,6 +113,8 @@ class SettingsView extends StatelessWidget {
           ),
         ]),
       ),
+      const SectionLabel('Data'),
+      const _DataCard(),
       const SectionLabel('About'),
       RevCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -128,6 +134,44 @@ class SettingsView extends StatelessWidget {
         ]),
       ),
     ]);
+  }
+}
+
+/// Settings → Data: where the Revline folder is, and the debug log.
+class _DataCard extends StatelessWidget {
+  const _DataCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final folder = context.watch<DataFolder?>();
+    final level = context.select<SettingsRepository, DebugLevel>((s) => s.debugLevel);
+    return RevCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(children: [
+        ListTile(
+          key: const ValueKey('settings:storage'),
+          leading: Icon(Icons.folder_outlined, color: t.text),
+          title: Text('Storage', style: TextStyle(color: t.text)),
+          subtitle: Text(
+            folder == null ? 'Where drives, logs and exports go' : folder.root,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: t.muted),
+          ),
+          trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
+          onTap: folder == null ? null : () => openStorage(context),
+        ),
+        ListTile(
+          key: const ValueKey('settings:debugLog'),
+          leading: Icon(Icons.receipt_long_outlined, color: t.text),
+          title: Text('Debug log', style: TextStyle(color: t.text)),
+          subtitle: Text('${level.label} · view, export or clear', style: TextStyle(color: t.muted)),
+          trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
+          onTap: () => openDebugLog(context),
+        ),
+      ]),
+    );
   }
 }
 

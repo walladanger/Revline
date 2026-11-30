@@ -8,6 +8,7 @@ import 'package:obd_core/obd_core.dart';
 import '../../ui/core/units.dart';
 import '../../version.dart';
 import '../services/drives/drive_io.dart';
+import '../services/log/debug_log.dart';
 import '../services/platform/io_bits.dart';
 import '../services/storage/data_folder.dart' show DataKind;
 
@@ -31,6 +32,26 @@ class TransportSpec {
 /// Single source of truth for the car connection, live data, codes, logging.
 class VehicleRepository extends ChangeNotifier {
   VehicleRepository();
+
+  // Debug log areas (Settings → Debug log). The adapter traffic itself is
+  // logged by obd_core (area `elm`).
+  static final _conn = RevLog.of('connect');
+  static final _rec = RevLog.of('record');
+  static final _codesLog = RevLog.of('codes');
+  static final _mods = RevLog.of('modules');
+  static final _svc = RevLog.of('service');
+
+  /// Since the current connect (or reconnect) began.
+  final _connSw = Stopwatch();
+  String get _connSecs => (_connSw.elapsedMilliseconds / 1000).toStringAsFixed(2);
+  int _rows = 0;
+
+  /// Sets [status] and logs it with the time since the connect began.
+  void _step(String text) {
+    status = text;
+    _conn.fine(() => '$text (+${_connSw.elapsedMilliseconds} ms)');
+    notifyListeners();
+  }
 
   // ── connection ──
   ConnState state = ConnState.idle;
@@ -142,8 +163,11 @@ class VehicleRepository extends ChangeNotifier {
     scanStatus = 'Starting…';
     _event('module scan start');
     notifyListeners();
+    final sw = Stopwatch()..start();
+    _mods.info('module scan: $scanTotal addresses');
     try {
       void onProgress(int done, int total, ModuleResult r) {
+        _mods.fine(() => '${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}');
         scanDone = done;
         scanTotal = total;
         scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found${r.transport == 'UDS' ? '' : ' (${r.transport})'}' : 'no answer'}';
@@ -160,9 +184,12 @@ class VehicleRepository extends ChangeNotifier {
       final found = moduleScan!.where((r) => r.present).length;
       _event('module scan done: $found/${moduleScan!.length} found');
       _snap(SnapKind.modules, encodeModules(moduleScan!));
-    } catch (e) {
+      _mods.info('module scan: ${moduleScan!.where((r) => r.present).length} found in '
+          '${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
+    } catch (e, st) {
       scanError = 'Scan failed: $e';
       _event('module scan failed: $e');
+      _mods.warning('module scan failed', e, st);
     } finally {
       scanningModules = false;
       notifyListeners();
@@ -180,10 +207,12 @@ class VehicleRepository extends ChangeNotifier {
     scanTotal = klineScanAddresses().length;
     scanStatus = 'Opening the K-line cable…';
     notifyListeners();
+    _mods.info('K-line module scan: $scanTotal addresses');
     final port = KLinePort(link, clock: clock);
     try {
       await port.open();
       moduleScan = await scanKLineModules(port, onProgress: (done, total, r) {
+        _mods.fine(() => '${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}');
         scanDone = done;
         scanTotal = total;
         scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}';
@@ -191,10 +220,13 @@ class VehicleRepository extends ChangeNotifier {
       });
       moduleScanAt = DateTime.now();
       _snap(SnapKind.modules, encodeModules(moduleScan!));
+      _mods.info('K-line module scan: ${moduleScan!.where((r) => r.present).length} found');
     } on UnsupportedError catch (e) {
       scanError = 'This cable or port can\'t hold the line low (break), so it can\'t wake K-line modules: ${e.message}';
-    } catch (e) {
+      _mods.warning('K-line scan: no break support (${e.message})');
+    } catch (e, st) {
       scanError = 'K-line scan failed: $e';
+      _mods.warning('K-line scan failed', e, st);
     } finally {
       try {
         await port.close();
@@ -251,16 +283,21 @@ class VehicleRepository extends ChangeNotifier {
     serviceError = null;
     serviceLog.clear();
     notifyListeners();
+    _svc.info('service function ${fn.slot} "${fn.title}": start');
     try {
       final run = await exclusive((c) => runServiceFunction(c.session, fn, onLog: (l) {
+            _svc.fine(() => '${l.kind.name}: ${l.text}');
             serviceLog.add(l);
             notifyListeners();
           }));
       lastServiceRun = run;
       serviceConditions = run.conditions;
+      _svc.info('service function ${fn.slot}: '
+          '${run.blocked ? 'blocked by its checks, nothing written' : run.success ? 'done' : 'did not finish'}');
       return run;
-    } catch (e) {
+    } catch (e, st) {
       serviceError = e is StateError ? e.message : 'Service function failed: $e';
+      _svc.warning('service function ${fn.slot} failed', e, st);
       return null;
     } finally {
       runningService = null;
@@ -420,8 +457,7 @@ class VehicleRepository extends ChangeNotifier {
   /// Progress text from a transport while it connects (e.g. the baud probe).
   void reportProgress(String text) {
     if (state != ConnState.connecting && state != ConnState.reconnecting) return;
-    status = text;
-    notifyListeners();
+    _step(text);
   }
 
   Future<void> connect(TransportSpec spec) async {
@@ -443,6 +479,9 @@ class VehicleRepository extends ChangeNotifier {
     reconnects = 0;
     reconnectAttempt = 0;
     droppedAt = null;
+    _conn.info('connect: ${spec.label}'
+        '${spec.forceProtocol == null ? '' : ', forced protocol ${spec.forceProtocol!.name}'}'
+        '${spec.isDongle ? ' (native dongle)' : ''}');
     await _open(isReconnect: false);
   }
 
@@ -450,9 +489,11 @@ class VehicleRepository extends ChangeNotifier {
     final spec = _spec!;
     final gen = ++_gen;
     state = isReconnect ? ConnState.reconnecting : ConnState.connecting;
-    status = isReconnect ? 'Reconnecting to ${spec.label}…' : 'Connecting to ${spec.label}…';
+    _connSw
+      ..reset()
+      ..start();
     error = null;
-    notifyListeners();
+    _step(isReconnect ? 'Reconnecting to ${spec.label}…' : 'Connecting to ${spec.label}…');
     await _trafficSub?.cancel();
     if (spec.isDongle) {
       await _openDongle(spec, gen, isReconnect);
@@ -465,8 +506,7 @@ class VehicleRepository extends ChangeNotifier {
     });
     try {
       await client.transport.connect();
-      status = 'Initialising adapter…';
-      notifyListeners();
+      _step('Initialising adapter…');
       info = await client.session.initialize(forceProtocol: spec.forceProtocol);
       if (gen != _gen) return;
       if (!info!.carConnected) {
@@ -475,6 +515,7 @@ class VehicleRepository extends ChangeNotifier {
         voltage = info?.voltage;
         state = ConnState.waitingForCar;
         status = 'Adapter connected · turn the ignition on';
+        _conn.info('adapter up after $_connSecs s (${info?.version ?? 'unknown version'}), car not answering');
         _logEvent('adapter up, car not answering');
         _countReconnect(isReconnect);
         notifyListeners();
@@ -482,8 +523,7 @@ class VehicleRepository extends ChangeNotifier {
         unawaited(_waitForCar(gen, client));
         return;
       }
-      status = 'Finding supported sensors…';
-      notifyListeners();
+      _step('Finding supported sensors…');
       client.supportedPids = await client.discoverSupportedPids();
       if (gen != _gen) return;
       _client = client;
@@ -491,12 +531,13 @@ class VehicleRepository extends ChangeNotifier {
       _countReconnect(isReconnect);
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
-    } catch (e) {
+    } catch (e, st) {
       try {
         await client.transport.disconnect();
       } catch (_) {}
       if (gen != _gen) return;
       if (isReconnect) {
+        _conn.info('reconnect attempt $reconnectAttempt failed after $_connSecs s: $e');
         _scheduleReconnect(gen);
         return;
       }
@@ -504,6 +545,7 @@ class VehicleRepository extends ChangeNotifier {
       error = _friendly(e);
       status = 'Connection failed';
       _event('connect failed: ${_friendly(e)}');
+      _conn.warning('failed after $_connSecs s: $error ($e)', null, st);
       notifyListeners();
     }
   }
@@ -513,6 +555,7 @@ class VehicleRepository extends ChangeNotifier {
     reconnects++;
     final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
     _logEvent('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
+    _conn.info('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
     droppedAt = null;
     reconnectAttempt = 0;
   }
@@ -524,6 +567,8 @@ class VehicleRepository extends ChangeNotifier {
     state = ConnState.connected;
     status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
     _event('connected: ${info?.protocolText ?? ''}');
+    _conn.info('connected to $adapterName (${transportKind?.name ?? '?'}) in $_connSecs s, $status, '
+        '${client.supportedPids.length} sensors${info?.version == null ? '' : ', ${info!.version}'}');
     if (readIdentity) unawaited(_readIdentity());
     unawaited(_loop(gen));
   }
@@ -550,6 +595,7 @@ class VehicleRepository extends ChangeNotifier {
       }
       if (gen != _gen || state != ConnState.waitingForCar) return;
       if (ok) {
+        _conn.info('car answering');
         _logEvent('car answering');
         _carUp(client, gen, readIdentity: true);
       }
@@ -562,8 +608,7 @@ class VehicleRepository extends ChangeNotifier {
     final client = DongleClient(spec.create());
     try {
       await client.connect();
-      status = 'Finding supported sensors…';
-      notifyListeners();
+      _step('Finding supported sensors…');
       // Sensor discovery needs the ignition on and a car that answers generic
       // OBD-II. The dongle already ACKed SetProtocol, which proves it is alive,
       // so a failure here must not be reported as a failed connection.
@@ -577,6 +622,7 @@ class VehicleRepository extends ChangeNotifier {
       state = ConnState.connected;
       status = 'Connected (native dongle)';
       _event('connected (native dongle)');
+      _conn.info('connected to the native dongle in $_connSecs s, ${client.supportedPids.length} sensors');
       if (isReconnect) {
         reconnects++;
         droppedAt = null;
@@ -586,12 +632,13 @@ class VehicleRepository extends ChangeNotifier {
       client.transport.done.then((_) => _onDropped(gen));
       if (!isReconnect) unawaited(_readIdentity());
       unawaited(_loop(gen));
-    } catch (e) {
+    } catch (e, st) {
       try {
         await client.transport.disconnect();
       } catch (_) {}
       if (gen != _gen) return;
       if (isReconnect) {
+        _conn.info('reconnect attempt $reconnectAttempt failed after $_connSecs s: $e');
         _scheduleReconnect(gen);
         return;
       }
@@ -599,6 +646,7 @@ class VehicleRepository extends ChangeNotifier {
       error = _friendly(e);
       status = 'Connection failed';
       _event('connect failed: ${_friendly(e)}');
+      _conn.warning('failed after $_connSecs s: $error ($e)', null, st);
       notifyListeners();
     }
   }
@@ -623,6 +671,7 @@ class VehicleRepository extends ChangeNotifier {
     _dongleClient = null;
     droppedAt = DateTime.now();
     reconnectAttempt = 0;
+    _conn.warning('link lost');
     _logEvent('link lost');
     _scheduleReconnect(gen);
   }
@@ -636,6 +685,7 @@ class VehicleRepository extends ChangeNotifier {
       state = ConnState.failed;
       error = 'Lost the adapter and could not get it back within ${reconnectWindow.inMinutes} minutes.';
       status = 'Connection lost';
+      _conn.warning('gave up reconnecting after ${reconnectWindow.inMinutes} min');
       _logEvent('gave up reconnecting');
       notifyListeners();
       return;
@@ -646,12 +696,14 @@ class VehicleRepository extends ChangeNotifier {
     notifyListeners();
     const steps = [1, 2, 3, 5, 8, 13];
     final wait = Duration(seconds: steps[math.min(reconnectAttempt - 1, steps.length - 1)]);
+    _conn.info('reconnect attempt $reconnectAttempt in ${wait.inSeconds} s');
     Future<void>.delayed(wait, () {
       if (gen == _gen && state == ConnState.reconnecting) _open(isReconnect: true);
     });
   }
 
   Future<void> disconnect({bool keepError = true}) async {
+    if (state != ConnState.idle) _conn.info('disconnect (was ${state.name})');
     _gen++;
     final c = _client;
     final d = _dongleClient;
@@ -720,6 +772,11 @@ class VehicleRepository extends ChangeNotifier {
 
   Future<void> _loop(int gen) async {
     var cycle = 0;
+    // Every 10 s at Detailed: rate, cycles, timeouts and the slowest cycle.
+    final statSw = Stopwatch()..start();
+    var statCycles = 0, statTimeouts = 0, slowestMs = 0;
+    String? lastError;
+    _conn.info('polling ${_pollSet().length} PIDs');
     // The ELM bring-up has just read ATRV; the dongle has no reading yet.
     var lastVolt = _dongleClient != null ? DateTime(2000) : DateTime.now();
     var slowCursor = 0;
@@ -786,12 +843,18 @@ class VehicleRepository extends ChangeNotifier {
           break;
         }
       } on ElmException catch (e) {
+        if (e.kind == ElmErrorKind.timeout) statTimeouts++;
+        _conn.finer(() => 'cycle $cycle: $e');
         if (elm != null && elm.session.consecutiveTimeouts >= 3) {
+          _conn.info('3 timeouts in a row: closing the link');
           await elm.transport.disconnect();
           break;
         }
         if (!e.isBenign) await Future<void>.delayed(const Duration(milliseconds: 150));
-      } catch (_) {
+      } catch (e, st) {
+        // Logged once per distinct error, so a repeating fault doesn't flood.
+        if ('$e' != lastError) _conn.warning('poll cycle failed', e, st);
+        lastError = '$e';
         await Future<void>.delayed(const Duration(milliseconds: 200));
       } finally {
         _cycleRunning = false;
@@ -800,6 +863,16 @@ class VehicleRepository extends ChangeNotifier {
       if (gen != _gen) break;
       final ms = sw.elapsedMilliseconds.clamp(1, 100000);
       hz = hz == 0 ? 1000 / ms : hz * 0.8 + (1000 / ms) * 0.2;
+      _conn.finer(() => 'cycle $cycle: ${due.length} PIDs in $ms ms');
+      statCycles++;
+      if (ms > slowestMs) slowestMs = ms;
+      if (statSw.elapsed >= const Duration(seconds: 10)) {
+        _conn.fine('${hz.toStringAsFixed(1)} Hz, $statCycles cycles, $statTimeouts timeouts, slowest $slowestMs ms');
+        statSw
+          ..reset()
+          ..start();
+        statCycles = statTimeouts = slowestMs = 0;
+      }
       _writeLogRow();
       onFrame?.call({
         't': 'frame',
@@ -813,6 +886,7 @@ class VehicleRepository extends ChangeNotifier {
       // Leave a little air for user commands (codes/terminal) between cycles.
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
+    _conn.info('stopped polling after $cycle cycles');
   }
 
   Future<void> _readIdentity() async {
@@ -831,7 +905,14 @@ class VehicleRepository extends ChangeNotifier {
         calId = await c.readCalibrationId();
         monitors = await c.readMonitorStatus();
       }
-    } catch (_) {}
+    } catch (e) {
+      _codesLog.info('identity read stopped: $e');
+    }
+    final v = vin;
+    // Hidden on export when the user ticks VIN (Settings → Debug log).
+    if (v != null && v.isNotEmpty) DebugLog.instance.redactor.note(RedactKind.vin, v);
+    _codesLog.info('identity: VIN ${v ?? '-'}, ECU ${ecuName ?? '-'}, calibration ${calId ?? '-'}'
+        '${monitors == null ? '' : ', MIL ${monitors!.milOn ? 'on' : 'off'}'}');
     identityRead = true;
     _snapIdentity();
     if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
@@ -860,8 +941,11 @@ class VehicleRepository extends ChangeNotifier {
       }
       dtcsLoaded = true;
       _snapCodes();
-    } catch (e) {
+      _codesLog.info('read codes: ${dtcs.length}${dtcs.isEmpty ? '' : ' (${dtcs.map((d) => d.code).join(', ')})'}'
+          '${freezeFrame == null ? '' : ', freeze frame'}');
+    } catch (e, st) {
       error = _friendly(e);
+      _codesLog.warning('read codes failed: $error', e, st);
     } finally {
       busy = false;
       notifyListeners();
@@ -873,13 +957,16 @@ class VehicleRepository extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
+      _codesLog.info('clear codes: asked');
       final ok = _dongleClient != null ? await _dongleClient!.clearDtcs() : await _client!.clearDtcs();
+      _codesLog.info('clear codes: ${ok ? 'the car confirmed' : 'not confirmed'}');
       await Future<void>.delayed(const Duration(milliseconds: 300));
       busy = false;
       await readCodes();
       return ok;
-    } catch (e) {
+    } catch (e, st) {
       error = _friendly(e);
+      _codesLog.warning('clear codes failed: $error', e, st);
       busy = false;
       notifyListeners();
       return false;
@@ -900,6 +987,7 @@ class VehicleRepository extends ChangeNotifier {
     if (_dongleClient != null) return '(binary dongle has no AT terminal)';
     final c = _client;
     if (c == null) return '(not connected)';
+    _conn.fine(() => 'terminal: ${cmd.trim().toUpperCase()}');
     return c.session.sendRaw(cmd.trim().toUpperCase(), timeout: const Duration(seconds: 6));
   }
 
@@ -938,7 +1026,9 @@ class VehicleRepository extends ChangeNotifier {
     logStarted = ts;
     await _openSession(ts, base, pids);
     // Rows start only once both files are open, so they hold the same samples.
+    _rows = 0;
     _log = sink;
+    _rec.info('start: ${pids.length} channels → $logPath + ${sessionPath ?? '(no drive file: $sessionError)'}');
     notifyListeners();
   }
 
@@ -983,6 +1073,7 @@ class VehicleRepository extends ChangeNotifier {
       _sessionSink = null;
       sessionPath = null;
       sessionError = 'Could not write the drive file: $e';
+      _rec.warning(sessionError);
     }
   }
 
@@ -1006,6 +1097,7 @@ class VehicleRepository extends ChangeNotifier {
     if (sink == null) return;
     final t = _logSeconds;
     final blank = event.isNotEmpty;
+    _rows++;
     sink.row([
       t.toStringAsFixed(3),
       for (final p in _logPids)
@@ -1076,6 +1168,7 @@ class VehicleRepository extends ChangeNotifier {
   Future<String?> stopLog() async {
     final sink = _log;
     final t = _logSeconds;
+    if (sink != null) _rec.info('stop: $_rows rows in ${t.toStringAsFixed(1)} s');
     _log = null;
     _logPids = [];
     final path = await sink?.close();

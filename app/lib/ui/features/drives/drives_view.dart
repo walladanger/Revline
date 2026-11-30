@@ -1,5 +1,6 @@
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -10,6 +11,7 @@ import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import 'drive_chart.dart' show formatElapsed;
 import 'drive_viewer.dart';
+import '../storage/storage_view.dart' show openStorage;
 
 /// Drives: the history of recorded drives (left) and the viewer (right).
 /// On a phone the list opens each drive full screen.
@@ -79,7 +81,7 @@ class _DrivesViewState extends State<DrivesView> {
             selected: null,
             onTap: (p) {
               lib.open(p);
-              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriveViewerPage(path: p)));
+              Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'Drive viewer'), builder: (_) => DriveViewerPage(path: p)));
             },
           );
         }
@@ -206,7 +208,7 @@ class _LibraryPane extends StatelessWidget {
                     label: const Text('Open…'),
                   ),
                 ),
-              if (isDesktopPlatform) _FolderMenu(lib: lib),
+              if (!kIsWeb) _FolderMenu(lib: lib),
             ],
           ),
         ),
@@ -264,7 +266,9 @@ class _FolderMenu extends StatelessWidget {
   Widget build(BuildContext context) => PopupMenuButton<String>(
     tooltip: 'Drives folder',
     onSelected: (k) async {
-      if (k == 'pick') {
+      if (k == 'storage') {
+        await openStorage(context);
+      } else if (k == 'pick') {
         final dir = await getDirectoryPath(confirmButtonText: 'Use this folder');
         if (dir != null) await lib.setDir(dir);
       } else if (k == 'default') {
@@ -275,10 +279,16 @@ class _FolderMenu extends StatelessWidget {
         await openFolder(d);
       }
     },
+    // Phones: the folder lives in Settings → Storage. Desktop also keeps its
+    // own drives-folder choice.
     itemBuilder: (_) => [
-      const PopupMenuItem(value: 'show', child: Text('Show folder')),
-      const PopupMenuItem(value: 'pick', child: Text('Use another folder…')),
-      if (!lib.usingDefaultDir) const PopupMenuItem(value: 'default', child: Text('Back to the default folder')),
+      if (isDesktopPlatform) ...[
+        const PopupMenuItem(value: 'show', child: Text('Show folder')),
+        const PopupMenuItem(value: 'pick', child: Text('Use another folder…')),
+        if (!lib.usingDefaultDir) const PopupMenuItem(value: 'default', child: Text('Back to the default folder')),
+        const PopupMenuDivider(),
+      ],
+      const PopupMenuItem(value: 'storage', child: Text('Storage settings…')),
     ],
   );
 }
