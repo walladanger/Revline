@@ -26,6 +26,20 @@ void main() {
       expect(link.isOpen, isFalse);
     });
 
+    test('K-line: 10400 baud (no termios code) and break', () async {
+      adapter = PtyAdapter()..start();
+      final link = FfiSerialLink(adapter.slavePath);
+      await link.open(10400);
+      expect(adapter.slaveSpeed2, 10400);
+      await link.setBreak(true);
+      await link.setBreak(false);
+      await link.setBaud(9600);
+      expect(adapter.slaveBaud, 9600);
+      await link.setBaud(10400);
+      expect(adapter.slaveSpeed2, 10400);
+      await link.close();
+    });
+
     test('round trip at the right speed', () async {
       adapter = PtyAdapter()..start();
       final link = FfiSerialLink(adapter.slavePath);

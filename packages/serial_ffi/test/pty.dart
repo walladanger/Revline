@@ -52,6 +52,21 @@ class PtyAdapter {
   }
 
   /// Line speed the other end has set, or null if unknown.
+  static final _ioctlPtr = _l.lookupFunction<Int32 Function(Int32, UnsignedLong, VarArgs<(Pointer<Void>,)>),
+      int Function(int, int, Pointer<Void>)>('ioctl');
+
+  /// The slave's output speed from termios2, which also holds speeds that
+  /// have no termios code (10400 baud for K-line).
+  int? get slaveSpeed2 {
+    final t2 = calloc<Uint8>(64);
+    try {
+      if (_ioctlPtr(masterFd, 0x802C542A /* TCGETS2 */, t2.cast()) != 0) return null;
+      return (t2 + 40).cast<Uint32>().value;
+    } finally {
+      calloc.free(t2);
+    }
+  }
+
   int? get slaveBaud {
     final t = calloc<Uint8>(256);
     try {

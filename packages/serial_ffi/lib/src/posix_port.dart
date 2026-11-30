@@ -55,7 +55,11 @@ class PosixPort implements NativePort {
   }
 
   void _configure(int baud) {
-    final speed = _abi.speedCode(baud);
+    var speed = _abi.speedCode(baud);
+    // Speeds termios has no code for (10400 for K-line): set a standard one,
+    // then the real one with termios2 (Linux) or IOSSIOSPEED (macOS).
+    final custom = speed == null;
+    if (custom) speed = _abi.speedCode(9600);
     if (speed == null) throw ArgumentError('$baud baud is not supported on this system');
     final t = calloc<Uint8>(256);
     try {
@@ -75,8 +79,59 @@ class PosixPort implements NativePort {
       if (_c.tcsetattr(handle, 0 /* TCSANOW */, t) != 0) {
         throw ArgumentError('$baud baud rejected by the driver (error ${_c.errno})');
       }
+      if (custom) _customSpeed(baud);
     } finally {
       calloc.free(t);
+    }
+  }
+
+  void _customSpeed(int baud) {
+    if (Platform.isMacOS) {
+      final sp = calloc<Uint64>()..value = baud;
+      try {
+        if (_c.ioctlPtr(handle, 0x80085402 /* IOSSIOSPEED */, sp.cast()) != 0) {
+          throw ArgumentError('$baud baud rejected by the driver (IOSSIOSPEED error ${_c.errno})');
+        }
+      } finally {
+        calloc.free(sp);
+      }
+      return;
+    }
+    // struct termios2 { tcflag_t iflag, oflag, cflag, lflag; cc_t line; cc_t cc[19]; speed_t ispeed, ospeed; } = 44 bytes
+    final t2 = calloc<Uint8>(64);
+    try {
+      if (_c.ioctlPtr(handle, 0x802C542A /* TCGETS2 */, t2.cast()) != 0) {
+        throw ArgumentError('$baud baud: TCGETS2 failed (error ${_c.errno})');
+      }
+      final cflag = (t2 + 8).cast<Uint32>();
+      cflag.value = (cflag.value & ~0x100F /* CBAUD */ & ~(0x100F << 16) /* CIBAUD */) | 0x1000 /* BOTHER */;
+      (t2 + 36).cast<Uint32>().value = baud;
+      (t2 + 40).cast<Uint32>().value = baud;
+      if (_c.ioctlPtr(handle, 0x402C542B /* TCSETS2 */, t2.cast()) != 0) {
+        throw ArgumentError('$baud baud rejected by the driver (TCSETS2 error ${_c.errno})');
+      }
+    } finally {
+      calloc.free(t2);
+    }
+  }
+
+  /// The line speed the driver has now (Linux termios2), for tests.
+  int? currentSpeed() {
+    if (!Platform.isLinux) return null;
+    final t2 = calloc<Uint8>(64);
+    try {
+      if (_c.ioctlPtr(handle, 0x802C542A, t2.cast()) != 0) return null;
+      return (t2 + 40).cast<Uint32>().value;
+    } finally {
+      calloc.free(t2);
+    }
+  }
+
+  @override
+  void setBreak(bool on) {
+    final req = Platform.isMacOS ? (on ? 0x2000747B : 0x2000747A) : (on ? 0x5427 : 0x5428); // TIOCSBRK / TIOCCBRK
+    if (_c.ioctl(handle, req) != 0) {
+      throw UnsupportedError('${on ? 'TIOCSBRK' : 'TIOCCBRK'} failed (error ${_c.errno})');
     }
   }
 
@@ -243,6 +298,8 @@ typedef _FdC = Int32 Function(Int32);
 typedef _FdD = int Function(int);
 typedef _IoctlC = Int32 Function(Int32, UnsignedLong);
 typedef _IoctlD = int Function(int, int);
+typedef _IoctlPtrC = Int32 Function(Int32, UnsignedLong, VarArgs<(Pointer<Void>,)>);
+typedef _IoctlPtrD = int Function(int, int, Pointer<Void>);
 typedef _RwC = IntPtr Function(Int32, Pointer<Void>, IntPtr);
 typedef _RwD = int Function(int, Pointer<Void>, int);
 typedef _TcgetC = Int32 Function(Int32, Pointer<Uint8>);
@@ -263,6 +320,7 @@ class _Libc {
       : open = l.lookupFunction<_OpenC, _OpenD>('open'),
         close = l.lookupFunction<_FdC, _FdD>('close'),
         ioctl = l.lookupFunction<_IoctlC, _IoctlD>('ioctl'),
+        ioctlPtr = l.lookupFunction<_IoctlPtrC, _IoctlPtrD>('ioctl'),
         read = l.lookupFunction<_RwC, _RwD>('read', isLeaf: true),
         write = l.lookupFunction<_RwC, _RwD>('write', isLeaf: true),
         tcgetattr = l.lookupFunction<_TcgetC, _TcgetD>('tcgetattr'),
@@ -280,6 +338,7 @@ class _Libc {
   final _OpenD open;
   final _FdD close;
   final _IoctlD ioctl;
+  final _IoctlPtrD ioctlPtr;
   final _RwD read, write;
   final _TcgetD tcgetattr;
   final _TcsetD tcsetattr;

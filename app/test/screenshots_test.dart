@@ -188,11 +188,26 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 300));
     await go(tester, 'Codes');
-    await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -3000));
+    // Anchor on the scan card instead of a fixed scroll distance: the TP2.0
+    // pass made the module list longer than it used to be.
+    final list = find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first;
+    await tester.scrollUntilVisible(find.textContaining('modules answered'), 300, scrollable: list);
+    await tester.ensureVisible(find.textContaining('modules answered'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Engine electronics'));
     await tester.pump(const Duration(milliseconds: 300));
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_modules.png'));
+    // A module read over VW TP2.0: the demo comfort module with fault 01504.
+    await tester.tap(find.text('Engine electronics'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.text('Comfort system central module'), 300, scrollable: list);
+    await tester.ensureVisible(find.text('Comfort system central module'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Comfort system central module'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(find.text('Comfort system central module'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_modules_tp20.png'));
     await go(tester, 'Settings');
     unawaited(openDataPacks(tester.element(find.text('Settings').last)));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));

@@ -138,14 +138,14 @@ class VehicleRepository extends ChangeNotifier {
     scanningModules = true;
     scanError = null;
     scanDone = 0;
-    scanTotal = vagUdsModules.length;
+    scanTotal = vagScanAddresses().length;
     scanStatus = 'Starting…';
     notifyListeners();
     try {
       void onProgress(int done, int total, ModuleResult r) {
         scanDone = done;
         scanTotal = total;
-        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found' : 'no answer'}';
+        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found${r.transport == 'UDS' ? '' : ' (${r.transport})'}' : 'no answer'}';
         notifyListeners();
       }
 
@@ -160,6 +160,41 @@ class VehicleRepository extends ChangeNotifier {
     } catch (e) {
       scanError = 'Scan failed: $e';
     } finally {
+      scanningModules = false;
+      notifyListeners();
+    }
+  }
+
+  /// Module scan through a K-line (KKL 409.1) cable on [link]: no ELM327,
+  /// each address woken at 5 baud (KW1281 or KWP2000). Read-only. Only while
+  /// no adapter is connected, so the cable isn't in use twice.
+  Future<void> scanModulesKLine(SerialLink link, {KLineClock? clock}) async {
+    if (scanningModules || isConnected) return;
+    scanningModules = true;
+    scanError = null;
+    scanDone = 0;
+    scanTotal = klineScanAddresses().length;
+    scanStatus = 'Opening the K-line cable…';
+    notifyListeners();
+    final port = KLinePort(link, clock: clock);
+    try {
+      await port.open();
+      moduleScan = await scanKLineModules(port, onProgress: (done, total, r) {
+        scanDone = done;
+        scanTotal = total;
+        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}';
+        notifyListeners();
+      });
+      moduleScanAt = DateTime.now();
+      _snap(SnapKind.modules, encodeModules(moduleScan!));
+    } on UnsupportedError catch (e) {
+      scanError = 'This cable or port can\'t hold the line low (break), so it can\'t wake K-line modules: ${e.message}';
+    } catch (e) {
+      scanError = 'K-line scan failed: $e';
+    } finally {
+      try {
+        await port.close();
+      } catch (_) {}
       scanningModules = false;
       notifyListeners();
     }

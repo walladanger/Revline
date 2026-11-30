@@ -42,6 +42,9 @@ abstract class NativePort {
 
   void flushInput();
 
+  /// TX line held low (break) or released.
+  void setBreak(bool on);
+
   /// True while the OS still has the device; used to spot a dead link on
   /// ports that report errors lazily.
   bool alive();

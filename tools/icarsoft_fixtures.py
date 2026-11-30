@@ -21,9 +21,10 @@ DataLog format (iCarsoft code V25.081 / VDB V34.30, worked out 2026-11-28):
   0x100-       every byte except 0x00 and 0x81 is XOR 0x81; records:
                u16 BE len | u16 BE seq | u32 BE timestamp (us, wraps) | u8 type | body
   0x31 protocol name (STUDS = ISO-TP, TP20, TP16, BOSCH/KWP2000 = K-line)   0x21 module name   0x23 part no / ODX
-  0x51 tester->car, 0x52 car->tester: u16 LE sub (0x1D/0x1E for frames, 0x05 = app text) | u8 n | u16 LE chan |
+  0x51 tester->car, 0x52 car->tester: u8 sub (0x1D/0x1E for frames, 0x05 = app text) | u16 BE n | u16 LE chan |
                u16 LE innerlen | frame;  CAN frame = u8 dlc | u32 LE id | data (multi-frame messages stored reassembled:
-               TP2.0 = first-frame header byte + 2 length bytes + whole payload; ISO-TP = PCI + whole payload)
+               every frame's first byte dropped except the very first. TP2.0 = header byte, then per message 2 length
+               bytes + payload, bit 7 of the length = another message follows; ISO-TP = PCI + whole payload)
   body "02 00 00" = no answer
 """
 import gzip, json, os, re, struct, sys, collections
@@ -79,8 +80,7 @@ def redact(b):
 
 def frame_of(pl):
     """(dlc, can_id, data) for a 0x51/0x52 frame record, None for no answer, 'text' for app notes."""
-    sub = struct.unpack_from("<H", pl, 0)[0]
-    if sub not in (0x1D, 0x1E):
+    if pl[0] not in (0x1D, 0x1E):
         return "text"
     if len(pl) < 12:
         return None
@@ -93,11 +93,29 @@ def is_setup(cid, data):
     return 0x200 <= cid <= 0x2FF and len(data) == 7 and data[1] in (0xC0, 0xD0, 0xD6, 0xD7, 0xD8)
 
 
+def tp20_messages(data):
+    """The KWP messages in one stored TP2.0 transfer: a length with bit 7 set is followed by another message."""
+    if not (data and data[0] >> 4 in (0, 1, 2, 3) and len(data) >= 3):
+        return None
+    out = []
+    pos = 1
+    while pos + 1 < len(data):
+        more = data[pos] & 0x80
+        n = ((data[pos] & 0x7F) << 8) | data[pos + 1]
+        out.append(bytes(data[pos + 2:pos + 2 + n]))
+        pos += 2 + n
+        if not more:
+            break
+    return out
+
+
 def tp20_payload(data):
-    if data and data[0] >> 4 in (0, 1, 2, 3) and len(data) >= 3:
-        n = ((data[1] & 0x7F) << 8) | data[2]
-        return data[3:3 + n]
-    return None
+    m = tp20_messages(data)
+    return m[0] if m else None
+
+
+def chain_hex(msgs):
+    return " | ".join(hx(redact(m)) for m in msgs)
 
 
 def isotp_payload(data):
@@ -192,7 +210,10 @@ def scan_modules(path):
                 if data[:1] == b"\xA1" and k == "rx":
                     e["params_reply"] = hx(data)
                     continue
-                p = tp20_payload(data)
+                msgs = tp20_messages(data)
+                p = msgs[0] if msgs else None
+                if k == "rx" and msgs and len(msgs) > 1:
+                    p = msgs  # a chain
             elif proto == "STUDS":
                 if k == "tx":
                     tgt = ("uds", cid)
@@ -207,13 +228,15 @@ def scan_modules(path):
                 continue
             if not p:
                 continue
+            chain = p if isinstance(p, list) else [bytes(p)]
             if k == "tx":
-                pending = bytes(p)
+                pending = bytes(chain[0])
             elif pending is not None:
-                if p[:1] == b"\x7F" and p[2:3] == b"\x78":
+                first = chain[0]
+                if first[:1] == b"\x7F" and first[2:3] == b"\x78" and len(chain) == 1:
                     continue  # response pending, the real answer follows
-                e["pairs"].append((pending, bytes(p)))
-                if p[:1] != b"\x7F":
+                e["pairs"].append((pending, chain))
+                if first[:1] != b"\x7F":
                     last_ok = tgt
                 pending = None
     return vin, targets
@@ -256,13 +279,13 @@ def cc_engine_sessions(path, logical=0x01):
         if data[:1] == b"\xA8":
             cur["closed_" + ev[0]] = t
             continue
-        p = tp20_payload(data)
-        if p is None:
+        msgs = tp20_messages(data)
+        if not msgs:
             continue
         if ev[0] == "tx":
-            pending = (t, bytes(p))
+            pending = (t, bytes(msgs[0]))
         elif pending:
-            cur["exchanges"].append([pending[0], hx(redact(pending[1])), hx(redact(p)), data[0], round(t - pending[0], 1)])
+            cur["exchanges"].append([pending[0], hx(redact(pending[1])), chain_hex(msgs), data[0], round(t - pending[0], 1)])
             pending = None
     return sessions
 
@@ -315,10 +338,10 @@ def main():
                 pairs = []
                 if not immo:
                     for q, r in e["pairs"]:
-                        k = (q, r)
+                        k = (q, tuple(r))
                         if k not in seen:
                             seen.add(k)
-                            pairs.append([hx(redact(q)), hx(redact(r))])
+                            pairs.append([hx(redact(q)), chain_hex(r)])
                 tmods.append({"address": addr, "name": name, "logical": f"{e['logical']:02X}", "part": e.get("part", ""),
                               "setup_request": e.get("setup_request", ""), "setup_reply_id": e.get("setup_reply_id", ""),
                               "setup_reply": e.get("setup_reply", ""), "params_request": e.get("params_request", ""),

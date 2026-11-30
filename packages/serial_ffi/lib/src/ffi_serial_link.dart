@@ -111,6 +111,13 @@ class FfiSerialLink implements SerialLink {
   }
 
   @override
+  Future<void> setBreak(bool on) async {
+    final port = _port;
+    if (port == null) throw StateError('port closed');
+    port.setBreak(on);
+  }
+
+  @override
   Future<void> write(Uint8List data) async {
     final port = _port;
     if (port == null) throw StateError('port closed');

@@ -187,6 +187,17 @@ class UsbOtgLink implements SerialLink {
   }
 
   @override
+  Future<void> setBreak(bool on) async {
+    final h = _handle;
+    if (h == null) throw StateError('port closed');
+    try {
+      await UsbOtg._method.invokeMethod<void>('setBreak', {'h': h, 'on': on});
+    } on PlatformException catch (e) {
+      throw UnsupportedError(e.message ?? 'break not supported');
+    }
+  }
+
+  @override
   Future<void> write(Uint8List data) async {
     final h = _handle;
     if (h == null) throw StateError('port closed');

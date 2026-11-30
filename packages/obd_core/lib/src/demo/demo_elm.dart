@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../transport.dart';
+import 'tp20_sim.dart';
 
 /// A software ELM327 v2.2 on an ISO 15765-4 CAN 11/500 bus with a simulated
 /// petrol turbo engine (ECM 7E8) and a transmission module (TCM 7E9).
@@ -30,6 +31,32 @@ class DemoElm327 {
 
   /// Request header set with ATSH (7DF = functional OBD broadcast).
   String txHeader = '7DF';
+
+  /// `ATCAF0`: raw CAN, one frame per command line (VW TP2.0 needs it).
+  bool autoFormat = true;
+
+  /// Receive filter from `ATCRA` or `ATCF` + `ATCM` (null = no filter).
+  int? _filterId;
+  int _filterMask = 0x7FF;
+
+  /// `ATR0`: send without waiting for answers.
+  bool responses = true;
+
+  /// `ATV1`: raw frames go out with their own length. Off (the default), the
+  /// ISO 15765 protocols pad every frame to 8 bytes, as the real chip does.
+  bool variableDlc = false;
+
+  /// `ATCFC1` (default): an ISO-TP flow control after every received frame
+  /// whose first nibble is 1 (an ISO-TP first frame), also with `ATCAF0`.
+  bool flowControl = true;
+
+  /// Flow controls the chip would have put on the bus in raw mode (a TP2.0
+  /// module can take one for a data frame). Not sent to the simulated bus.
+  int flowControlsSent = 0;
+
+  /// The demo car's older modules, reached over VW TP2.0 on raw CAN (demo
+  /// identifiers). Tests can swap in other modules.
+  Tp20SimBus tp20Bus = Tp20SimBus(demoTp20Modules());
 
   /// Simulated VW-group UDS control modules: request id → (response id, data).
   static const udsModules = <String, _DemoModule>{
@@ -72,6 +99,7 @@ class DemoElm327 {
   /// Brown-out: the chip restarts on its own and forgets every setting.
   void simulateReset() {
     txHeader = '7DF';
+    _rawDefaults();
     _sessions.clear();
     echo = true;
     linefeeds = false;
@@ -161,9 +189,46 @@ class DemoElm327 {
     if (cmd.startsWith('ST')) return '$echoed?$eol'; // not an STN chip
     if (!RegExp(r'^[0-9A-F]+$').hasMatch(cmd) || cmd.length < 2) return '$echoed?$eol';
     if (!ignitionOn) return '${echoed}SEARCHING...${eol}UNABLE TO CONNECT$eol';
+    if (!autoFormat) {
+      final lines = _raw(cmd);
+      if (!responses) return echoed;
+      if (lines.isEmpty) return '${echoed}NO DATA$eol';
+      return echoed + lines.join(eol) + eol;
+    }
     final frames = _obd(cmd);
     if (frames.isEmpty) return '${echoed}NO DATA$eol';
     return echoed + frames.join(eol) + eol;
+  }
+
+  void _rawDefaults() {
+    autoFormat = true;
+    _filterId = null;
+    _filterMask = 0x7FF;
+    responses = true;
+    variableDlc = false;
+    flowControl = true;
+  }
+
+  /// One raw CAN frame (ATCAF0): the TP2.0 modules answer; lines as an
+  /// ELM327 prints them, filtered like ATCRA / ATCF+ATCM.
+  List<String> _raw(String cmd) {
+    if (cmd.length.isOdd || cmd.length > 16) return const [];
+    final data = [for (var i = 0; i < cmd.length; i += 2) int.parse(cmd.substring(i, i + 2), radix: 16)];
+    if (!variableDlc) data.addAll(List.filled(8 - data.length, 0x00));
+    final id = int.tryParse(txHeader, radix: 16) ?? 0x7DF;
+    final out = <String>[];
+    for (final f in tp20Bus.send(CanFrame(id, data))) {
+      if (_filterId != null && (f.id & _filterMask) != (_filterId! & _filterMask)) continue;
+      if (flowControl && f.data.isNotEmpty && f.data[0] >> 4 == 1) flowControlsSent++;
+      final hex = [for (final b in f.data) b.toRadixString(16).toUpperCase().padLeft(2, '0')];
+      final idText = f.id.toRadixString(16).toUpperCase().padLeft(3, '0');
+      if (!headers) {
+        out.add(hex.join(spaces ? ' ' : ''));
+      } else {
+        out.add(spaces ? '$idText ${hex.join(' ')}' : '$idText${hex.join()}');
+      }
+    }
+    return out;
   }
 
   String _at(String c) {
@@ -171,9 +236,50 @@ class DemoElm327 {
       txHeader = c.substring(2);
       return 'OK';
     }
+    if (c.startsWith('CRA')) {
+      final v = c.substring(3);
+      if (v.isEmpty) {
+        _filterId = null;
+      } else if (v.contains('X')) {
+        _filterId = int.parse(v.replaceAll('X', '0'), radix: 16);
+        _filterMask = int.parse([for (final ch in v.split('')) ch == 'X' ? '0' : 'F'].join(), radix: 16) & 0x7FF;
+      } else {
+        _filterId = int.parse(v, radix: 16);
+        _filterMask = 0x7FF;
+      }
+      return 'OK';
+    }
+    if (c.startsWith('CF') && c.length > 2 && !c.startsWith('CFC')) {
+      _filterId = int.tryParse(c.substring(2), radix: 16);
+      return 'OK';
+    }
+    if (c.startsWith('CM') && c.length > 2) {
+      _filterMask = (int.tryParse(c.substring(2), radix: 16) ?? 0x7FF) & 0x7FF;
+      return 'OK';
+    }
     switch (c) {
+      case 'CAF0':
+        autoFormat = false;
+      case 'CAF1':
+        autoFormat = true;
+      case 'V0':
+        variableDlc = false;
+      case 'V1':
+        variableDlc = true;
+      case 'CFC0':
+        flowControl = false;
+      case 'CFC1':
+        flowControl = true;
+      case 'R0':
+        responses = false;
+      case 'R1':
+        responses = true;
+      case 'AR':
+        _filterId = null;
+        _filterMask = 0x7FF;
       case 'Z':
         txHeader = '7DF';
+        _rawDefaults();
         _sessions.clear();
         echo = true;
         linefeeds = false;
@@ -183,6 +289,7 @@ class DemoElm327 {
       case 'WS':
         return 'ELM327 v2.2';
       case 'D': // all settings back to defaults (echo on, spaces on, headers off)
+        _rawDefaults();
         echo = true;
         spaces = true;
         headers = false;
