@@ -27,6 +27,7 @@ extension DataKindText on DataKind {
     DataKind.debug => 'Debug logs',
     DataKind.exports => 'Exports',
     DataKind.packs => 'Data packs',
+    DataKind.terminal => 'Terminal transcripts',
   };
 
   String get blurb => switch (this) {
@@ -35,6 +36,7 @@ extension DataKindText on DataKind {
     DataKind.debug => 'What the app did, for fault finding',
     DataKind.exports => 'Zips made by Export',
     DataKind.packs => 'Installed make-specific packs',
+    DataKind.terminal => 'Raw ELM327 capture sessions',
   };
 }
 
@@ -312,7 +314,7 @@ class ExportAllSheet extends StatefulWidget {
 }
 
 class _ExportAllSheetState extends State<ExportAllSheet> {
-  static const _kinds = [DataKind.drives, DataKind.csv, DataKind.debug, DataKind.packs];
+  static const _kinds = [DataKind.drives, DataKind.csv, DataKind.debug, DataKind.packs, DataKind.terminal];
   final Set<DataKind> _include = {..._kinds};
   ExportCancel? _cancel;
   double? _progress;

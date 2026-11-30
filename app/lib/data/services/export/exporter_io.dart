@@ -94,6 +94,7 @@ class Exporter {
       DataKind.csv,
       DataKind.debug,
       DataKind.packs,
+      DataKind.terminal,
     ];
     final chosen = kinds.where(include.contains).toList();
     if (chosen.contains(DataKind.debug)) await _debug.flush();

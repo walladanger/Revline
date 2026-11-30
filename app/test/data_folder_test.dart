@@ -279,7 +279,7 @@ void main() {
     expect(f.root, mine);
     expect(f.chosen, isTrue);
     expect(notified, greaterThan(0));
-    expect(names(mine), ['csv', 'debug', 'drives', 'exports', 'packs']);
+    expect(names(mine), ['csv', 'debug', 'drives', 'exports', 'packs', 'terminal']);
     expect(prefs.getString(DataFolder.prefRoot), mine);
     expect(prefs.getBool(DataFolder.prefChosen), isTrue);
     expect(
@@ -491,6 +491,7 @@ void main() {
       'debug': ['old.log'],
       'exports': ['e.zip'],
       'packs': ['p.pack'],
+      'terminal': [],
     };
 
     // Move, skipping the log that is being written.
@@ -591,7 +592,7 @@ void main() {
     final empty = await k.changeRoot(s, moveFiles: false);
     expect(empty.moved, 0);
     expect(k.root, s);
-    expect(names(s), ['csv', 'debug', 'drives', 'exports', 'packs']);
+    expect(names(s), ['csv', 'debug', 'drives', 'exports', 'packs', 'terminal']);
     expect(tree(s).values.expand((x) => x), isEmpty);
     expect(tree(e), full, reason: 'old files untouched');
   });
@@ -611,6 +612,7 @@ void main() {
       DataKind.debug: (0, 0),
       DataKind.exports: (0, 0),
       DataKind.packs: (1, 1),
+      DataKind.terminal: (0, 0),
     });
     expect(await f.freeBytes(), greaterThan(0));
   });

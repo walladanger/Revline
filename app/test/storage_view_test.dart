@@ -176,7 +176,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('exportAll:go')));
       await tester.pumpAndSettle();
-      expect(exporter.allInclude, {DataKind.drives, DataKind.debug});
+      expect(exporter.allInclude, {DataKind.drives, DataKind.debug, DataKind.terminal});
     });
   });
 
