@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.revline" "\0"
-            VALUE "FileDescription", "revline" "\0"
+            VALUE "CompanyName", "Revline" "\0"
+            VALUE "FileDescription", "Revline" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "revline" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.revline. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Revline. All rights reserved." "\0"
             VALUE "OriginalFilename", "revline.exe" "\0"
-            VALUE "ProductName", "revline" "\0"
+            VALUE "ProductName", "Revline" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

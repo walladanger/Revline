@@ -58,6 +58,15 @@ jobs:
       - name: Build
         working-directory: app
         run: flutter build windows --release
+      # Flutter's output needs the Visual C++ runtime; put it beside revline.exe
+      # (app-local), so the zip and Setup work on a PC that has never had it.
+      - name: Visual C++ runtime beside the app
+        shell: pwsh
+        run: |
+          $dest = 'app/build/windows/x64/runner/Release'
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item (Join-Path $env:WINDIR "System32/$dll") $dest
+          }
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath Revline-windows-x64.zip
@@ -65,6 +74,27 @@ jobs:
         with:
           name: Revline-windows-x64
           path: Revline-windows-x64.zip
+      # Setup.exe (Inno Setup 6): per-user install with Start-menu entry and
+      # uninstaller; a newer Setup installs over the old one.
+      - name: Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          $v = ((Get-Content app/pubspec.yaml | Select-String '^version:\s*(\S+)').Matches[0].Groups[1].Value)
+          $name, $build = $v -split '\+'
+          $nums = ($name -split '[-.]' | Where-Object { $_ -match '^\d+$' } | Select-Object -First 3)
+          $file = (@($nums) + @('0', '0', '0') | Select-Object -First 3) -join '.'
+          if (-not $build) { $build = '0' }
+          & $iscc "/DAppVersion=$name" "/DFileVersion=$file.$build" `
+            "/DBuildDir=$PWD\app\build\windows\x64\runner\Release" "/DOutDir=$PWD\installer" `
+            app\windows\installer\revline.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          Get-ChildItem installer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Revline-windows-setup
+          path: installer/Revline-Setup-*.exe
 
   linux:
     needs: test
