@@ -66,6 +66,38 @@ const vagUdsModules = <UdsModule>[
   UdsModule('77', 'Telephone', 0x76B, 0x7D5),
 ];
 
+/// VW control-module designations (Jxxx / Gxx / Exx / Rxxx) to their
+/// conventional names. Recovered from the `libVag.so` symbol catalogue
+/// (module prefixes of 63,638 exported functions); "known" entries are the
+/// well-established VW designations, "inferred" ones are best-effort and may
+/// need verification against a workshop manual.
+const vagModuleNames = <String, String>{
+  'J104': 'Brake electronics (ABS/ESC)',
+  'J136': 'Seat/mirror memory',
+  'J197': 'Level control (suspension)',
+  'J217': 'Automatic transmission',
+  'J255': 'A/C control',
+  'J285': 'Instrument cluster',
+  'J338': 'Throttle valve control',
+  'J364': 'Auxiliary heater',
+  'J500': 'Power steering',
+  'J518': 'Access/start authorisation (KESSY)',
+  'J519': 'Body control module (BCM)',
+  'J527': 'Steering column electronics',
+  'J533': 'Diagnostic gateway',
+  'J539': 'Brake booster',
+  'J623': 'Engine control unit',
+  'J743': 'Mechatronic (DSG gearbox)',
+  'J745': 'Headlight range control',
+  'J775': 'Head-up display / systems',
+  'J794': 'Infotainment display/control',
+  'J840': 'Battery control',
+  'J979': 'Sensor electronics',
+  'G85': 'Steering angle sensor',
+  'E87': 'A/C operating display',
+  'R242': 'Tyre pressure monitor antenna',
+};
+
 /// A VW-group module reached over VW TP2.0 (KWP2000 on CAN): the tester opens
 /// a channel by sending `<logical> C0 …` on 0x200, the module answers on
 /// 0x200 + [logical] with the channel ids to use.

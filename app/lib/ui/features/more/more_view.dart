@@ -1,11 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../shell.dart';
 
-/// Phone overflow page: an icon-tile grid (OBDeleven style).
+/// Phone overflow page: an icon-tile grid.
 class MoreView extends StatelessWidget {
   const MoreView({super.key});
 
@@ -44,6 +47,28 @@ class MoreView extends StatelessWidget {
         tile(Section.service, 'Service functions', sub: 'Resets, EPB, battery'),
         tile(Section.terminal, 'Terminal', sub: 'Raw AT/OBD console'),
       ]),
+      const SizedBox(height: 10),
+      RevCard(
+        onTap: () async {
+          final v = context.read<VehicleRepository>();
+          await Clipboard.setData(ClipboardData(text: v.diagnosticsReport()));
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Diagnostics copied — paste it to support')),
+            );
+          }
+        },
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(children: [
+          Icon(Icons.bug_report_rounded, color: t.muted, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text('Copy diagnostics',
+                style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+          ),
+          Text('for support', style: TextStyle(color: t.muted, fontSize: 12)),
+        ]),
+      ),
       const SectionLabel('Driving'),
       grid([
         tile(Section.drives, 'Drives', sub: 'Recorded drives & history'),

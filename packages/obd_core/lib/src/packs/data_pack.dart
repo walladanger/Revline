@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import '../care/service_schedule.dart';
 import '../uds/service_function.dart';
+import 'pack_screen.dart';
 
 const packFormat = 'revline-pack';
 const packIndexFormat = 'revline-pack-index';
@@ -152,6 +153,9 @@ class DataPack {
         _coding = [for (final r in (j['coding'] as List? ?? const [])) r as List],
         _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List],
         _specs = [for (final r in (j['specs'] as List? ?? const [])) r as List],
+        modules = [for (final r in (j['modules'] as List? ?? const [])) r as List],
+        basicSettings = [for (final r in (j['basic_settings'] as List? ?? const [])) r as List],
+        screens = _screenMap(j['screens']),
         services = [
           for (final r in (j['service'] as List? ?? const []))
             if (r is Map<String, dynamic>) ServiceFunction.fromJson(r)
@@ -164,6 +168,15 @@ class DataPack {
           for (final r in (j['maintenance'] as List? ?? const []))
             if (r is Map<String, dynamic>) PackMaintenanceItem.fromJson(r)
         ];
+
+  static Map<String, PackScreen> _screenMap(Object? rows) {
+    final out = <String, PackScreen>{};
+    for (final r in (rows as List? ?? const [])) {
+      final s = PackScreen.fromJson(r as Map<String, dynamic>);
+      out[s.id] = s;
+    }
+    return out;
+  }
 
   static Map<String, List<List>> _modelMap(Object? rows) {
     final out = <String, List<List>>{};
@@ -181,6 +194,15 @@ class DataPack {
 
   /// Manual-derived specifications: [topic, item, value, source].
   final List<List> _specs;
+
+  /// Control-module rows `[jxxx, name, diagAddress, canTx, canRx, confidence]`.
+  final List<List> modules;
+
+  /// Basic-setting routine rows `[uNameId, displayName]`.
+  final List<List> basicSettings;
+
+  /// Pack-defined screens by id.
+  final Map<String, PackScreen> screens;
 
   /// Scripted service functions (EPB, service reset, battery …).
   final List<ServiceFunction> services;
