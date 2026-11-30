@@ -17,12 +17,14 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final settings = SettingsRepository(prefs);
     final vehicle = VehicleRepository();
+    final care = CareRepository(prefs, imperial: true);
     await tester.binding.setSurfaceSize(const Size(1280, 900));
 
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
-        ChangeNotifierProvider(create: (_) => CareRepository(prefs, imperial: true)),
+        ChangeNotifierProvider.value(value: care),
+        ChangeNotifierProvider.value(value: care.garage),
         ChangeNotifierProvider(create: (_) => LinkRepository()),
         ChangeNotifierProvider.value(value: vehicle),
         ChangeNotifierProvider.value(value: PackRepository(prefs)),

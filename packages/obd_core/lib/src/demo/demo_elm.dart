@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../transport.dart';
+import 'tp20_sim.dart';
 
 /// A software ELM327 v2.2 on an ISO 15765-4 CAN 11/500 bus with a simulated
 /// petrol turbo engine (ECM 7E8) and a transmission module (TCM 7E9).
@@ -31,6 +32,32 @@ class DemoElm327 {
   /// Request header set with ATSH (7DF = functional OBD broadcast).
   String txHeader = '7DF';
 
+  /// `ATCAF0`: raw CAN, one frame per command line (VW TP2.0 needs it).
+  bool autoFormat = true;
+
+  /// Receive filter from `ATCRA` or `ATCF` + `ATCM` (null = no filter).
+  int? _filterId;
+  int _filterMask = 0x7FF;
+
+  /// `ATR0`: send without waiting for answers.
+  bool responses = true;
+
+  /// `ATV1`: raw frames go out with their own length. Off (the default), the
+  /// ISO 15765 protocols pad every frame to 8 bytes, as the real chip does.
+  bool variableDlc = false;
+
+  /// `ATCFC1` (default): an ISO-TP flow control after every received frame
+  /// whose first nibble is 1 (an ISO-TP first frame), also with `ATCAF0`.
+  bool flowControl = true;
+
+  /// Flow controls the chip would have put on the bus in raw mode (a TP2.0
+  /// module can take one for a data frame). Not sent to the simulated bus.
+  int flowControlsSent = 0;
+
+  /// The demo car's older modules, reached over VW TP2.0 on raw CAN (demo
+  /// identifiers). Tests can swap in other modules.
+  Tp20SimBus tp20Bus = Tp20SimBus(demoTp20Modules());
+
   /// Simulated VW-group UDS control modules: request id → (response id, data).
   static const udsModules = <String, _DemoModule>{
     '7E0': _DemoModule('7E8', '06J906027DN', '8270', 'H13', 'MED17.5.2', '0100250A2D07600000', [(0x01, 0x71, 0x00, 0x09), (0x04, 0x20, 0x00, 0x08)]),
@@ -40,7 +67,54 @@ class DemoElm327 {
     '714': _DemoModule('77E', '3AA920870B', '0207', 'H08', 'KOMBI', '0D1F0400E0', []),
     '710': _DemoModule('77A', '7N0907530', '1204', 'H07', 'J533 Gateway', '', []),
     '70E': _DemoModule('778', '3AA937049C', '0262', 'H52', 'BCM PQ46', '18A00A042C0D0480', [(0x90, 0x52, 0x13, 0x08)]),
+    '752': _DemoModule('7BC', '3AA907801A', '0410', 'H11', 'EPB PQ46', '', []),
   };
+
+  /// Demo-only: switch the simulated engine off so service functions can run.
+  /// With the engine off the car coasts to a stop and RPM reads 0.
+  bool engineRunning = true;
+
+  /// Demo/test only: force the battery voltage ATRV reports (null = simulated).
+  double? batteryVoltsOverride;
+
+  // ── Clone quirks, for tests (all off = a well-behaved v2.2) ──
+
+  /// Ignition off: the adapter answers AT commands, the car answers nothing
+  /// ("SEARCHING..." then "UNABLE TO CONNECT").
+  bool ignitionOn = true;
+
+  /// The next N non-empty commands get no answer at all, not even a prompt,
+  /// like a clone that swallows the first ATZ after power-up.
+  int muteReplies = 0;
+
+  /// AT commands (without the "AT", e.g. "M0") this clone answers with `?`.
+  final rejectAt = <String>{};
+
+  /// Commands (e.g. "ATAL" or "0100") answered with STOPPED the first time.
+  final stopOnce = <String>{};
+
+  /// Every AT command the adapter received, in order (test inspection).
+  final atLog = <String>[];
+
+  /// Brown-out: the chip restarts on its own and forgets every setting.
+  void simulateReset() {
+    txHeader = '7DF';
+    _rawDefaults();
+    _sessions.clear();
+    echo = true;
+    linefeeds = false;
+    spaces = true;
+    headers = false;
+  }
+
+  // Simulated service state (demo identifiers, not real VW values).
+  final _sessions = <String, int>{}; // module tx → active UDS session
+  int oilServiceKm = 640;
+  int inspectionKm = 2150;
+  String epbState = 'closed';
+  List<int> batteryData = [0x01, 0x3C, 0x00]; // type 01, 60 Ah
+  bool throttleAdapted = false;
+  final _routineDone = <String>{};
 
   // Simulated vehicle state.
   double _speed = 0; // km/h
@@ -56,6 +130,7 @@ class DemoElm327 {
 
   /// Throttle follows a repeating 40 s drive cycle: idle → pull → cruise → WOT → coast.
   double get throttle {
+    if (!engineRunning) return 0;
     final p = _t % 40;
     final wobble = 2 * math.sin(_t * 1.7);
     if (p < 5) return 0;
@@ -85,6 +160,7 @@ class DemoElm327 {
   }
 
   double get rpm {
+    if (!engineRunning) return 0;
     if (_speed < 3) return 780 + 20 * math.sin(_t * 3);
     const ratios = [0, 115.0, 64.0, 43.0, 33.0, 26.5, 22.0];
     return (_speed * ratios[_gear]).clamp(900, 6800);
@@ -104,12 +180,55 @@ class DemoElm327 {
     final eol = linefeeds ? '\r\n' : '\r';
     final echoed = echo ? '$rawCmd$eol' : '';
     if (cmd.isEmpty) return echoed;
-    if (cmd.startsWith('AT')) return echoed + _at(cmd.substring(2)) + eol;
+    if (cmd.startsWith('AT')) atLog.add(cmd);
+    if (stopOnce.remove(cmd)) return '${echoed}STOPPED$eol';
+    if (cmd.startsWith('AT')) {
+      if (rejectAt.contains(cmd.substring(2))) return '$echoed?$eol';
+      return echoed + _at(cmd.substring(2)) + eol;
+    }
     if (cmd.startsWith('ST')) return '$echoed?$eol'; // not an STN chip
     if (!RegExp(r'^[0-9A-F]+$').hasMatch(cmd) || cmd.length < 2) return '$echoed?$eol';
+    if (!ignitionOn) return '${echoed}SEARCHING...${eol}UNABLE TO CONNECT$eol';
+    if (!autoFormat) {
+      final lines = _raw(cmd);
+      if (!responses) return echoed;
+      if (lines.isEmpty) return '${echoed}NO DATA$eol';
+      return echoed + lines.join(eol) + eol;
+    }
     final frames = _obd(cmd);
     if (frames.isEmpty) return '${echoed}NO DATA$eol';
     return echoed + frames.join(eol) + eol;
+  }
+
+  void _rawDefaults() {
+    autoFormat = true;
+    _filterId = null;
+    _filterMask = 0x7FF;
+    responses = true;
+    variableDlc = false;
+    flowControl = true;
+  }
+
+  /// One raw CAN frame (ATCAF0): the TP2.0 modules answer; lines as an
+  /// ELM327 prints them, filtered like ATCRA / ATCF+ATCM.
+  List<String> _raw(String cmd) {
+    if (cmd.length.isOdd || cmd.length > 16) return const [];
+    final data = [for (var i = 0; i < cmd.length; i += 2) int.parse(cmd.substring(i, i + 2), radix: 16)];
+    if (!variableDlc) data.addAll(List.filled(8 - data.length, 0x00));
+    final id = int.tryParse(txHeader, radix: 16) ?? 0x7DF;
+    final out = <String>[];
+    for (final f in tp20Bus.send(CanFrame(id, data))) {
+      if (_filterId != null && (f.id & _filterMask) != (_filterId! & _filterMask)) continue;
+      if (flowControl && f.data.isNotEmpty && f.data[0] >> 4 == 1) flowControlsSent++;
+      final hex = [for (final b in f.data) b.toRadixString(16).toUpperCase().padLeft(2, '0')];
+      final idText = f.id.toRadixString(16).toUpperCase().padLeft(3, '0');
+      if (!headers) {
+        out.add(hex.join(spaces ? ' ' : ''));
+      } else {
+        out.add(spaces ? '$idText ${hex.join(' ')}' : '$idText${hex.join()}');
+      }
+    }
+    return out;
   }
 
   String _at(String c) {
@@ -117,9 +236,51 @@ class DemoElm327 {
       txHeader = c.substring(2);
       return 'OK';
     }
+    if (c.startsWith('CRA')) {
+      final v = c.substring(3);
+      if (v.isEmpty) {
+        _filterId = null;
+      } else if (v.contains('X')) {
+        _filterId = int.parse(v.replaceAll('X', '0'), radix: 16);
+        _filterMask = int.parse([for (final ch in v.split('')) ch == 'X' ? '0' : 'F'].join(), radix: 16) & 0x7FF;
+      } else {
+        _filterId = int.parse(v, radix: 16);
+        _filterMask = 0x7FF;
+      }
+      return 'OK';
+    }
+    if (c.startsWith('CF') && c.length > 2 && !c.startsWith('CFC')) {
+      _filterId = int.tryParse(c.substring(2), radix: 16);
+      return 'OK';
+    }
+    if (c.startsWith('CM') && c.length > 2) {
+      _filterMask = (int.tryParse(c.substring(2), radix: 16) ?? 0x7FF) & 0x7FF;
+      return 'OK';
+    }
     switch (c) {
+      case 'CAF0':
+        autoFormat = false;
+      case 'CAF1':
+        autoFormat = true;
+      case 'V0':
+        variableDlc = false;
+      case 'V1':
+        variableDlc = true;
+      case 'CFC0':
+        flowControl = false;
+      case 'CFC1':
+        flowControl = true;
+      case 'R0':
+        responses = false;
+      case 'R1':
+        responses = true;
+      case 'AR':
+        _filterId = null;
+        _filterMask = 0x7FF;
       case 'Z':
         txHeader = '7DF';
+        _rawDefaults();
+        _sessions.clear();
         echo = true;
         linefeeds = false;
         spaces = true;
@@ -127,13 +288,20 @@ class DemoElm327 {
         return '\rELM327 v2.2';
       case 'WS':
         return 'ELM327 v2.2';
+      case 'D': // all settings back to defaults (echo on, spaces on, headers off)
+        _rawDefaults();
+        echo = true;
+        spaces = true;
+        headers = false;
+        linefeeds = false;
       case 'I':
         return 'ELM327 v2.2';
       case '@1':
         return 'EFI Demo ECU';
       case 'IGN':
-        return rpm > 0 ? 'ON' : 'OFF';
+        return ignitionOn && rpm > 0 ? 'ON' : 'OFF';
       case 'RV':
+        if (batteryVoltsOverride != null) return '${batteryVoltsOverride!.toStringAsFixed(1)}V';
         return '${rpm > 500 ? (14.0 + 0.1 * math.sin(_t)).toStringAsFixed(1) : '12.6'}V';
       case 'DP':
         return 'AUTO, ISO 15765-4 (CAN 11/500)';
@@ -165,7 +333,7 @@ class DemoElm327 {
   List<String> _obd(String cmd) {
     final mode = cmd.substring(0, 2);
     final uds = udsModules[txHeader];
-    if (txHeader != '7DF' && (mode == '22' || mode == '19' || mode == '3E')) {
+    if (txHeader != '7DF' && const {'10', '22', '19', '2E', '31', '3E'}.contains(mode)) {
       if (uds == null) return const []; // nothing at this address
       return _udsReply(uds, cmd);
     }
@@ -320,7 +488,63 @@ class DemoElm327 {
   List<String> _udsReply(_DemoModule m, String cmd) {
     List<int> ascii(String s) => s.codeUnits;
     List<int> hex(String s) => [for (var i = 0; i + 1 < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)];
+    List<int> u16(int v) => [(v >> 8) & 0xFF, v & 0xFF];
+    List<String> neg(int sid, int nrc) => _isoTp(m.rx, [0x7F, sid, nrc]);
+    final extended = (_sessions[txHeader] ?? 1) == 3;
+    final parked = rpm < 50 && _speed < 1;
     if (cmd.startsWith('3E')) return _isoTp(m.rx, [0x7E, 0x00]);
+    if (cmd.startsWith('10')) {
+      if (cmd.length < 4) return neg(0x10, 0x13);
+      final sub = int.parse(cmd.substring(2, 4), radix: 16);
+      if (sub != 1 && sub != 3) return neg(0x10, 0x12);
+      _sessions[txHeader] = sub;
+      return _isoTp(m.rx, [0x50, sub, 0x00, 0x32, 0x01, 0xF4]);
+    }
+    if (cmd.startsWith('2E')) {
+      if (cmd.length < 8) return neg(0x2E, 0x13);
+      if (!extended) return neg(0x2E, 0x7F);
+      if (!parked) return neg(0x2E, 0x22);
+      final did = cmd.substring(2, 6);
+      final body = hex(cmd.substring(6));
+      switch ((txHeader, did)) {
+        case ('714', '2203'):
+          oilServiceKm = 15000;
+        case ('714', '2204'):
+          inspectionKm = 30000;
+        case ('710', '04F2'):
+          if (body.length != 3) return neg(0x2E, 0x13);
+          batteryData = body;
+        default:
+          return neg(0x2E, 0x31);
+      }
+      return _isoTp(m.rx, [0x6E, ...hex(did)]);
+    }
+    if (cmd.startsWith('31')) {
+      if (cmd.length < 8) return neg(0x31, 0x13);
+      if (!extended) return neg(0x31, 0x7F);
+      final sub = cmd.substring(2, 4);
+      final rid = cmd.substring(4, 8);
+      final key = '$txHeader:$rid';
+      final known = const {'752:0320', '752:0321', '7E0:0060'}.contains(key);
+      if (!known) return neg(0x31, 0x31);
+      if (sub == '03') {
+        if (!_routineDone.contains(key)) return neg(0x31, 0x24);
+        return _isoTp(m.rx, [0x71, 0x03, ...hex(rid), 0x00]); // 00 = completed OK
+      }
+      if (sub != '01') return neg(0x31, 0x12);
+      if (!parked) return neg(0x31, 0x22);
+      switch (key) {
+        case '752:0320':
+          epbState = 'open';
+        case '752:0321':
+          epbState = 'closed';
+        case '7E0:0060':
+          throttleAdapted = true;
+      }
+      _routineDone.add(key);
+      // The motors take a moment: answer "response pending" first, like a real module.
+      return [...neg(0x31, 0x78), ..._isoTp(m.rx, [0x71, 0x01, ...hex(rid)])];
+    }
     if (cmd.startsWith('19')) {
       return _isoTp(m.rx, [0x59, 0x02, 0xFF, for (final d in m.dtcs) ...[d.$1, d.$2, d.$3, d.$4]]);
     }
@@ -331,6 +555,9 @@ class DemoElm327 {
       'F191' => ascii(m.hw),
       'F197' => ascii(m.name),
       '0600' => m.coding.isEmpty ? null : hex(m.coding),
+      '2203' when txHeader == '714' => u16(oilServiceKm),
+      '2204' when txHeader == '714' => u16(inspectionKm),
+      '04F2' when txHeader == '710' => batteryData,
       _ => null,
     };
     if (data == null) return _isoTp(m.rx, [0x7F, 0x22, 0x31]); // requestOutOfRange
@@ -431,6 +658,10 @@ class DemoTransport implements ObdTransport {
       if (b == 0x0D) {
         final cmd = _line.toString();
         _line.clear();
+        if (cmd.trim().isNotEmpty && elm.muteReplies > 0) {
+          elm.muteReplies--;
+          continue;
+        }
         final reply = elm.handle(cmd);
         final wait = cmd.toUpperCase().startsWith('ATZ') ? latency * 6 : latency;
         Future<void>.delayed(wait, () {

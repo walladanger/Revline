@@ -1,114 +1,89 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Odometer + maintenance schedule. Stored in km; displayed in the user's unit.
+import '../models/garage_car.dart';
+import 'garage_repository.dart';
+
+/// Odometer + maintenance schedule of the **loaded** garage car. Stored in km;
+/// displayed in the user's unit. Every car keeps its own Care in the garage;
+/// this follows whichever car is loaded.
+///
+/// With an empty garage it shows the default schedule, and the first change
+/// makes a "My car" placeholder that the first connected car takes over.
 class CareRepository extends ChangeNotifier {
-  CareRepository(this._prefs, {bool imperial = false}) : _imperial = imperial {  // ignore: prefer_initializing_formals
-    items = _defaults();
-    _load();
+  CareRepository(SharedPreferences prefs, {bool imperial = false, GarageRepository? garage})
+      : _imperial = imperial,
+        garage = garage ?? GarageRepository(prefs, imperial: imperial) {
+    this.garage.addListener(notifyListeners);
   }
 
   final bool _imperial;
+  final GarageRepository garage;
 
-  /// US owners think in round miles; metric owners in round km.
-  List<ServiceItem> _defaults() {
-    if (!_imperial) return defaultServiceItems();
-    double mi(double m) => m * kmPerMile;
-    return [
-      ServiceItem(id: 'oil', name: 'Engine oil & filter', intervalKm: mi(5000), intervalMonths: 6),
-      ServiceItem(id: 'air', name: 'Engine air filter', intervalKm: mi(15000)),
-      ServiceItem(id: 'cabin', name: 'Cabin filter', intervalKm: mi(15000), intervalMonths: 12),
-      ServiceItem(id: 'rotate', name: 'Tire rotation', intervalKm: mi(5000)),
-      ServiceItem(id: 'plugs', name: 'Spark plugs', intervalKm: mi(60000), intervalMonths: 72),
-      const ServiceItem(id: 'brakefluid', name: 'Brake fluid', intervalMonths: 24),
-      ServiceItem(id: 'trans', name: 'Transmission fluid', intervalKm: mi(60000)),
-      ServiceItem(id: 'coolant', name: 'Coolant', intervalKm: mi(100000), intervalMonths: 60),
-    ];
+  @override
+  void dispose() {
+    garage.removeListener(notifyListeners);
+    super.dispose();
   }
 
-  final SharedPreferences _prefs;
+  GarageCar? get car => garage.loaded;
+  CarCare? get _care => garage.loaded?.care;
 
-  double? odometerKm;
-  DateTime? odometerUpdated;
-  String odometerSource = '';
-  List<ServiceItem> items = const [];
-  String? loadError;
+  /// The loaded car's Care, making the placeholder car when needed.
+  CarCare _writable() => garage.ensureLoaded().care;
 
-  void _load() {
-    odometerKm = _prefs.getDouble('odoKm');
-    final u = _prefs.getString('odoAt');
-    odometerUpdated = u == null ? null : DateTime.tryParse(u);
-    odometerSource = _prefs.getString('odoSrc') ?? '';
-    final raw = _prefs.getString('careItems');
-    if (raw != null) {
-      try {
-        items = [for (final j in jsonDecode(raw) as List) ServiceItem.fromJson(j as Map<String, Object?>)];
-      } catch (e) {
-        // Don't silently reset the user's history: keep the raw copy.
-        _prefs.setString('careItems.corrupt', raw);
-        loadError = 'Your saved schedule could not be read; defaults restored (backup kept).';
-      }
-    }
-  }
+  double? get odometerKm => _care?.odometerKm;
+  DateTime? get odometerUpdated => _care?.odometerUpdated;
+  String get odometerSource => _care?.odometerSource ?? '';
+  List<ServiceItem> get items => _care?.items ?? defaultCareItems(imperial: _imperial);
+  String? get loadError => garage.loadError;
 
-  void _save() {
-    _prefs.setString('careItems', jsonEncode([for (final i in items) i.toJson()]));
-  }
-
-  List<(ServiceItem, ServiceStatus)> get sorted {
-    final now = DateTime.now();
-    final list = [for (final i in items) (i, evaluateService(i, odometerKm: odometerKm, now: now))];
-    int rank((ServiceItem, ServiceStatus) x) => x.$2.state == ServiceState.unknown ? 1 : 0;
-    list.sort((a, b) {
-      final r = rank(a) - rank(b);
-      if (r != 0) return r;
-      return a.$2.remainingFraction.compareTo(b.$2.remainingFraction);
-    });
-    return list;
-  }
+  List<(ServiceItem, ServiceStatus)> get sorted => (_care ?? CarCare(items: items)).sorted();
 
   int get attentionCount =>
       sorted.where((x) => x.$2.state == ServiceState.overdue || x.$2.state == ServiceState.dueSoon).length;
 
   void setOdometer(double km, {String source = 'manual'}) {
-    odometerKm = km;
-    odometerUpdated = DateTime.now();
-    odometerSource = source;
-    _prefs.setDouble('odoKm', km);
-    _prefs.setString('odoAt', odometerUpdated!.toIso8601String());
-    _prefs.setString('odoSrc', source);
-    notifyListeners();
+    _writable()
+      ..odometerKm = km
+      ..odometerUpdated = DateTime.now()
+      ..odometerSource = source;
+    garage.changed();
   }
 
-  /// Distance integrated from vehicle speed while connected.
+  /// Distance integrated from vehicle speed while connected. Goes to the
+  /// connected car, which may not be the loaded one.
   double _pendingKm = 0;
   void addDrivenKm(double km) {
-    if (odometerKm == null || km <= 0) return;
+    final c = garage.connected ?? garage.loaded;
+    if (c == null || c.care.odometerKm == null || km <= 0) return;
     _pendingKm += km;
     if (_pendingKm >= 0.1) {
-      setOdometer(odometerKm! + _pendingKm, source: 'trip');
+      c.care
+        ..odometerKm = c.care.odometerKm! + _pendingKm
+        ..odometerUpdated = DateTime.now()
+        ..odometerSource = 'trip';
       _pendingKm = 0;
+      garage.changed();
     }
   }
 
   void upsert(ServiceItem item) {
-    final i = items.indexWhere((x) => x.id == item.id);
+    final care = _writable();
+    final i = care.items.indexWhere((x) => x.id == item.id);
     if (i >= 0) {
-      items = [...items]..[i] = item;
+      care.items = [...care.items]..[i] = item;
     } else {
-      items = [...items, item];
+      care.items = [...care.items, item];
     }
-    _save();
-    notifyListeners();
+    garage.changed();
   }
 
   void remove(String id) {
-    items = items.where((x) => x.id != id).toList();
-    _save();
-    notifyListeners();
+    final care = _writable();
+    care.items = care.items.where((x) => x.id != id).toList();
+    garage.changed();
   }
 
   void recordService(String id, {required double? km, required DateTime date}) {
@@ -117,9 +92,42 @@ class CareRepository extends ChangeNotifier {
     upsert(items[i].copyWith(lastKm: km, lastDate: date));
   }
 
+  /// Name of the manufacturer schedule last applied from a data pack.
+  String get scheduleSource => _care?.scheduleSource ?? '';
+
+  /// Merge a manufacturer schedule: matching ids get the manual's interval and
+  /// name but keep their service history; new items are added; the owner's
+  /// own items are left alone.
+  void applySchedule(List<ServiceItem> schedule, {required String label}) {
+    final care = _writable();
+    final next = [...care.items];
+    for (final s in schedule) {
+      final i = next.indexWhere((x) => x.id == s.id);
+      if (i >= 0) {
+        final old = next[i];
+        next[i] = ServiceItem(
+          id: s.id,
+          name: s.name,
+          intervalKm: s.intervalKm,
+          intervalMonths: s.intervalMonths,
+          lastKm: old.lastKm,
+          lastDate: old.lastDate,
+          notes: s.notes,
+        );
+      } else {
+        next.add(s);
+      }
+    }
+    care
+      ..items = next
+      ..scheduleSource = label;
+    garage.changed();
+  }
+
   void resetDefaults() {
-    items = _defaults();
-    _save();
-    notifyListeners();
+    _writable()
+      ..scheduleSource = ''
+      ..items = defaultCareItems(imperial: _imperial);
+    garage.changed();
   }
 }

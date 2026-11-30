@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB serial chips used in OBD adapters and KKL cables. Android offers to
+     open Revline when one of these is plugged in. -->
+<resources>
+    <!-- FTDI (OBDLink SX/EX, KKL 409.1, many ELM327 USB) -->
+    <usb-device vendor-id="1027" />
+    <!-- WCH CH340 / CH341 / CH9102 -->
+    <usb-device vendor-id="6790" />
+    <!-- Silicon Labs CP210x -->
+    <usb-device vendor-id="4292" />
+    <!-- Prolific PL2303 -->
+    <usb-device vendor-id="1659" />
+</resources>

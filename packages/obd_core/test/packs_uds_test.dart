@@ -62,6 +62,23 @@ void main() {
       expect(p.count(RefKind.models), 2);
     });
 
+    test('Audi model codes (4th column = brand) resolve from the VIN', () {
+      final p = DataPack.parse(jsonEncode({
+        'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'vag', 'make': 'VAG', 'version': '1', 'wmi': ['WVW', 'WAU', 'WA1']},
+        'models': [
+          ['AN', 'CC (USA/CAN)', 2012, 'Volkswagen'],
+          ['FR', 'A5 / S5 (8T)', null, 'Audi'],
+          ['8T', 'A5 / S5 (8T)', null, 'Audi'],
+          ['FY', 'Q5 / SQ5 / Q5 Sportback (FY)', null, 'Audi'],
+        ],
+      }));
+      expect(p.modelsForVin('WAULFAFR4EA054648'), ['A5 / S5 (8T)'], reason: "the owner's 2014 A5 (US code FR)");
+      expect(p.modelsForVin('WAUZZZ8T9EA000000'), ['A5 / S5 (8T)'], reason: 'European VIN, ROW code 8T');
+      expect(p.modelsForVin('WA1BNAFY0K2000000'), ['Q5 / SQ5 / Q5 Sportback (FY)']);
+      expect(p.modelsForVin('WVWBN7AN7EE512345'), ['CC (USA/CAN) (2012 >)']);
+      expect(p.search(RefKind.models, 'A5').first.detail, 'Model code FR · Audi');
+    });
+
     test('rejects foreign or future files', () {
       expect(() => DataPack.parse('{"meta":{"format":"other"}}'), throwsA(isA<PackFormatException>()));
       expect(() => DataPack.parse('{"meta":{"format":"revline-pack","schema":99}}'), throwsA(isA<PackFormatException>()));
@@ -110,10 +127,22 @@ void main() {
       await client.connect();
       final seen = <int>[];
       final res = await scanUdsModules(client.session, onProgress: (done, total, _) => seen.add(done));
-      expect(seen.last, vagUdsModules.length);
+      expect(seen.last, vagScanAddresses().length);
+      expect(res.map((r) => r.module.address), vagScanAddresses(), reason: 'address order');
       final found = {for (final r in res.where((r) => r.present)) r.module.address: r};
       expect(found.keys, containsAll(['01', '02', '03', '09', '15', '17', '19']));
       expect(found.containsKey('5F'), isFalse);
+      // the demo car's older modules answer over VW TP2.0 only
+      expect([for (final r in found.values) if (r.transport == 'TP2.0') r.module.address], ['44', '46', '61']);
+      expect(found['44']!.partNumber, '1K0909144M');
+      expect(found['44']!.systemName, 'J500 APA-BS KL.070');
+      expect(found['44']!.channel, '7A8 → 300');
+      expect(found['61']!.partNumber, '7N0907534', reason: 'from 22 F187 after 1A 9B was refused');
+      final comfort = found['46']!;
+      expect(comfort.dtcs.single.code, '01504');
+      expect(comfort.dtcs.single.kwp, isTrue);
+      expect(comfort.dtcs.single.statusText, 'Stored, not present now · status 0x23');
+      expect(comfort.dtcs.single.failureType, 'Fault type 3');
       final engine = found['01']!;
       expect(engine.partNumber, '06J906027DN');
       expect(engine.systemName, 'MED17.5.2');

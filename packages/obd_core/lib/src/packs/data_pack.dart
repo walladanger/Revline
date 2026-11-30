@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import '../care/service_schedule.dart';
+import '../uds/service_function.dart';
 import 'pack_screen.dart';
 
 const packFormat = 'revline-pack';
@@ -116,7 +118,7 @@ class PackIndex {
   }
 }
 
-enum RefKind { codes, adaptations, outputTests, coding, models, formulas }
+enum RefKind { codes, adaptations, outputTests, coding, models, formulas, specs }
 
 extension RefKindX on RefKind {
   String get label => switch (this) {
@@ -126,7 +128,12 @@ extension RefKindX on RefKind {
         RefKind.coding => 'Coding',
         RefKind.models => 'Models',
         RefKind.formulas => 'Formulas',
+        RefKind.specs => 'Specs',
       };
+
+  /// Shown in the reference browser. Specs stay in the pack (and in [DataPack.search]) but
+  /// Revline is not a workshop manual, so they are not listed (Warwick, 2026-11-27).
+  bool get browsable => this != RefKind.specs;
 }
 
 class RefHit {
@@ -145,9 +152,22 @@ class DataPack {
         _actuator = [for (final r in (j['actuator'] as List? ?? const [])) r as List],
         _coding = [for (final r in (j['coding'] as List? ?? const [])) r as List],
         _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List],
+        _specs = [for (final r in (j['specs'] as List? ?? const [])) r as List],
         modules = [for (final r in (j['modules'] as List? ?? const [])) r as List],
         basicSettings = [for (final r in (j['basic_settings'] as List? ?? const [])) r as List],
-        screens = _screenMap(j['screens']);
+        screens = _screenMap(j['screens']),
+        services = [
+          for (final r in (j['service'] as List? ?? const []))
+            if (r is Map<String, dynamic>) ServiceFunction.fromJson(r)
+        ],
+        guides = [
+          for (final r in (j['guides'] as List? ?? const []))
+            if (r is Map<String, dynamic>) ServiceGuide.fromJson(r)
+        ],
+        maintenance = [
+          for (final r in (j['maintenance'] as List? ?? const []))
+            if (r is Map<String, dynamic>) PackMaintenanceItem.fromJson(r)
+        ];
 
   static Map<String, PackScreen> _screenMap(Object? rows) {
     final out = <String, PackScreen>{};
@@ -172,6 +192,9 @@ class DataPack {
   final Map<String, List<List>> _models;
   final List<List> _adaptation, _actuator, _coding, _formulas;
 
+  /// Manual-derived specifications: [topic, item, value, source].
+  final List<List> _specs;
+
   /// Control-module rows `[jxxx, name, diagAddress, canTx, canRx, confidence]`.
   final List<List> modules;
 
@@ -180,6 +203,26 @@ class DataPack {
 
   /// Pack-defined screens by id.
   final Map<String, PackScreen> screens;
+
+  /// Scripted service functions (EPB, service reset, battery …).
+  final List<ServiceFunction> services;
+
+  /// Workshop-manual instructions keyed to a service slot or topic.
+  final List<ServiceGuide> guides;
+
+  /// Verified procedures for [slot] that apply to [vin].
+  List<ServiceFunction> servicesFor(String slot, String? vin) =>
+      [for (final f in services) if (f.slot == slot && f.appliesToVin(vin)) f];
+
+  /// Manual notes for [slot] written for this car's model ([vin] chars 7–8); none without a VIN
+  /// when the note is model-specific.
+  List<ServiceGuide> guidesFor(String slot, String? vin) =>
+      [for (final g in guides) if (g.slot == slot && g.appliesToVin(vin)) g];
+
+  /// Manufacturer maintenance schedule entries (from the owner's manuals).
+  final List<PackMaintenanceItem> maintenance;
+
+  List<PackMaintenanceItem> maintenanceFor(String? vin) => [for (final m in maintenance) if (m.appliesToVin(vin)) m];
 
   static Map<String, String> _codeMap(Object? rows) {
     final out = <String, String>{};
@@ -210,7 +253,8 @@ class DataPack {
   /// Generic SAE text shipped in the pack (used for any make).
   String? genericText(String code) => _obd[code];
 
-  /// VW-group VINs carry the model code in characters 7–8.
+  /// VW-group VINs carry the model code in characters 7–8. Rows are
+  /// `[code, name, year_from|null, brand?]`; the brand is informational.
   List<String> modelsForVin(String? vin) {
     if (vin == null || vin.length < 8 || !meta.coversVin(vin)) return const [];
     final rows = _models[vin.substring(6, 8).toUpperCase()] ?? const [];
@@ -224,6 +268,7 @@ class DataPack {
         RefKind.coding => _coding.length,
         RefKind.models => _models.values.fold(0, (a, b) => a + b.length),
         RefKind.formulas => _formulas.length,
+        RefKind.specs => _specs.length,
       };
 
   /// Case-insensitive search; every word in [query] must appear.
@@ -263,7 +308,8 @@ class DataPack {
       case RefKind.models:
         for (final e in _models.entries) {
           for (final r in e.value) {
-            add('${r[1]}', 'Model code ${e.key}${r[2] == null ? '' : ' · from ${r[2]}'}');
+            final brand = r.length > 3 && r[3] != null ? ' · ${r[3]}' : '';
+            add('${r[1]}', 'Model code ${e.key}${r[2] == null ? '' : ' · from ${r[2]}'}$brand');
           }
           if (out.length >= limit) break;
         }
@@ -272,7 +318,66 @@ class DataPack {
           add('${r[1]}', 'Formula ${r[0]}');
           if (out.length >= limit) break;
         }
+      case RefKind.specs:
+        for (final r in _specs) {
+          final src = r.length > 3 && r[3] != null ? ' · ${r[3]}' : '';
+          add('${r[1]}: ${r[2]}', '${r[0]}$src');
+          if (out.length >= limit) break;
+        }
     }
     return out;
+  }
+}
+
+/// One line of a manufacturer maintenance schedule, as printed in the manual.
+class PackMaintenanceItem {
+  const PackMaintenanceItem({
+    required this.id,
+    required this.name,
+    this.everyKm,
+    this.everyMonths,
+    this.note = '',
+    this.schedule = '',
+    this.source = '',
+    this.models = const [],
+  });
+
+  /// Matches Revline's Care ids where the item is the same (oil, air, cabin …),
+  /// so applying a schedule keeps the owner's service history.
+  final String id;
+  final String name;
+  final double? everyKm;
+  final int? everyMonths;
+  final String note;
+
+  /// Which schedule this belongs to, e.g. "MY 2014 USA".
+  final String schedule;
+  final String source;
+  final List<String> models;
+
+  bool appliesToVin(String? vin) =>
+      models.isEmpty || (vin != null && vin.length >= 8 && models.contains(vin.substring(6, 8).toUpperCase()));
+
+  ServiceItem toServiceItem() => ServiceItem(
+        id: id,
+        name: name,
+        intervalKm: everyKm,
+        intervalMonths: everyMonths,
+        notes: [note, if (source.isNotEmpty) 'Source: $source'].where((x) => x.isNotEmpty).join('\n'),
+      );
+
+  factory PackMaintenanceItem.fromJson(Map<String, dynamic> j) {
+    final mi = (j['every_mi'] as num?)?.toDouble();
+    final km = (j['every_km'] as num?)?.toDouble();
+    return PackMaintenanceItem(
+      id: (j['id'] ?? '') as String,
+      name: (j['name'] ?? '') as String,
+      everyKm: km ?? (mi == null ? null : mi * kmPerMile),
+      everyMonths: (j['every_months'] as num?)?.toInt(),
+      note: (j['note'] ?? '') as String,
+      schedule: (j['schedule'] ?? '') as String,
+      source: (j['source'] ?? '') as String,
+      models: [for (final x in (j['models'] as List? ?? const [])) '$x'.toUpperCase()],
+    );
   }
 }

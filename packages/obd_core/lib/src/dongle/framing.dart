@@ -133,8 +133,8 @@ class ObdDecodedFrame {
 /// Decode one raw frame (the bytes between SOF and EOF, un-stuffed):
 /// strip the trailing 2 CRC bytes (optionally verify) and un-XOR the payload.
 ///
-/// Returns null when the frame is too short to be valid (fewer than 3 bytes,
-/// i.e. seed + at least one payload byte + 2 CRC bytes).
+/// Returns null when the frame is too short to be valid (fewer than 3 bytes:
+/// the seed and the 2 CRC bytes; the payload may then be empty).
 ObdDecodedFrame? obdDecodeFrame(List<int> frame, {bool verifyCrc = false}) {
   if (frame.length < 3) return null;
   final crcLo = frame[frame.length - 2] & 0xFF;

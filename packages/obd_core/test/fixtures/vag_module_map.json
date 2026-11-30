@@ -1,0 +1,371 @@
+{
+ "about": "Modules that answered iCarsoft scans of the owner's two cars (VCI DataLog traces, 2026). Built by tools/icarsoft_fixtures.py; VINs removed.",
+ "cars": [
+  {
+   "car": "Audi A5 8T 2014 (US)",
+   "source": "AUDI_SCN_V3430_EN_LOG0001.bin",
+   "modules": [
+    {
+     "address": "01",
+     "name": "Engine Electronics",
+     "protocol": "uds",
+     "part": "EV_ECM20TFS0118K5907115N001",
+     "tx": "7E0",
+     "rx": "7E8"
+    },
+    {
+     "address": "02",
+     "name": "Transmission Electronics",
+     "protocol": "uds",
+     "part": "EV_TCMAL551211002",
+     "tx": "7E1",
+     "rx": "7E9"
+    },
+    {
+     "address": "08",
+     "name": "Climate Control Module",
+     "protocol": "tp20",
+     "part": "8K1820043T",
+     "logical": "2C",
+     "tester_tx": "51A",
+     "tester_rx": "300"
+    },
+    {
+     "address": "09",
+     "name": "Electronic Central Electric",
+     "protocol": "tp20",
+     "part": "8K0907063DH",
+     "logical": "20",
+     "tester_tx": "4C0",
+     "tester_rx": "300"
+    },
+    {
+     "address": "15",
+     "name": "Airbag",
+     "protocol": "uds",
+     "part": "EV_AirbaECUVWAUDI010003",
+     "tx": "715",
+     "rx": "77F"
+    },
+    {
+     "address": "16",
+     "name": "Steering Column Electronics Systems",
+     "protocol": "tp20",
+     "part": "8K0953568Q",
+     "logical": "2A",
+     "tester_tx": "4CA",
+     "tester_rx": "300"
+    },
+    {
+     "address": "17",
+     "name": "Instrument Cluster",
+     "protocol": "tp20",
+     "part": "8T0920984N",
+     "logical": "07",
+     "tester_tx": "515",
+     "tester_rx": "300"
+    },
+    {
+     "address": "19",
+     "name": "Data Bus OBD Interface",
+     "protocol": "tp20",
+     "part": "8R0907468N",
+     "logical": "1F",
+     "tester_tx": "4BF",
+     "tester_rx": "300"
+    },
+    {
+     "address": "36",
+     "name": "Seat Adjustment, Driver Side",
+     "protocol": "tp20",
+     "part": "8T0959760E",
+     "logical": "26",
+     "tester_tx": "519",
+     "tester_rx": "300"
+    },
+    {
+     "address": "42",
+     "name": "Driver's Door Electronics",
+     "protocol": "tp20",
+     "part": "8T0959793P",
+     "logical": "22",
+     "tester_tx": "4C2",
+     "tester_rx": "300"
+    },
+    {
+     "address": "44",
+     "name": "Power Steering",
+     "protocol": "uds",
+     "part": "EV_RCEPSAU48X008",
+     "tx": "712",
+     "rx": "77C"
+    },
+    {
+     "address": "46",
+     "name": "Comfort System Central Control Module",
+     "protocol": "tp20",
+     "part": "8K0907064JM",
+     "logical": "21",
+     "tester_tx": "4C1",
+     "tester_rx": "300"
+    },
+    {
+     "address": "47",
+     "name": "Sound System",
+     "protocol": "tp20",
+     "part": "8T1035223A",
+     "logical": "53",
+     "tester_tx": "4DF",
+     "tester_rx": "300"
+    },
+    {
+     "address": "52",
+     "name": "Passenger's Door Electronics",
+     "protocol": "tp20",
+     "part": "8T0959792P",
+     "logical": "23",
+     "tester_tx": "4C3",
+     "tester_rx": "300"
+    },
+    {
+     "address": "53",
+     "name": "Parking Brake",
+     "protocol": "uds",
+     "part": "EV_ParkiBrake001",
+     "tx": "752",
+     "rx": "7BC"
+    },
+    {
+     "address": "56",
+     "name": "Radio",
+     "protocol": "tp20",
+     "part": "4G0035082G",
+     "logical": "52",
+     "tester_tx": "4DB",
+     "tester_rx": "300"
+    },
+    {
+     "address": "5F",
+     "name": "Information Electronics 1",
+     "protocol": "tp20",
+     "part": "8R1035746E",
+     "logical": "4D",
+     "tester_tx": "2D0",
+     "tester_rx": "300"
+    },
+    {
+     "address": "6C",
+     "name": "Rear View Camera System",
+     "protocol": "tp20",
+     "part": "8T0907441C~~0040~~BH",
+     "logical": "49",
+     "tester_tx": "4FC",
+     "tester_rx": "300"
+    }
+   ]
+  },
+  {
+   "car": "VW CC 2014 (US, PQ46)",
+   "source": "VW_TBC_V3430_EN_LOG0005.bin",
+   "modules": [
+    {
+     "address": "01",
+     "name": "Engine Electronics",
+     "protocol": "tp20",
+     "part": "06J906027GP~5696",
+     "logical": "01",
+     "tester_tx": "740",
+     "tester_rx": "300"
+    },
+    {
+     "address": "02",
+     "name": "Transmission Electronics",
+     "protocol": "tp20",
+     "part": "02E300062C~~4017",
+     "logical": "02",
+     "tester_tx": "760",
+     "tester_rx": "300"
+    },
+    {
+     "address": "03",
+     "name": "Brake Electronics",
+     "protocol": "tp20",
+     "part": "3AA614109AP~0030",
+     "logical": "03",
+     "tester_tx": "790",
+     "tester_rx": "300"
+    },
+    {
+     "address": "08",
+     "name": "Climate Control Module",
+     "protocol": "uds",
+     "part": "EV_ClimatronicA01",
+     "tx": "746",
+     "rx": "7B0"
+    },
+    {
+     "address": "09",
+     "name": "Electronic Central Electric",
+     "protocol": "tp20",
+     "part": "3AA937087R",
+     "logical": "20",
+     "tester_tx": "338",
+     "tester_rx": "300"
+    },
+    {
+     "address": "15",
+     "name": "Airbag",
+     "protocol": "tp20",
+     "part": "5N0959655AE~2418~17",
+     "logical": "05",
+     "tester_tx": "768",
+     "tester_rx": "300"
+    },
+    {
+     "address": "16",
+     "name": "Steering Column Electronics Systems",
+     "protocol": "uds",
+     "part": "EV_VW360SteerWheelUDSA03",
+     "tx": "70C",
+     "rx": "776"
+    },
+    {
+     "address": "17",
+     "name": "Instrument Cluster",
+     "protocol": "uds",
+     "part": "EV_Kombi_UDS_VDD_RM09A04",
+     "tx": "714",
+     "rx": "77E"
+    },
+    {
+     "address": "19",
+     "name": "Data Bus OBD Interface",
+     "protocol": "tp20",
+     "part": "7N0907530AN",
+     "logical": "1F",
+     "tester_tx": "32E",
+     "tester_rx": "300"
+    },
+    {
+     "address": "25",
+     "name": "Anti-Theft Immobilizer",
+     "protocol": "tp20",
+     "part": "3AA959433C~~0407",
+     "logical": "14",
+     "tester_tx": "781",
+     "tester_rx": "300"
+    },
+    {
+     "address": "37",
+     "name": "Navigation",
+     "protocol": "uds",
+     "part": "EV_RNS315NARV2UDS001",
+     "tx": "76C",
+     "rx": "7D6"
+    },
+    {
+     "address": "42",
+     "name": "Driver's Door Electronics",
+     "protocol": "uds",
+     "part": "EV_TSGFPQ35BRFVW46XA04",
+     "tx": "74A",
+     "rx": "7B4"
+    },
+    {
+     "address": "44",
+     "name": "Power Steering",
+     "protocol": "tp20",
+     "part": "5N1909144R~~1401",
+     "logical": "09",
+     "tester_tx": "7A8",
+     "tester_rx": "300"
+    },
+    {
+     "address": "46",
+     "name": "Comfort System Central Control Module",
+     "protocol": "tp20",
+     "part": "3AA959433C~~0645",
+     "logical": "21",
+     "tester_tx": "329",
+     "tester_rx": "300"
+    },
+    {
+     "address": "4F",
+     "name": "Electronic Central Electrical System 2",
+     "protocol": "tp20",
+     "part": "7N0907532",
+     "logical": "28",
+     "tester_tx": "32E",
+     "tester_rx": "300"
+    },
+    {
+     "address": "52",
+     "name": "Passenger's Door Electronics",
+     "protocol": "uds",
+     "part": "EV_TSGBPQ35BRFVW46XA04",
+     "tx": "74B",
+     "rx": "7B5"
+    },
+    {
+     "address": "53",
+     "name": "Parking Brake",
+     "protocol": "tp20",
+     "part": "3AA907801H~~0010~V",
+     "logical": "19",
+     "tester_tx": "794",
+     "tester_rx": "300"
+    },
+    {
+     "address": "55",
+     "name": "Headlamp Range Control",
+     "protocol": "uds",
+     "part": "EV_HeadlRegulVWAFSPt002",
+     "tx": "754",
+     "rx": "7BE"
+    },
+    {
+     "address": "61",
+     "name": "Battery Regulation",
+     "protocol": "tp20",
+     "part": "7N0907534",
+     "logical": "33",
+     "tester_tx": "32D",
+     "tester_rx": "300"
+    },
+    {
+     "address": "65",
+     "name": "Tire Pressure Monitoring System (TPMS)",
+     "protocol": "uds",
+     "part": "EV_RDKBERU30003",
+     "tx": "70B",
+     "rx": "775"
+    },
+    {
+     "address": "6C",
+     "name": "Rear View Camera System",
+     "protocol": "tp20",
+     "part": "3C8907441~~~0040",
+     "logical": "49",
+     "tester_tx": "4FC",
+     "tester_rx": "300"
+    },
+    {
+     "address": "75",
+     "name": "Emergency Call Module And Communication Unit",
+     "protocol": "uds",
+     "part": "EV_OCULow001",
+     "tx": "767",
+     "rx": "7D1"
+    },
+    {
+     "address": "77",
+     "name": "Telephone",
+     "protocol": "uds",
+     "part": "EV_UHVUMI001",
+     "tx": "76B",
+     "rx": "7D5"
+    }
+   ]
+  }
+ ]
+}

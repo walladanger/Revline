@@ -32,7 +32,19 @@ abstract class LinkClient {
 
 abstract class LogSink {
   int get rows;
-  Future<String> open(String fileName, List<String> header);
+
+  /// Opens `<dir>/<fileName>`; with [dir] null, `<Documents>/Revline/logs`.
+  Future<String> open(String fileName, List<String> header, {String? dir});
   void row(List<String> cells);
   Future<String?> close();
+}
+
+/// A Wi-Fi adapter that answered the finder.
+class FoundWifiAdapter {
+  FoundWifiAdapter(this.host, this.port, this.reply);
+  final String host;
+  final int port;
+
+  /// Its answer to ATI, e.g. "ELM327 v1.5".
+  final String reply;
 }

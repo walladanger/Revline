@@ -1,0 +1,241 @@
+# Builds every Revline version from the one Flutter codebase:
+#   Windows (zip), macOS (zipped .app), Linux (tar.gz), Android (APK).
+# Run it from GitHub → Actions → "Builds" → Run workflow, or push a v* tag.
+# Each finished run has the files under "Artifacts".
+name: Builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build macOS (macOS runners use 10x the free minutes)
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: obd_core tests
+        working-directory: packages/obd_core
+        run: dart pub get && dart test
+      - name: serial_ffi tests (real pty on Linux)
+        working-directory: packages/serial_ffi
+        run: dart pub get && dart test
+      - name: app tests (screenshots excluded; they are captures, not checks)
+        working-directory: app
+        # Every test file runs except the ones tagged `shots`, so a new test
+        # file is picked up without editing this list.
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test --exclude-tags shots
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: serial_ffi tests on Windows
+        working-directory: packages/serial_ffi
+        run: dart pub get; dart test
+      - name: Build
+        working-directory: app
+        run: flutter build windows --release
+      # Flutter's output needs the Visual C++ runtime; put it beside revline.exe
+      # (app-local), so the zip and Setup work on a PC that has never had it.
+      - name: Visual C++ runtime beside the app
+        shell: pwsh
+        run: |
+          $dest = 'app/build/windows/x64/runner/Release'
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item (Join-Path $env:WINDIR "System32/$dll") $dest
+          }
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath Revline-windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Revline-windows-x64
+          path: Revline-windows-x64.zip
+      # Setup.exe (Inno Setup 6): per-user install with Start-menu entry and
+      # uninstaller; a newer Setup installs over the old one.
+      - name: Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          $v = ((Get-Content app/pubspec.yaml | Select-String '^version:\s*(\S+)').Matches[0].Groups[1].Value)
+          $name, $build = $v -split '\+'
+          $nums = ($name -split '[-.]' | Where-Object { $_ -match '^\d+$' } | Select-Object -First 3)
+          $file = (@($nums) + @('0', '0', '0') | Select-Object -First 3) -join '.'
+          if (-not $build) { $build = '0' }
+          & $iscc "/DAppVersion=$name" "/DFileVersion=$file.$build" `
+            "/DBuildDir=$PWD\app\build\windows\x64\runner\Release" "/DOutDir=$PWD\installer" `
+            app\windows\installer\revline.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          Get-ChildItem installer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Revline-windows-setup
+          path: installer/Revline-Setup-*.exe
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux build tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libbluetooth-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: app
+        run: flutter build linux --release
+      - name: Tar
+        run: tar -C app/build/linux/x64/release -czf Revline-linux-x64.tar.gz bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Revline-linux-x64
+          path: Revline-linux-x64.tar.gz
+
+  macos:
+    needs: test
+    if: github.event_name == 'push' || inputs.macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: app
+        run: flutter build macos --release
+      - name: 'Zip (unsigned, so the first launch needs right-click → Open)'
+        run: ditto -c -k --keepParent app/build/macos/Build/Products/Release/revline.app Revline-macos.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Revline-macos
+          path: Revline-macos.zip
+
+  # Signed with the one permanent Revline key (repo secrets, set by tools/make-signing-key.ps1),
+  # so every APK installs over the previous one and the phone keeps its data. When all five
+  # secrets are set, the APK is signed with that key and checked against its certificate
+  # fingerprint; artifact "Revline-android".
+  # Until the secrets exist, a run started by hand still builds and checks the Android app, but
+  # the APK is signed with the runner's throwaway DEBUG key, named "...-debug-key.apk" and
+  # uploaded as "Revline-android-debug-key" with a warning: fine for a test install, it will not
+  # install over a properly signed Revline. A v* tag (a release) never falls back: it fails
+  # without the key. Some secrets set but not all is a broken setup and fails too.
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Signing mode
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.REVLINE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+          IS_RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          missing=""; present=0
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD CERT_SHA256; do
+            if [ -n "${!v}" ]; then present=$((present + 1)); else missing="$missing $v"; fi
+          done
+          if [ "$present" -eq 5 ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/revline-release.jks"
+            echo "REVLINE_KEYSTORE=$RUNNER_TEMP/revline-release.jks" >> "$GITHUB_ENV"
+            echo "REVLINE_REQUIRE_RELEASE_KEY=true" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Signing with the Revline release key."
+          elif [ "$present" -gt 0 ]; then
+            echo "::error::Release signing secrets are only partly set (missing:$missing). Run tools/make-signing-key.cmd on the PC again; it sets all five."
+            exit 1
+          elif [ "$IS_RELEASE_TAG" = "true" ]; then
+            echo "::error::A v* release must be signed with the Revline release key, and its secrets are not set. Run tools/make-signing-key.cmd on the PC; it sets them."
+            exit 1
+          else
+            echo "REVLINE_REQUIRE_RELEASE_KEY=false" >> "$GITHUB_ENV"
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            msg="No release signing secrets yet, so this APK is signed with a throwaway DEBUG key. It is fine for a test install, but it will not install over a properly signed Revline. Run tools/make-signing-key.cmd on the PC once to sign every later build."
+            echo "::warning title=Android APK signed with a debug key::$msg"
+            { echo "### Android: debug-key build"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build (${{ steps.signing.outputs.mode }} key)
+        working-directory: app
+        env:
+          REVLINE_KEYSTORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
+          REVLINE_KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
+          REVLINE_KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
+        run: flutter build apk --release
+      - name: Check the APK's signature
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-release.apk
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          # apksigner prints "Signer #1 certificate SHA-256 digest: ..." (older) or
+          # "V3.0 Signer: certificate SHA-256 digest: ..." (newer).
+          got=$("$signer" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: *//p' | tr -d ': \r' | tr 'A-F' 'a-f' | sort -u)
+          if [ -z "$got" ]; then
+            echo "::error::The APK is not signed."
+            exit 1
+          fi
+          version=$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')
+          mkdir -p out
+          if [ "$MODE" = "release" ]; then
+            # Every signer must be the Revline key.
+            want=$(printf '%s' "$CERT_SHA256" | tr -d ': \r\n' | tr 'A-F' 'a-f')
+            if [ "$got" != "$want" ]; then
+              echo "::error::The APK is not signed with the Revline release key."
+              exit 1
+            fi
+            cp "$apk" "out/Revline-$version.apk"
+            echo "Signed with the Revline release key: Revline-$version.apk"
+          else
+            cp "$apk" "out/Revline-$version-debug-key.apk"
+            echo "Signed with this runner's debug key ($got): Revline-$version-debug-key.apk"
+          fi
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/revline-release.jks"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.signing.outputs.mode == 'release' && 'Revline-android' || 'Revline-android-debug-key' }}
+          path: out/Revline-*.apk
+          if-no-files-found: error

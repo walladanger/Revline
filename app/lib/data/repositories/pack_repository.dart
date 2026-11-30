@@ -32,9 +32,12 @@ class PackSource {
 /// Pack store: install from a source or a file, update, remove, and pick the
 /// right pack for the connected car by its VIN.
 class PackRepository extends ChangeNotifier {
-  PackRepository(this._prefs);
+  /// [dir] is where packs are listed and installed (the data folder's packs/);
+  /// null = the old `<app support>/packs`.
+  PackRepository(this._prefs, {Future<String> Function()? dir}) : _dirFn = dir;
 
   final SharedPreferences _prefs;
+  final Future<String> Function()? _dirFn;
   final installed = <String, InstalledPack>{};
   final sources = <PackSource>[];
 
@@ -55,6 +58,21 @@ class PackRepository extends ChangeNotifier {
   }
 
   bool get activeMatchesVin => active != null && active!.meta.coversVin(_vin);
+
+  /// The installed pack covering [vin] (any garage car, not only the loaded one).
+  InstalledPack? packFor(String? vin) {
+    if (vin == null) return null;
+    for (final p in installed.values) {
+      if (p.meta.coversVin(vin)) return p;
+    }
+    return null;
+  }
+
+  /// The pack's model name for [vin], e.g. "A5 / S5 (8T)"; null if no pack knows it.
+  String? modelFor(String? vin) {
+    final m = packFor(vin)?.data.modelsForVin(vin) ?? const <String>[];
+    return m.isEmpty ? null : m.first;
+  }
 
   /// A pack a source offers for this car that isn't installed yet.
   (PackSource, PackMeta)? get suggestion {
@@ -85,9 +103,13 @@ class PackRepository extends ChangeNotifier {
     return null;
   }
 
+  /// The last VIN seen (kept across disconnects), for car-specific pack data.
+  String? get lastVin => _vin ?? _prefs.getString('lastVin');
+
   void setVin(String? vin) {
     if (vin == _vin) return;
     _vin = vin;
+    if (vin != null) _prefs.setString('lastVin', vin);
     _registerLookups();
     notifyListeners();
   }
@@ -114,7 +136,7 @@ class PackRepository extends ChangeNotifier {
     loading = true;
     notifyListeners();
     try {
-      for (final path in await listPackFiles()) {
+      for (final path in await listPackFiles(await _dirFn?.call())) {
         try {
           final bytes = await readFileBytes(path);
           final pack = await _parse(bytes);
@@ -155,7 +177,7 @@ class PackRepository extends ChangeNotifier {
     } catch (_) {
       throw PackFormatException('This file is not a Revline data pack.');
     }
-    final dir = await packsDir();
+    final dir = await (_dirFn?.call() ?? packsDir());
     final path = '$dir/revline-${pack.meta.id}.pack';
     await writeFileBytes(path, bytes);
     installed[pack.meta.id] = InstalledPack(pack.meta, path, bytes.length, pack);
@@ -165,6 +187,71 @@ class PackRepository extends ChangeNotifier {
   }
 
   Future<PackMeta> installFile(String path) async => installBytes(await readFileBytes(path));
+
+  /// Turn a share link into a direct download: Google Drive, Dropbox and
+  /// GitHub "blob" pages; anything else is used as-is.
+  static Uri directPackUrl(String raw) {
+    var u = raw.trim();
+    if (!u.contains('://')) u = 'https://$u';
+    final uri = Uri.parse(u);
+    final host = uri.host.toLowerCase();
+    if (host == 'drive.google.com') {
+      final m = RegExp(r'/file/d/([^/]+)').firstMatch(uri.path);
+      final id = m?.group(1) ?? uri.queryParameters['id'];
+      if (id != null) return Uri.https('drive.google.com', '/uc', {'export': 'download', 'id': id});
+    }
+    if (host.endsWith('dropbox.com')) {
+      return uri.replace(queryParameters: {...uri.queryParameters, 'dl': '1'});
+    }
+    if (host == 'github.com') {
+      final seg = uri.pathSegments;
+      if (seg.length > 4 && seg[2] == 'blob') {
+        return Uri.https('raw.githubusercontent.com', '/${seg[0]}/${seg[1]}/${seg.sublist(3).join('/')}');
+      }
+    }
+    return uri;
+  }
+
+  /// True when [raw] looks like a single pack file rather than a source folder.
+  static bool looksLikePackLink(String raw) {
+    final l = raw.trim().toLowerCase();
+    final path = l.split('?').first;
+    return path.endsWith('.pack') ||
+        l.contains('drive.google.com/') ||
+        l.contains('dropbox.com/') ||
+        (l.contains('github.com/') && l.contains('/blob/'));
+  }
+
+  /// Progress of an "Install from link" download (null = unknown size).
+  double? linkProgress;
+  bool linkBusy = false;
+
+  /// Download one `.pack` from any URL (web server, NAS, Drive, Dropbox …),
+  /// check it really is a Revline pack, and install it.
+  Future<PackMeta> installFromLink(String raw) async {
+    if (!supported) throw PackFormatException('Data packs are not available on this platform.');
+    linkBusy = true;
+    linkProgress = null;
+    lastError = null;
+    notifyListeners();
+    try {
+      final bytes = await httpGetBytes(directPackUrl(raw), onProgress: (got, total) {
+        linkProgress = total == null || total == 0 ? null : (got / total).clamp(0.0, 1.0);
+        notifyListeners();
+      });
+      if (bytes.length > 2 && bytes[0] == 0x3C) {
+        // '<' — an HTML page (sign-in, sharing or virus-scan notice), not the file.
+        throw PackFormatException('That link opened a web page, not the pack file. Make the file link-shareable, or download it and use Install from file.');
+      }
+      return await installBytes(bytes);
+    } catch (e) {
+      lastError = e is PackFormatException ? e.message : 'Download failed: $e';
+      rethrow;
+    } finally {
+      linkBusy = false;
+      notifyListeners();
+    }
+  }
 
   Future<void> remove(String id) async {
     final p = installed.remove(id);

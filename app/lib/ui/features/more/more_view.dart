@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../shell.dart';
 
@@ -37,12 +38,13 @@ class MoreView extends StatelessWidget {
           childAspectRatio: 1.35,
           children: children,
         );
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+    return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 0, 16, 24)), children: [
       const SectionLabel('Diagnostics'),
       grid([
         tile(Section.live, 'Live data', sub: 'Gauges & sensors'),
         tile(Section.codes, 'Read & clear faults', sub: 'Codes, freeze frame'),
         tile(Section.vehicle, 'Vehicle information', sub: 'VIN, readiness, adapter'),
+        tile(Section.service, 'Service functions', sub: 'Resets, EPB, battery'),
         tile(Section.terminal, 'Terminal', sub: 'Raw AT/OBD console'),
       ]),
       const SizedBox(height: 10),
@@ -69,6 +71,7 @@ class MoreView extends StatelessWidget {
       ),
       const SectionLabel('Driving'),
       grid([
+        tile(Section.drives, 'Drives', sub: 'Recorded drives & history'),
         tile(Section.dash, 'Dash', sub: '5 full-screen clusters'),
         tile(Section.care, 'Maintenance', sub: 'Service schedule'),
       ]),

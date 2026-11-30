@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
+import 'package:revline/data/repositories/drive_library.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/ui/core/units.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> waitFor(bool Function() ok, {Duration timeout = const Duration(seconds: 8)}) async {
   final end = DateTime.now().add(timeout);
@@ -71,6 +73,9 @@ void main() {
     final report = await v.exclusive((c) => runAdapterSelfTest(c.session, supported: c.supportedPids, samples: 3));
     expect(report.grade, 'A');
 
+    // Codes read mid-drive go into the drive file.
+    await v.readCodes();
+
     final path = await v.stopLog();
     final csv = File(path!).readAsLinesSync();
     expect(csv.first, contains('event'));
@@ -80,7 +85,80 @@ void main() {
     expect(back, greaterThan(lost));
     expect(csv.length - back, greaterThan(3), reason: 'data rows continue in the same file');
 
+    // The same drive as a .revline session, beside it in Revline/drives, in metric.
+    final sp = v.sessionPath!;
+    expect(sp, endsWith('.revline'));
+    expect(sp, contains('${Platform.pathSeparator}drives${Platform.pathSeparator}'));
+    expect(File(sp).uri.pathSegments.last.replaceAll('.revline', ''),
+        File(path).uri.pathSegments.last.replaceAll('.csv', ''), reason: 'CSV and session share a name');
+    final s = DriveSession.parse(File(sp).readAsStringSync());
+    expect(s.complete, isTrue);
+    expect(s.header.demo, isTrue);
+    expect(s.header.adapter.name, 'Demo car');
+    expect(s.channels.map((c) => c.key), ['0C', '0D', 'volt']);
+    expect(s.length, csv.length - 1 - s.events.length, reason: 'one sample per CSV data row');
+    expect(s.events.map((e) => e.text.split(' ').take(2).join(' ')), containsAllInOrder(['link lost', 'reconnected after']));
+    expect(s.car.vin, isNotNull, reason: 'identity read after connect lands in the session');
+    expect(s.codes, isNotNull);
+    expect(s.readiness, isNotNull);
+    expect(s.stats(0).min, greaterThan(400), reason: 'RPM stored as read');
+    expect(v.sessionError, isNull);
+
     await v.disconnect();
     expect(v.state, ConnState.idle);
+  });
+
+  test('service functions: gates refuse with the engine running, run once it is off', () async {
+    final v = VehicleRepository();
+    late DemoTransport car;
+    await v.connect(TransportSpec('Demo car', () => car = DemoTransport(latency: const Duration(milliseconds: 1))));
+    expect(v.isDemo, isTrue);
+    final oil = demoServiceFunctions.firstWhere((f) => f.slot == 'oil_reset');
+
+    final blocked = await v.runService(oil);
+    expect(blocked!.blocked, isTrue);
+    expect(car.elm.oilServiceKm, 640);
+
+    v.setDemoEngine(false);
+    expect(v.demoEngineRunning, isFalse);
+    await v.checkServiceConditions();
+    expect(v.serviceConditions!.rpm, 0);
+
+    final run = await v.runService(oil);
+    expect(run!.success, isTrue, reason: v.serviceLog.map((l) => l.text).join('\n'));
+    expect(car.elm.oilServiceKm, 15000);
+    expect(v.lastServiceSlot, 'oil_reset');
+    expect(v.runningService, isNull);
+
+    // Live polling carries on afterwards on normal OBD addressing.
+    await waitFor(() => v.values.containsKey(0x0D));
+    await v.disconnect();
+  });
+
+  test('recording writes the CSV into csv/ and Drives lists the drive once', () async {
+    final root = '${tmp.path}/data/Revline';
+    final drives = '$root/drives', csvDir = '$root/csv';
+    SharedPreferences.setMockInitialValues({});
+    final lib = DriveLibrary(await SharedPreferences.getInstance(), defaultDir: () async => drives);
+    final v = VehicleRepository()
+      ..drivesDir = (() async => drives)
+      ..csvDir = (() async => csvDir);
+    await v.connect(TransportSpec('Demo car', () => DemoTransport(latency: const Duration(milliseconds: 1))));
+    await v.startLog([pidById[0x0C]!, pidById[0x0D]!], const Units(UnitSystem.metric));
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final path = await v.stopLog();
+    await v.disconnect();
+
+    List<String> names(String dir) => Directory(dir).listSync().map((e) => e.uri.pathSegments.last).toList();
+    expect(names(csvDir), hasLength(1));
+    expect(names(csvDir).single, endsWith('.csv'));
+    expect(path, startsWith(csvDir));
+    expect(names(drives), hasLength(1));
+    expect(names(drives).single, endsWith('.revline'));
+    expect(Directory('${tmp.path}/Revline/logs').existsSync(), isFalse, reason: 'not the old CSV folder');
+
+    await lib.refresh();
+    expect(lib.entries.length, 1);
+    expect(lib.entries.single.path, v.sessionPath);
   });
 }

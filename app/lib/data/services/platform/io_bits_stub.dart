@@ -10,6 +10,15 @@ const bool platformHasIo = false;
 ObdTransport createWifiTransport(String host, int port) =>
     throw UnsupportedError('Wi-Fi adapters need the installed app (browsers cannot open raw sockets).');
 
+Future<List<FoundWifiAdapter>> findWifiAdapters({
+  Duration connectTimeout = const Duration(milliseconds: 900),
+  Duration answerTimeout = const Duration(milliseconds: 1500),
+  List<(String, int)>? candidates,
+}) async =>
+    const [];
+
+List<(String, int)> wifiCandidates({String? gateway, List<String> localAddresses = const []}) => const [];
+
 LinkHost createLinkHost() => throw UnsupportedError('Link host needs the desktop app.');
 LinkClient createLinkClient() => throw UnsupportedError('Link needs the installed app.');
 
@@ -18,7 +27,7 @@ class _MemLogSink implements LogSink {
   @override
   int get rows => lines.length - 1;
   @override
-  Future<String> open(String fileName, List<String> header) async {
+  Future<String> open(String fileName, List<String> header, {String? dir}) async {
     lines
       ..clear()
       ..add(header.join(','));

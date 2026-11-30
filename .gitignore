@@ -11,3 +11,12 @@ build/
 
 # Golden-test failure diffs
 **/test/failures/
+
+# Screenshots made with private data packs
+app/test/shots_private/
+
+# Signing keys never go in the repo (tools/make-signing-key.ps1 keeps them outside it).
+**/key.properties
+*.jks
+*.keystore
+*.p12

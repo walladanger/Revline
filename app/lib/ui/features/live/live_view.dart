@@ -1,14 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/gauges.dart';
 import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
+import '../connect/last_adapter.dart';
 import 'hud_view.dart';
 import 'telemetry_picker.dart';
 import 'trip_view.dart';
@@ -57,10 +60,27 @@ class _LiveViewState extends State<LiveView> {
         body: v.state == ConnState.failed
             ? (v.error ?? 'Check the adapter and ignition, then try again.')
             : 'Plug in an ELM327-compatible OBD2 adapter and turn the ignition on, or try the built-in demo car.',
-        action: FilledButton.icon(
-          onPressed: () => showConnectSheet(context),
-          icon: const Icon(Icons.power_settings_new_rounded),
-          label: const Text('Connect'),
+        action: Column(mainAxisSize: MainAxisSize.min, children: [
+          FilledButton.icon(
+            onPressed: () => showConnectSheet(context),
+            icon: const Icon(Icons.power_settings_new_rounded),
+            label: const Text('Connect'),
+          ),
+          const _ReconnectLast(),
+        ]),
+      );
+    }
+    if (v.waitingForCar) {
+      return EmptyState(
+        icon: Icons.key_rounded,
+        title: 'Adapter connected',
+        body: 'The adapter answers, the car does not yet. Turn the ignition on (engine off is fine). '
+            'Revline keeps checking and starts as soon as the car replies.'
+            '${v.voltage == null ? '' : '\n\nBattery ${v.voltage!.toStringAsFixed(1)} V'}',
+        action: OutlinedButton.icon(
+          onPressed: () => v.disconnect(),
+          icon: const Icon(Icons.close_rounded),
+          label: const Text('Disconnect'),
         ),
       );
     }
@@ -78,7 +98,7 @@ class _LiveViewState extends State<LiveView> {
     final supportedDefs = [...?v.client?.supportedDefs, ...computed];
     return LayoutBuilder(builder: (context, c) {
       final cols = (c.maxWidth / 250).floor().clamp(2, 4);
-      return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+      return ListView(padding: underBars(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)), children: [
         Row(children: [
           Expanded(
             child: SegmentedButton<LiveTab>(
@@ -285,6 +305,51 @@ class _AllSensors extends StatelessWidget {
           ),
         ],
       ]),
+    );
+  }
+}
+
+/// One tap back to the adapter that connected last.
+class _ReconnectLast extends StatefulWidget {
+  const _ReconnectLast();
+  @override
+  State<_ReconnectLast> createState() => _ReconnectLastState();
+}
+
+class _ReconnectLastState extends State<_ReconnectLast> {
+  LastAdapter? _last;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _last = LastAdapter.load(p));
+    });
+  }
+
+  Future<void> _go() async {
+    final v = context.read<VehicleRepository>();
+    final (spec, problem) = await resolveLastAdapter(v);
+    if (!mounted) return;
+    if (spec == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem ?? 'Pick the adapter again.')));
+      return;
+    }
+    await v.connect(spec);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = _last;
+    if (last == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: TextButton.icon(
+        key: const ValueKey('live-reconnect-last'),
+        onPressed: _go,
+        icon: const Icon(Icons.history_rounded),
+        label: Text('Reconnect ${last.label}'),
+      ),
     );
   }
 }

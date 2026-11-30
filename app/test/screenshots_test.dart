@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
@@ -17,31 +18,17 @@ import 'package:revline/data/repositories/link_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
 import 'package:revline/data/repositories/pack_repository.dart';
 import 'package:revline/ui/features/packs/packs_view.dart';
+import 'package:revline/ui/features/service/service_view.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Locate the Flutter SDK's bundled fonts without assuming a Linux layout.
-String _materialFontsDir() {
-  final candidates = <String>[
-    if (Platform.environment['FLUTTER_ROOT'] case final r?)
-      '$r/bin/cache/artifacts/material_fonts',
-    '/opt/flutter/bin/cache/artifacts/material_fonts',
-  ];
-  // <flutter>/bin/cache/dart-sdk/bin/dart[.exe]
-  final exe = Platform.resolvedExecutable.replaceAll('\\', '/');
-  final i = exe.indexOf('/bin/cache/');
-  if (i > 0) candidates.add('${exe.substring(0, i)}/bin/cache/artifacts/material_fonts');
-  for (final c in candidates) {
-    if (Directory(c).existsSync()) return c;
-  }
-  return candidates.first;
-}
+import 'shot_fonts.dart';
 
 Future<void> _loadFonts() async {
-  final dir = _materialFontsDir();
+  final dir = materialFontsDir();
   Future<void> load(String family, List<String> files) async {
     final l = FontLoader(family);
     for (final f in files) {
@@ -71,14 +58,18 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final settings = SettingsRepository(prefs)..setUnits(UnitSystem.imperial);
-    final care = CareRepository(prefs, imperial: true)..setOdometer(192015);
+    final care = CareRepository(prefs, imperial: true);
     final vehicle = VehicleRepository();
+    // The garage follows the connection: the demo car is added and loaded,
+    // and Care (set up below) belongs to it.
+    care.garage.attach(vehicle);
     await tester.binding.setSurfaceSize(size);
     tester.view.devicePixelRatio = 1.0;
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: care),
+        ChangeNotifierProvider.value(value: care.garage),
         ChangeNotifierProvider(create: (_) => LinkRepository()),
         ChangeNotifierProvider.value(value: vehicle),
         ChangeNotifierProvider.value(value: packs = PackRepository(prefs)),
@@ -94,6 +85,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2500));
     });
     // Seed realistic Care history so bars show.
+    care.setOdometer(192015);
     final now = DateTime.now();
     final odo = care.odometerKm!;
     care.recordService('oil', km: odo - 6400, date: now.subtract(const Duration(days: 120)));
@@ -167,6 +159,21 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('studio night screens', (tester) async {
+    final r = await boot(tester, const Size(1280, 820));
+    final (settings, vehicle, _) = r;
+    settings.setPreset(Presets.studioNight);
+    for (final s in ['Live', 'Codes', 'Vehicle', 'Care', 'Settings']) {
+      await go(tester, s);
+    }
+    for (final s in ['Live', 'Codes', 'Vehicle', 'Care', 'Settings']) {
+      await go(tester, s);
+      await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_night_${s.toLowerCase()}.png'));
+    }
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('vw packs screens', (tester) async {
     final (settings, vehicle, _) = await boot(tester, const Size(1280, 820));
     settings.setPreset(Presets.studio);
@@ -196,11 +203,26 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 300));
     await go(tester, 'Codes');
-    await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -3000));
+    // Anchor on the scan card instead of a fixed scroll distance: the TP2.0
+    // pass made the module list longer than it used to be.
+    final list = find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first;
+    await tester.scrollUntilVisible(find.textContaining('modules answered'), 300, scrollable: list);
+    await tester.ensureVisible(find.textContaining('modules answered'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Engine electronics'));
     await tester.pump(const Duration(milliseconds: 300));
     await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_modules.png'));
+    // A module read over VW TP2.0: the demo comfort module with fault 01504.
+    await tester.tap(find.text('Engine electronics'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.text('Comfort system central module'), 300, scrollable: list);
+    await tester.ensureVisible(find.text('Comfort system central module'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Comfort system central module'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(find.text('Comfort system central module'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_modules_tp20.png'));
     await go(tester, 'Settings');
     unawaited(openDataPacks(tester.element(find.text('Settings').last)));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
@@ -214,6 +236,138 @@ void main() {
     await tester.runAsync(() => vehicle.disconnect());
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('vw service screens', (tester) async {
+    final (settings, vehicle, _) = await boot(tester, const Size(1280, 820));
+    settings.setPreset(Presets.studio);
+    final tmp = Directory.systemTemp.createTempSync('shots_service');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => tmp.path);
+    // Test fixture only: shows where manual notes appear. Real notes come from the owner's manuals.
+    final pack = gzip.encode(utf8.encode(jsonEncode({
+      'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'vag', 'make': 'VAG', 'title': 'Volkswagen Group',
+        'version': '2026.11.26', 'wmi': ['WVW']},
+      'guides': [
+        {'slot': 'epb_open', 'title': 'Sample manual note (test fixture)',
+         'cautions': ['Cautions from your workshop manual appear here.'],
+         'steps': ['Manual steps appear here, in order.', 'Each note keeps its page reference.'],
+         'source': 'sample.pdf p.1'},
+        {'slot': 'readiness', 'title': 'Sample drive cycle (test fixture)',
+         'cautions': ['Requirements from the manual appear here.'],
+         'steps': ['Idle 2-3 minutes.', 'Drive steadily, then idle again.'], 'source': 'sample.pdf p.2'},
+      ],
+      // Test fixture only: a captured draft (not verified) to show the read-only check.
+      'service': [
+        {'id': 'capture_inspection', 'slot': 'inspection_reset', 'title': 'Inspection reset (captured)', 'verified': false,
+         'source': 'capture:sample.log', 'models': ['AN'],
+         'module': {'address': '17', 'name': 'Instrument cluster', 'tx': '714', 'rx': '77E'},
+         'steps': [
+           {'say': 'Extended diagnostic session', 'req': '1003', 'expect': '5003', 'kind': 'session'},
+           {'say': 'Read data 0x2204', 'req': '222204', 'expect': '622204', 'kind': 'read'},
+           {'say': 'Read data 0xF187', 'req': '22F187', 'expect': '62F187', 'kind': 'read'},
+           {'say': 'Write data 0x2204 = 0000', 'req': '2E22040000', 'expect': '6E2204', 'kind': 'write'},
+         ],
+         'captured': [
+           {'t': 0, 'req': '1003', 'resp': ['5003003201F4']},
+           {'t': 0.1, 'req': '222204', 'resp': ['6222040866']},
+           {'t': 0.2, 'req': '22F187', 'resp': ['62F1873343303932303931304B']},
+           {'t': 0.3, 'req': '2E22040000', 'resp': ['6E2204']},
+         ]},
+      ],
+    })));
+    await tester.runAsync(() async {
+      await packs.installBytes(pack);
+      packs.setVin(DemoElm327.vin);
+      vehicle.setDemoEngine(false);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await vehicle.checkServiceConditions();
+      await vehicle.runService(demoServiceFunctions.firstWhere((f) => f.slot == 'oil_reset'));
+    });
+    await go(tester, 'Service');
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service.png'));
+    final list = find.descendant(
+        of: find.byType(ServiceView), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable'));
+    await tester.scrollUntilVisible(find.text('Manual notes'), 200, scrollable: list.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Manual notes'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.text('Battery registration'), 200, scrollable: list.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_epb.png'));
+    final epbRun = find.byKey(const ValueKey('run-epb_open'));
+    await tester.ensureVisible(epbRun);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(epbRun);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await tester.tap(find.textContaining('I’ve read the warning'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_confirm.png'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    // Captured draft: read-only check against the (demo) car.
+    final draft = packs.active!.data.services.single;
+    await tester.runAsync(() => vehicle.checkDraftReads(draft));
+    await tester.scrollUntilVisible(find.textContaining('Captured draft'), 200, scrollable: list.first);
+    await tester.drag(list.first, const Offset(0, 160));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_service_draft.png'));
+    // Readiness: manual drive cycle from the pack.
+    await go(tester, 'Vehicle');
+    // The Readiness tile opens the car's Codes tab (codes + readiness).
+    await tester.tap(find.text('Readiness'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.textContaining('manual drive cycle'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.drag(find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable').first, const Offset(0, -420));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_readiness_drivecycle.png'));
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  // Owner's private VAG pack (never committed); goldens go to shots_private/ (git-ignored).
+  final realPack = File('/home/claude/vagpack/revline-vag.pack');
+  testWidgets('real vag pack screens', (tester) async {
+    final (settings, vehicle, care) = await boot(tester, const Size(1280, 820));
+    settings.setPreset(Presets.studio);
+    final tmp = Directory.systemTemp.createTempSync('shots_real');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => tmp.path);
+    await tester.runAsync(() async {
+      await packs.installBytes(realPack.readAsBytesSync());
+      packs.setVin(DemoElm327.vin);
+      vehicle.setDemoEngine(false);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await vehicle.checkServiceConditions();
+    });
+    await go(tester, 'Service');
+    final list = find.descendant(
+        of: find.byType(ServiceView), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'Scrollable'));
+    final epb = find.descendant(of: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_SlotCard' && (w as dynamic).slot.slot == 'epb_open'), matching: find.text('Manual notes'));
+    await tester.scrollUntilVisible(epb, 200, scrollable: list.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(epb);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.text('Rear brake pads, removing — pistons driven back with the tester'), 200, scrollable: list.first);
+    await tester.drag(list.first, const Offset(0, 120));
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots_private/real_service_epb.png'));
+    await go(tester, 'Care');
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots_private/real_care_offer.png'));
+    await tester.tap(find.text('Use it'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots_private/real_care_dialog.png'));
+    await tester.tap(find.text('Use this schedule'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots_private/real_care_applied.png'));
+    expect(care.scheduleSource, contains('MY 2014 USA'));
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  }, skip: !realPack.existsSync());
 
   testWidgets('phone screens', (tester) async {
     final r = await boot(tester, const Size(412, 900));

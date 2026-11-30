@@ -13,12 +13,17 @@
     <!-- QR pairing -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Shared Documents folder on Android 10 and older (API 29 relies on requestLegacyExternalStorage); newer versions need nothing. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- USB OTG adapters (phone/tablet as USB host); optional so phones without OTG still install. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Plain-HTTP pack sources on the local network (desktop, NAS). -->
     <application
         android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
         android:label="Revline"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -43,6 +48,13 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Plugging in a known USB adapter offers to open Revline (and grants it access). -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

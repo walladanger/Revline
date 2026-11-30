@@ -1,13 +1,20 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 
 import '../../ui/core/units.dart';
+import '../../version.dart';
+import '../services/drives/drive_io.dart';
 import '../services/platform/io_bits.dart';
+import '../services/storage/data_folder.dart' show DataKind;
 
-enum ConnState { idle, connecting, connected, reconnecting, failed }
+/// [waitingForCar]: the adapter answered and is set up, but the car did not
+/// (ignition off, or the adapter is not fully seated). Revline keeps asking
+/// in the background and moves on to [connected] as soon as the car answers.
+enum ConnState { idle, connecting, waitingForCar, connected, reconnecting, failed }
 
 /// How to (re)create a transport; kept so we can reconnect after a drop.
 class TransportSpec {
@@ -50,11 +57,25 @@ class VehicleRepository extends ChangeNotifier {
   DongleClient? get dongleClient => _dongleClient;
   bool get isDongle => _dongleClient != null;
   bool get isConnected => state == ConnState.connected;
+
+  /// The adapter is up (terminal, self-test work), with or without the car.
+  bool get adapterReady => state == ConnState.connected || state == ConnState.waitingForCar;
+  bool get waitingForCar => state == ConnState.waitingForCar;
+
+  /// How often the car is asked again while only the adapter answers.
+  static Duration carRetryInterval = const Duration(seconds: 4);
   bool get isDemo => _client?.transport.kind == TransportKind.demo;
   String get adapterName =>
       _client?.transport.name ?? _dongleClient?.transport.name ?? _spec?.label ?? '';
   TransportKind? get transportKind =>
       _client?.transport.kind ?? _dongleClient?.transport.kind;
+
+  /// Serial line speed the adapter answered at (USB, desktop Bluetooth
+  /// serial ports); null for links without one (BLE, Wi-Fi, demo).
+  int? get lineBaud {
+    final t = _client?.transport ?? _dongleClient?.transport;
+    return t is SerialObdTransport ? t.activeBaud : null;
+  }
   Set<int> get supported => _client?.supportedPids ?? _dongleClient?.supportedPids ?? {};
 
   // ── live data ──
@@ -117,7 +138,7 @@ class VehicleRepository extends ChangeNotifier {
     scanningModules = true;
     scanError = null;
     scanDone = 0;
-    scanTotal = vagUdsModules.length;
+    scanTotal = vagScanAddresses().length;
     scanStatus = 'Starting…';
     _event('module scan start');
     notifyListeners();
@@ -125,18 +146,20 @@ class VehicleRepository extends ChangeNotifier {
       void onProgress(int done, int total, ModuleResult r) {
         scanDone = done;
         scanTotal = total;
-        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found' : 'no answer'}';
+        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found${r.transport == 'UDS' ? '' : ' (${r.transport})'}' : 'no answer'}';
         notifyListeners();
       }
 
-      if (_dongleClient != null) {
-        moduleScan = await _dongleClient!.scanModules(onProgress: onProgress);
+      final d = _dongleClient;
+      if (d != null) {
+        moduleScan = await _dongleExclusive(d, (d) => d.scanModules(onProgress: onProgress));
       } else {
         moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: onProgress));
       }
       moduleScanAt = DateTime.now();
       final found = moduleScan!.where((r) => r.present).length;
       _event('module scan done: $found/${moduleScan!.length} found');
+      _snap(SnapKind.modules, encodeModules(moduleScan!));
     } catch (e) {
       scanError = 'Scan failed: $e';
       _event('module scan failed: $e');
@@ -146,52 +169,189 @@ class VehicleRepository extends ChangeNotifier {
     }
   }
 
+  /// Module scan through a K-line (KKL 409.1) cable on [link]: no ELM327,
+  /// each address woken at 5 baud (KW1281 or KWP2000). Read-only. Only while
+  /// no adapter is connected, so the cable isn't in use twice.
+  Future<void> scanModulesKLine(SerialLink link, {KLineClock? clock}) async {
+    if (scanningModules || isConnected) return;
+    scanningModules = true;
+    scanError = null;
+    scanDone = 0;
+    scanTotal = klineScanAddresses().length;
+    scanStatus = 'Opening the K-line cable…';
+    notifyListeners();
+    final port = KLinePort(link, clock: clock);
+    try {
+      await port.open();
+      moduleScan = await scanKLineModules(port, onProgress: (done, total, r) {
+        scanDone = done;
+        scanTotal = total;
+        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}';
+        notifyListeners();
+      });
+      moduleScanAt = DateTime.now();
+      _snap(SnapKind.modules, encodeModules(moduleScan!));
+    } on UnsupportedError catch (e) {
+      scanError = 'This cable or port can\'t hold the line low (break), so it can\'t wake K-line modules: ${e.message}';
+    } catch (e) {
+      scanError = 'K-line scan failed: $e';
+    } finally {
+      try {
+        await port.close();
+      } catch (_) {}
+      scanningModules = false;
+      notifyListeners();
+    }
+  }
+
+  // ── service functions (writes: EPB, service reset, battery …) ──
+  ServiceConditions? serviceConditions;
+  bool checkingConditions = false;
+  ServiceFunction? runningService;
+  final serviceLog = <ServiceLogLine>[];
+  ServiceRun? lastServiceRun;
+  String? lastServiceSlot;
+  String? serviceError;
+
+  /// Demo car only: the simulated engine (service functions need it off).
+  bool get demoEngineRunning {
+    final t = _client?.transport;
+    return t is DemoTransport ? t.elm.engineRunning : false;
+  }
+
+  void setDemoEngine(bool running) {
+    final t = _client?.transport;
+    if (t is! DemoTransport) return;
+    t.elm.engineRunning = running;
+    serviceConditions = null;
+    notifyListeners();
+  }
+
+  Future<void> checkServiceConditions() async {
+    if (checkingConditions || runningService != null || !isConnected) return;
+    checkingConditions = true;
+    notifyListeners();
+    try {
+      serviceConditions = await exclusive((c) => readServiceConditions(c.session));
+    } catch (_) {
+      serviceConditions = null;
+    } finally {
+      checkingConditions = false;
+      notifyListeners();
+    }
+  }
+
+  /// Run [fn] with the adapter to itself. The core re-reads the conditions and
+  /// refuses to write anything unless every gate passes.
+  Future<ServiceRun?> runService(ServiceFunction fn) async {
+    if (runningService != null || !isConnected) return null;
+    runningService = fn;
+    lastServiceSlot = fn.slot;
+    lastServiceRun = null;
+    serviceError = null;
+    serviceLog.clear();
+    notifyListeners();
+    try {
+      final run = await exclusive((c) => runServiceFunction(c.session, fn, onLog: (l) {
+            serviceLog.add(l);
+            notifyListeners();
+          }));
+      lastServiceRun = run;
+      serviceConditions = run.conditions;
+      return run;
+    } catch (e) {
+      serviceError = e is StateError ? e.message : 'Service function failed: $e';
+      return null;
+    } finally {
+      runningService = null;
+      notifyListeners();
+    }
+  }
+
+  /// Read-only check of a captured draft procedure: results per slot.
+  final draftChecks = <String, List<ReplayResult>>{};
+  String? checkingDraftSlot;
+
+  Future<void> checkDraftReads(ServiceFunction fn) async {
+    if (checkingDraftSlot != null || runningService != null || !isConnected) return;
+    checkingDraftSlot = fn.slot;
+    draftChecks[fn.slot] = [];
+    notifyListeners();
+    try {
+      await exclusive((c) => replayReads(c.session, fn, onResult: (r) {
+            draftChecks[fn.slot]!.add(r);
+            notifyListeners();
+          }));
+    } catch (_) {
+      // Partial results stay visible.
+    } finally {
+      checkingDraftSlot = null;
+      notifyListeners();
+    }
+  }
+
   /// Read long coding (DID 0x0600) from a specific VAG module. Dongle only.
   Future<List<int>?> readLongCoding({int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return null;
-    return c.readLongCoding(tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.readLongCoding(tx: tx, rx: rx));
   }
 
   /// Write long coding to a specific VAG module. Dongle only.
+  ///
+  /// Gated in obd_core like a service function (ignition on, engine off,
+  /// stationary, battery ≥ 12.0 V, read fresh): throws [WriteRefused] with
+  /// the failed checks, and nothing is sent, when they are not met.
   Future<bool> writeLongCoding(List<int> bytes, {int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return false;
-    return c.writeLongCoding(bytes, tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.writeLongCoding(bytes, tx: tx, rx: rx));
   }
 
   /// Read VAG fault memory from a specific module. Dongle only.
   Future<List<UdsDtc>?> readVagDtcs({int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return null;
-    return c.readVagDtcs(tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.readVagDtcs(tx: tx, rx: rx));
   }
 
   /// Clear VAG fault memory on a specific module. Dongle only.
   Future<bool> clearVagDtcs({int tx = 0x7E0, int rx = 0x7E8}) async {
     final c = _dongleClient;
     if (c == null) return false;
-    return c.clearVagDtcs(tx: tx, rx: rx);
+    return _dongleExclusive(c, (d) => d.clearVagDtcs(tx: tx, rx: rx));
   }
 
-  // ── exclusive access (adapter self-test) ──
-  bool _hold = false;
+  // ── exclusive access (adapter self-test, module scans, VAG work) ──
+  /// Callers holding the poll loop; it waits while any is active, so two
+  /// overlapping holders cannot release each other's pause.
+  int _holds = 0;
+  bool get _hold => _holds > 0;
   bool _cycleRunning = false;
+
+  Future<T> _held<T>(Future<T> Function() fn) async {
+    _holds++;
+    try {
+      while (_cycleRunning) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      return await fn();
+    } finally {
+      _holds--;
+    }
+  }
 
   /// Pause polling and give [fn] the adapter to itself.
   Future<T> exclusive<T>(Future<T> Function(ObdClient c) fn) async {
     final c = _client;
     if (c == null) throw StateError('Not connected');
-    _hold = true;
-    try {
-      while (_cycleRunning) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      return await fn(c);
-    } finally {
-      _hold = false;
-    }
+    return _held(() => fn(c));
   }
+
+  /// Same for the native dongle: VAG work switches its protocol and CAN ids,
+  /// and a live-data poll in between would switch them back mid-job.
+  Future<T> _dongleExclusive<T>(DongleClient d, Future<T> Function(DongleClient d) fn) =>
+      _held(() => fn(d));
 
   // ── codes / vehicle ──
   List<Dtc> dtcs = [];
@@ -201,11 +361,15 @@ class VehicleRepository extends ChangeNotifier {
   FreezeFrame? freezeFrame;
   String? vin, ecuName, calId;
 
+  /// The VIN, engine computer and readiness have been asked for on this
+  /// connection (any of them may still be null: older cars don't report all).
+  bool identityRead = false;
+
   // ── terminal ──
   final traffic = <TrafficEntry>[];
   StreamSubscription<TrafficEntry>? _trafficSub;
 
-  // ── logging ──
+  // ── logging: one drive = one CSV (display units) + one .revline session (metric) ──
   LogSink? _log;
   String? logPath;
   DateTime? logStarted;
@@ -213,6 +377,25 @@ class VehicleRepository extends ChangeNotifier {
   Units units = const Units(UnitSystem.metric);
   bool get logging => _log != null;
   int get logRows => _log?.rows ?? 0;
+
+  SessionWriter? _session;
+  LineSink? _sessionSink;
+
+  /// The `.revline` file of the current (or last) drive.
+  String? sessionPath;
+
+  /// Why the session file could not be written (the CSV still is).
+  String? sessionError;
+
+  /// Where `.revline` files go; the drive library sets this. Default: Documents/Revline/drives.
+  Future<String> Function()? drivesDir;
+
+  /// Where the recording CSV goes (the data folder's csv/). Default: Documents/Revline/logs.
+  Future<String> Function()? csvDir;
+
+  /// A new recording file that can't be opened: reports the error and returns the
+  /// folder to open it in instead (`DataFolder.fallbackFor`). Null = the error stands.
+  Future<String> Function(DataKind kind, Object error)? onWriteFailure;
 
   void setWatched(Iterable<int> pids) {
     _watched = {...pids};
@@ -234,8 +417,27 @@ class VehicleRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Progress text from a transport while it connects (e.g. the baud probe).
+  void reportProgress(String text) {
+    if (state != ConnState.connecting && state != ConnState.reconnecting) return;
+    status = text;
+    notifyListeners();
+  }
+
   Future<void> connect(TransportSpec spec) async {
     await disconnect(keepError: false);
+    // A new connection may be a different car: forget the last one's identity
+    // and codes (they stay readable after a disconnect until now).
+    vin = null;
+    ecuName = null;
+    calId = null;
+    monitors = null;
+    freezeFrame = null;
+    dtcs = [];
+    dtcsLoaded = false;
+    moduleScan = null;
+    moduleScanAt = null;
+    identityRead = false;
     _spec = spec;
     _event('connect ${spec.label}${spec.isDongle ? ' (dongle)' : ''}');
     reconnects = 0;
@@ -266,26 +468,29 @@ class VehicleRepository extends ChangeNotifier {
       status = 'Initialising adapter…';
       notifyListeners();
       info = await client.session.initialize(forceProtocol: spec.forceProtocol);
+      if (gen != _gen) return;
+      if (!info!.carConnected) {
+        // The adapter is fine; the car is asleep. Not a failure any more.
+        _client = client;
+        voltage = info?.voltage;
+        state = ConnState.waitingForCar;
+        status = 'Adapter connected · turn the ignition on';
+        _logEvent('adapter up, car not answering');
+        _countReconnect(isReconnect);
+        notifyListeners();
+        client.transport.done.then((_) => _onDropped(gen));
+        unawaited(_waitForCar(gen, client));
+        return;
+      }
       status = 'Finding supported sensors…';
       notifyListeners();
       client.supportedPids = await client.discoverSupportedPids();
       if (gen != _gen) return;
       _client = client;
-      voltage = info?.voltage;
-      state = ConnState.connected;
-      status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
-      _event('connected: ${info?.protocolText ?? ''}');
-      if (isReconnect) {
-        reconnects++;
-        final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
-        _logEvent('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
-        droppedAt = null;
-        reconnectAttempt = 0;
-      }
+      _carUp(client, gen, readIdentity: !isReconnect);
+      _countReconnect(isReconnect);
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
-      if (!isReconnect) unawaited(_readIdentity());
-      unawaited(_loop(gen));
     } catch (e) {
       try {
         await client.transport.disconnect();
@@ -300,6 +505,56 @@ class VehicleRepository extends ChangeNotifier {
       status = 'Connection failed';
       _event('connect failed: ${_friendly(e)}');
       notifyListeners();
+    }
+  }
+
+  void _countReconnect(bool isReconnect) {
+    if (!isReconnect) return;
+    reconnects++;
+    final secs = droppedAt == null ? 0 : DateTime.now().difference(droppedAt!).inMilliseconds / 1000;
+    _logEvent('reconnected after ${secs.toStringAsFixed(1)} s (attempt $reconnectAttempt)');
+    droppedAt = null;
+    reconnectAttempt = 0;
+  }
+
+  /// The car answered: start polling.
+  void _carUp(ObdClient client, int gen, {required bool readIdentity}) {
+    info = client.session.info;
+    voltage = info?.voltage ?? voltage;
+    state = ConnState.connected;
+    status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
+    _event('connected: ${info?.protocolText ?? ''}');
+    if (readIdentity) unawaited(_readIdentity());
+    unawaited(_loop(gen));
+  }
+
+  /// Keep asking the car while only the adapter answers (ignition off).
+  Future<void> _waitForCar(int gen, ObdClient client) async {
+    while (gen == _gen && state == ConnState.waitingForCar && client.transport.isConnected) {
+      await Future<void>.delayed(carRetryInterval);
+      if (gen != _gen || state != ConnState.waitingForCar) return;
+      if (_hold) continue;
+      _cycleRunning = true;
+      var ok = false;
+      try {
+        ok = await client.waitForCar();
+        if (!ok) voltage = await client.session.readVoltage() ?? voltage;
+      } on ElmException catch (_) {
+        if (client.session.consecutiveTimeouts >= 3) {
+          _cycleRunning = false;
+          unawaited(client.transport.disconnect()); // → _onDropped → reconnect loop
+          return;
+        }
+      } finally {
+        _cycleRunning = false;
+      }
+      if (gen != _gen || state != ConnState.waitingForCar) return;
+      if (ok) {
+        _logEvent('car answering');
+        _carUp(client, gen, readIdentity: true);
+      }
+      notifyListeners();
+      if (ok) return;
     }
   }
 
@@ -330,6 +585,7 @@ class VehicleRepository extends ChangeNotifier {
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
       if (!isReconnect) unawaited(_readIdentity());
+      unawaited(_loop(gen));
     } catch (e) {
       try {
         await client.transport.disconnect();
@@ -362,7 +618,7 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   void _onDropped(int gen) {
-    if (gen != _gen || state != ConnState.connected) return;
+    if (gen != _gen || (state != ConnState.connected && state != ConnState.waitingForCar)) return;
     _client = null;
     _dongleClient = null;
     droppedAt = DateTime.now();
@@ -447,17 +703,38 @@ class VehicleRepository extends ChangeNotifier {
     ];
   }
 
+  /// The link live data is read through: the native dongle when one is
+  /// connected, otherwise the ELM327 client.
+  bool get _pollLinkUp =>
+      _dongleClient?.transport.isConnected ?? _client?.transport.isConnected ?? false;
+
+  /// Battery voltage: ATRV on an ELM327; PID 0x42 on the dongle (it has no
+  /// AT layer), when the car supports it.
+  Future<double?> _readVolts(ObdClient? elm, DongleClient? dongle) async {
+    if (dongle != null) {
+      if (!dongle.supportedPids.contains(0x42)) return null;
+      return (await dongle.readPids([pidById[0x42]!]))[0x42]?.value;
+    }
+    return elm?.session.readVoltage();
+  }
+
   Future<void> _loop(int gen) async {
     var cycle = 0;
-    var lastVolt = DateTime.now();
+    // The ELM bring-up has just read ATRV; the dongle has no reading yet.
+    var lastVolt = _dongleClient != null ? DateTime(2000) : DateTime.now();
     var slowCursor = 0;
-    while (gen == _gen && _client != null && _client!.transport.isConnected) {
+    while (gen == _gen && _pollLinkUp) {
       if (_hold) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         continue;
       }
       _cycleRunning = true;
-      final client = _client!;
+      final dongle = _dongleClient;
+      final elm = dongle == null ? _client : null;
+      if (dongle == null && elm == null) {
+        _cycleRunning = false;
+        break;
+      }
       final sw = Stopwatch()..start();
       final set = _pollSet();
       final fast = set.where((p) => _fast.contains(p.pid)).toList();
@@ -472,7 +749,7 @@ class VehicleRepository extends ChangeNotifier {
         slowCursor = (slowCursor + n) % slow.length;
       }
       try {
-        final r = await client.readPids(due);
+        final r = dongle != null ? await dongle.readPids(due) : await elm!.readPids(due);
         final now = DateTime.now();
         for (final e in r.entries) {
           final v = e.value.value;
@@ -500,11 +777,17 @@ class VehicleRepository extends ChangeNotifier {
         }
         if (now.difference(lastVolt).inSeconds >= 5) {
           lastVolt = now;
-          voltage = await client.session.readVoltage() ?? voltage;
+          voltage = await _readVolts(elm, dongle) ?? voltage;
+        }
+        // The dongle client skips unanswered PIDs instead of throwing, so a
+        // dongle that stays connected over BLE but went silent shows up here.
+        if (dongle != null && dongle.session.consecutiveTimeouts >= 3) {
+          await dongle.transport.disconnect(); // → _onDropped → reconnect loop
+          break;
         }
       } on ElmException catch (e) {
-        if (client.session.consecutiveTimeouts >= 3) {
-          await client.transport.disconnect();
+        if (elm != null && elm.session.consecutiveTimeouts >= 3) {
+          await elm.transport.disconnect();
           break;
         }
         if (!e.isBenign) await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -549,6 +832,9 @@ class VehicleRepository extends ChangeNotifier {
         monitors = await c.readMonitorStatus();
       }
     } catch (_) {}
+    identityRead = true;
+    _snapIdentity();
+    if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
     notifyListeners();
   }
 
@@ -573,6 +859,7 @@ class VehicleRepository extends ChangeNotifier {
             : await c.readFreezeFrame([for (final id in [0x0C, 0x0D, 0x05, 0x04, 0x06, 0x07, 0x0F, 0x11]) pidById[id]!]);
       }
       dtcsLoaded = true;
+      _snapCodes();
     } catch (e) {
       error = _friendly(e);
     } finally {
@@ -616,30 +903,108 @@ class VehicleRepository extends ChangeNotifier {
     return c.session.sendRaw(cmd.trim().toUpperCase(), timeout: const Duration(seconds: 6));
   }
 
-  // ── CSV logging ──
+  // ── recording ──
+  bool _starting = false;
+
   Future<void> startLog(List<PidDef> pids, Units u) async {
-    if (logging) return;
+    if (logging || _starting) return;
+    _starting = true;
+    try {
+      await _startLog(pids, u);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _startLog(List<PidDef> pids, Units u) async {
     units = u;
     _logPids = pids;
     final sink = createLogSink();
     final ts = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    final name = 'revline_${ts.year}${two(ts.month)}${two(ts.day)}_${two(ts.hour)}${two(ts.minute)}${two(ts.second)}.csv';
-    logPath = await sink.open(name, [
+    final base = sessionBaseName(ts);
+    final header = [
       'time_s',
       for (final p in pids) '${p.label} (${u.unit(p)})',
       'voltage (V)',
       'event',
-    ]);
-    _log = sink;
+    ];
+    try {
+      logPath = await sink.open('$base.csv', header, dir: await csvDir?.call());
+    } catch (e) {
+      final retry = onWriteFailure;
+      if (retry == null) rethrow;
+      logPath = await sink.open('$base.csv', header, dir: await retry(DataKind.csv, e));
+    }
     logStarted = ts;
+    await _openSession(ts, base, pids);
+    // Rows start only once both files are open, so they hold the same samples.
+    _log = sink;
     notifyListeners();
+  }
+
+  Future<void> _openSession(DateTime ts, String base, List<PidDef> pids) async {
+    sessionPath = null;
+    sessionError = null;
+    try {
+      final sink = createLineSink();
+      final name = '$base$sessionExtension';
+      try {
+        sessionPath = await sink.open('${await (drivesDir?.call() ?? defaultDrivesDir())}$pathSeparator$name');
+      } catch (e) {
+        final retry = onWriteFailure;
+        if (retry == null) rethrow;
+        sessionPath = await sink.open('${await retry(DataKind.drives, e)}$pathSeparator$name');
+      }
+      _sessionSink = sink;
+      _session = SessionWriter(
+        sink.line,
+        SessionHeader(
+          started: ts,
+          app: appVersion,
+          source: kIsWeb ? 'web' : defaultTargetPlatform.name,
+          car: SessionCar(vin: vin, ecu: ecuName, calId: calId),
+          adapter: SessionAdapter(
+            name: adapterName,
+            kind: transportKind?.name ?? '',
+            version: info?.version ?? '',
+            protocol: info?.protocolText.replaceFirst('AUTO, ', '') ?? '',
+          ),
+          demo: isDemo,
+          channels: [for (final p in pids) SessionChannel.forPid(p), SessionChannel.voltage],
+        ),
+      );
+      // What was already read this connection goes in at the start.
+      _snapIdentity();
+      if (dtcsLoaded) _snapCodes();
+      if (!dtcsLoaded && monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
+      if (moduleScan != null) _snap(SnapKind.modules, encodeModules(moduleScan!));
+    } catch (e) {
+      _session = null;
+      _sessionSink = null;
+      sessionPath = null;
+      sessionError = 'Could not write the drive file: $e';
+    }
+  }
+
+  double get _logSeconds => logStarted == null ? 0 : DateTime.now().difference(logStarted!).inMilliseconds / 1000;
+
+  void _snap(String kind, Map<String, Object?> data) => _session?.snapshot(_logSeconds, kind, data);
+
+  void _snapIdentity() {
+    if ((vin ?? '').isEmpty && (ecuName ?? '').isEmpty && (calId ?? '').isEmpty) return;
+    _snap(SnapKind.identity, encodeIdentity(vin: vin, ecu: ecuName, calId: calId));
+  }
+
+  void _snapCodes() {
+    _snap(SnapKind.codes, encodeCodes(dtcs));
+    if (freezeFrame != null) _snap(SnapKind.freeze, encodeFreeze(freezeFrame!));
+    if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
   }
 
   void _writeLogRow({String event = ''}) {
     final sink = _log;
     if (sink == null) return;
-    final t = DateTime.now().difference(logStarted!).inMilliseconds / 1000;
+    final t = _logSeconds;
     final blank = event.isNotEmpty;
     sink.row([
       t.toStringAsFixed(3),
@@ -648,6 +1013,11 @@ class VehicleRepository extends ChangeNotifier {
       blank ? '' : voltage?.toStringAsFixed(2) ?? '',
       event,
     ]);
+    if (blank) {
+      _session?.event(t, event);
+    } else {
+      _session?.sample(t, [for (final p in _logPids) values[p.pid], voltage]);
+    }
   }
 
   /// A marker row with no values (link lost, reconnected …).
@@ -702,11 +1072,20 @@ class VehicleRepository extends ChangeNotifier {
     return b.toString();
   }
 
+  /// Stop recording; returns the CSV path ([sessionPath] has the drive file).
   Future<String?> stopLog() async {
     final sink = _log;
+    final t = _logSeconds;
     _log = null;
     _logPids = [];
     final path = await sink?.close();
+    _session?.end(t);
+    _session = null;
+    final ss = _sessionSink;
+    _sessionSink = null;
+    try {
+      await ss?.close();
+    } catch (_) {}
     notifyListeners();
     return path ?? logPath;
   }

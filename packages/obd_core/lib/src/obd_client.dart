@@ -5,8 +5,11 @@ import 'dtc.dart';
 import 'elm/elm_response.dart';
 import 'elm/elm_session.dart';
 import 'elm/protocols.dart';
+import 'log/rev_log.dart';
 import 'pids/pid_table.dart';
 import 'transport.dart';
+
+final _log = RevLog.of('elm');
 
 /// One decoded reading.
 class PidReading {
@@ -45,11 +48,25 @@ class ObdClient {
   bool get isCan => session.protocol.isCan;
   ObdProtocol get protocol => session.protocol;
 
-  Future<AdapterInfo> connect() async {
+  /// The adapter answered during bring-up; false until [connect] got that far.
+  bool get adapterReady => session.info != null;
+
+  /// The car answered Mode 01 (ignition on, bus found).
+  bool get carConnected => session.info?.carConnected ?? false;
+
+  Future<AdapterInfo> connect({ObdProtocol? forceProtocol}) async {
     await transport.connect();
-    final info = await session.initialize();
-    supportedPids = await discoverSupportedPids();
+    final info = await session.initialize(forceProtocol: forceProtocol);
+    if (info.carConnected) supportedPids = await discoverSupportedPids();
     return info;
+  }
+
+  /// Retry the car while only the adapter is up (ignition was off). Returns
+  /// true once the car answers and its supported PIDs are known.
+  Future<bool> waitForCar({Duration timeout = const Duration(seconds: 10)}) async {
+    if (!await session.probeCar(timeout: timeout)) return false;
+    supportedPids = await discoverSupportedPids();
+    return true;
   }
 
   Future<void> disconnect() async {
@@ -70,15 +87,22 @@ class ObdClient {
         for (final m in msgs) {
           final parts = splitMode01(m.data);
           final d = parts[base];
-          if (d != null) out.addAll(decodeSupportedPids(base, d));
+          if (d != null) {
+            final found = decodeSupportedPids(base, d);
+            out.addAll(found);
+            _log.fine('ECU ${m.ecu} PIDs ${_hex2(base + 1)}-${_hex2(base + 0x20)}: ${found.length} supported');
+          }
         }
       } on ElmException catch (e) {
         if (!e.isBenign) rethrow;
         break;
       }
     }
+    _log.fine('supported PIDs: ${out.length}');
     return out;
   }
+
+  static String _hex2(int v) => v.toRadixString(16).padLeft(2, '0').toUpperCase();
 
   List<PidDef> get supportedDefs => [
         for (final p in pidTable)
@@ -197,23 +221,44 @@ class ObdClient {
   Future<String?> readCalibrationId() => _readMode09String('04', null);
   Future<String?> readEcuName() => _readMode09String('0A', null);
 
+  /// Mode 09 text (VIN, calibration ID, ECU name).
+  ///
+  /// CAN: each module sends one reassembled message `49 <type> <count> <data…>`.
+  /// J1850 / ISO 9141 / KWP: each module sends one message per 4 bytes,
+  /// `49 <type> <seq> b b b b`, and when two modules answer (common on GM VPW
+  /// and K-line cars) their messages arrive interleaved. So the answers are
+  /// grouped by module, put in sequence order, and the first module that
+  /// gives a complete string wins; a module that sends only 00 bytes is skipped.
   Future<String?> _readMode09String(String infoType, int? expectedLen) async {
+    final type = int.parse(infoType, radix: 16);
     try {
       final msgs = await session.request('09$infoType', timeout: const Duration(seconds: 6));
-      final bytes = <int>[];
+      final byModule = <String, List<ObdMessage>>{};
       for (final m in msgs) {
-        if (m.data.length < 3 || m.data[0] != 0x49) continue;
-        // CAN: 49 02 01 <data...>; K-line: 49 02 <seq> <4 bytes> per message.
-        bytes.addAll(m.data.sublist(3));
-        if (isCan) break;
+        if (m.data.length < 3 || m.data[0] != 0x49 || m.data[1] != type) continue;
+        (byModule[m.ecu] ??= []).add(m);
       }
-      var s = latin1
-          .decode(bytes.where((b) => b >= 0x20 && b < 0x7F).toList())
-          .trim();
-      if (expectedLen != null && s.length > expectedLen) {
-        s = s.substring(s.length - expectedLen);
+      String? partial;
+      for (final parts in byModule.values) {
+        final bytes = <int>[];
+        if (isCan) {
+          bytes.addAll(parts.first.data.sublist(3));
+        } else {
+          final seen = <int>{};
+          parts.sort((a, b) => a.data[2].compareTo(b.data[2]));
+          for (final m in parts) {
+            if (seen.add(m.data[2])) bytes.addAll(m.data.sublist(3));
+          }
+        }
+        var s = latin1.decode(bytes.where((b) => b >= 0x20 && b < 0x7F).toList()).trim();
+        if (expectedLen != null && s.length > expectedLen) {
+          s = s.substring(s.length - expectedLen);
+        }
+        if (s.isEmpty) continue;
+        if (expectedLen == null || s.length == expectedLen) return s;
+        partial ??= s;
       }
-      return s.isEmpty ? null : s;
+      return partial;
     } on ElmException catch (e) {
       if (e.isBenign) return null;
       rethrow;

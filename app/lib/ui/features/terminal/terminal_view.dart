@@ -45,7 +45,7 @@ class _TerminalViewState extends State<TerminalView> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text(v.isConnected ? 'Raw ELM327 console' : 'Connect to use the console', style: TextStyle(color: t.muted))),
+          Expanded(child: Text(v.adapterReady ? 'Raw ELM327 console' : 'Connect to use the console', style: TextStyle(color: t.muted))),
           Text('Show polling', style: TextStyle(color: t.muted, fontSize: 12)),
           Switch(value: _showPolling, onChanged: (x) => setState(() => _showPolling = x)),
         ]),
@@ -78,7 +78,7 @@ class _TerminalViewState extends State<TerminalView> {
             for (final q in quick)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
-                child: ActionChip(label: Text(q, style: const TextStyle(fontFamily: 'monospace')), onPressed: v.isConnected ? () => _send(v, q) : null),
+                child: ActionChip(label: Text(q, style: const TextStyle(fontFamily: 'monospace')), onPressed: v.adapterReady ? () => _send(v, q) : null),
               ),
           ]),
         ),
@@ -87,7 +87,7 @@ class _TerminalViewState extends State<TerminalView> {
           Expanded(
             child: TextField(
               controller: _c,
-              enabled: v.isConnected,
+              enabled: v.adapterReady,
               style: mono,
               textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(hintText: 'AT command or OBD request, e.g. 010C', isDense: true),
@@ -95,7 +95,7 @@ class _TerminalViewState extends State<TerminalView> {
             ),
           ),
           const SizedBox(width: 8),
-          FilledButton(onPressed: v.isConnected ? () => _send(v, _c.text) : null, child: const Text('Send')),
+          FilledButton(onPressed: v.adapterReady ? () => _send(v, _c.text) : null, child: const Text('Send')),
         ]),
         Padding(
           padding: const EdgeInsets.only(top: 6),

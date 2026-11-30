@@ -10,13 +10,32 @@ import 'package:universal_ble/universal_ble.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../../data/services/ble_transport.dart';
 import '../../../data/services/classic_transport.dart';
+import '../../../data/services/net_pin.dart';
 import '../../../data/services/platform/io_bits.dart';
+import '../../../data/services/platform/serial_bits.dart';
+import '../../../data/services/usb_otg.dart';
 import '../../core/tokens.dart';
+import 'last_adapter.dart';
+import 'transport_specs.dart';
 
 enum _Tab { demo, ble, classic, wifi, usb }
 
 bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 bool get _isIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+bool get _isMac => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+bool get _isLinux => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
+/// Test seams for the screenshot tests (desktop ports and the Wi-Fi finder
+/// talk to real hardware otherwise).
+@visibleForTesting
+Future<List<DesktopPort>> Function() debugListDesktopPorts = listDesktopPorts;
+@visibleForTesting
+bool? debugDesktopSerial;
+@visibleForTesting
+Future<List<FoundWifiAdapter>> Function() debugFindWifi = findWifiAdapters;
+
+bool get _desktopSerial => debugDesktopSerial ?? desktopSerialAvailable;
 
 Future<void> showConnectSheet(BuildContext context) => showModalBottomSheet<void>(
       context: context,
@@ -34,29 +53,53 @@ class ConnectSheet extends StatefulWidget {
 class _ConnectSheetState extends State<ConnectSheet> {
   _Tab tab = _Tab.demo;
   ObdProtocol? force;
+  int? baud; // null = detect
   bool showOptions = false;
+  SharedPreferences? _prefs;
+  LastAdapter? _last;
 
+  // Bluetooth LE
   final _scanner = BleScanner();
   StreamSubscription<List<BleDevice>>? _scanSub;
   List<BleDevice> _ble = [];
   bool _scanning = false;
   String? _err;
 
+  // Bluetooth Classic: Android paired list, or desktop Bluetooth COM ports.
   List<PairedDevice>? _paired;
+
+  // USB: Android OTG devices, or desktop serial ports (also feeds desktop Bluetooth).
+  List<OtgDevice>? _otg;
+  List<DesktopPort>? _ports;
+  Timer? _portPoll;
+  StreamSubscription<Map<Object?, Object?>>? _otgSub;
+  bool _asking = false;
+
+  // Wi-Fi
   final _host = TextEditingController(text: '192.168.0.10');
   final _port = TextEditingController(text: '35000');
+  bool _finding = false;
+  List<FoundWifiAdapter>? _found;
+  WifiInfo? _wifi;
 
   @override
   void initState() {
     super.initState();
     SharedPreferences.getInstance().then((p) {
+      if (!mounted) return;
+      _prefs = p;
       final last = p.getString('lastTab');
-      if (last != null && mounted) {
+      setState(() {
+        _last = LastAdapter.load(p);
+        _host.text = p.getString('wifiHost') ?? _host.text;
+        _port.text = p.getString('wifiPort') ?? _port.text;
+        final b = p.getInt('baudChoice');
+        baud = baudChoices.contains(b) ? b : null;
+      });
+      if (last != null) {
         final t = _Tab.values.asNameMap()[last];
         if (t != null && _available(t)) _select(t);
       }
-      _host.text = p.getString('wifiHost') ?? _host.text;
-      _port.text = p.getString('wifiPort') ?? _port.text;
     });
   }
 
@@ -64,21 +107,23 @@ class _ConnectSheetState extends State<ConnectSheet> {
   void dispose() {
     _scanSub?.cancel();
     _scanner.dispose();
+    _portPoll?.cancel();
+    _otgSub?.cancel();
     super.dispose();
   }
 
   bool _available(_Tab t) => switch (t) {
         _Tab.demo => true,
         _Tab.ble => true,
-        _Tab.classic => _isAndroid,
+        _Tab.classic => _isAndroid || _desktopSerial,
         _Tab.wifi => platformHasIo,
-        _Tab.usb => false,
+        _Tab.usb => UsbOtg.available || _desktopSerial,
       };
 
   String _tabLabel(_Tab t) => switch (t) {
         _Tab.demo => 'Demo',
         _Tab.ble => 'Bluetooth LE',
-        _Tab.classic => 'BT paired',
+        _Tab.classic => 'Bluetooth',
         _Tab.wifi => 'Wi-Fi',
         _Tab.usb => 'USB',
       };
@@ -88,19 +133,51 @@ class _ConnectSheetState extends State<ConnectSheet> {
       tab = t;
       _err = null;
     });
-    SharedPreferences.getInstance().then((p) => p.setString('lastTab', t.name));
+    _prefs?.setString('lastTab', t.name);
     if (t == _Tab.ble) {
       await _startScan();
     } else {
       await _stopScan();
     }
-    if (t == _Tab.classic && _paired == null) {
+    _portPoll?.cancel();
+    _portPoll = null;
+    if (t == _Tab.classic && _isAndroid && _paired == null) {
       try {
         final list = await listPairedClassic();
         if (mounted) setState(() => _paired = list);
       } catch (e) {
         if (mounted) setState(() => _err = 'Bluetooth: $e');
       }
+    }
+    final wantPorts = (t == _Tab.usb || t == _Tab.classic) && _desktopSerial;
+    final wantOtg = t == _Tab.usb && UsbOtg.available;
+    if (wantPorts || wantOtg) {
+      await _refreshUsb();
+      // Hot-plug: desktops have no event, so re-list every 2 s while visible.
+      if (wantPorts) _portPoll = Timer.periodic(const Duration(seconds: 2), (_) => _refreshUsb());
+      if (wantOtg && _otgSub == null && await UsbOtg.ready() && mounted) {
+        _otgSub = UsbOtg.events.listen((e) {
+          if (e['t'] == 'attached' || e['t'] == 'detached') _refreshUsb();
+        });
+      }
+    }
+    if (t == _Tab.wifi && _isAndroid) {
+      final w = await NetPin.wifiInfo();
+      if (mounted) setState(() => _wifi = w);
+    }
+  }
+
+  Future<void> _refreshUsb() async {
+    try {
+      if (UsbOtg.available) {
+        final l = await UsbOtg.list();
+        if (mounted) setState(() => _otg = l);
+      } else if (_desktopSerial) {
+        final l = await debugListDesktopPorts();
+        if (mounted) setState(() => _ports = l);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _err = 'USB: ${'$e'.split('\n').first}');
     }
   }
 
@@ -121,10 +198,100 @@ class _ConnectSheetState extends State<ConnectSheet> {
     if (mounted) setState(() => _scanning = false);
   }
 
-  void _go(TransportSpec spec) {
+  void _go(TransportSpec spec, {LastAdapter? remember}) {
     _stopScan();
+    final prefs = _prefs;
+    if (remember != null && prefs != null) remember.save(prefs);
     context.read<VehicleRepository>().connect(spec);
     Navigator.of(context).pop();
+  }
+
+  Future<void> _goLast() async {
+    final (spec, problem) = await resolveLastAdapter(context.read<VehicleRepository>(), force: force);
+    if (!mounted) return;
+    if (spec == null) {
+      setState(() => _err = problem);
+      return;
+    }
+    _go(spec);
+  }
+
+  Widget _lastCard(RevTokens t, LastAdapter last) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: _OptionCard(
+          icon: Icons.history_rounded,
+          title: last.label,
+          subtitle: 'Last used · ${last.detail}',
+          action: FilledButton(
+            key: const ValueKey('reconnect-last'),
+            onPressed: _goLast,
+            child: const Text('Reconnect'),
+          ),
+        ),
+      );
+
+  Future<void> _goOtg(OtgDevice d) async {
+    final prefs = _prefs;
+    if (prefs == null || _asking) return;
+    if (!d.supported) {
+      setState(() => _err = '${d.label} (${d.vidPid}) is not a USB serial adapter Revline can drive.');
+      return;
+    }
+    if (!d.permitted) {
+      setState(() => _asking = true);
+      final ok = await UsbOtg.requestPermission(d.id).catchError((Object _) => false);
+      if (!mounted) return;
+      setState(() => _asking = false);
+      if (!ok) {
+        setState(() => _err = 'USB access was not allowed. Tap the adapter again and choose Allow.');
+        return;
+      }
+    }
+    if (!mounted) return;
+    _go(otgSpec(d, repo: context.read<VehicleRepository>(), prefs: prefs, baud: baud, force: force),
+        remember: LastAdapter(kind: LastAdapterKind.otg, label: d.label, id: d.rememberKey));
+  }
+
+  void _goPort(DesktopPort p) {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    _go(desktopPortSpec(p, repo: context.read<VehicleRepository>(), prefs: prefs, baud: baud, force: force),
+        remember: LastAdapter(
+          kind: LastAdapterKind.port,
+          label: p.label,
+          id: p.path,
+          rememberKey: p.rememberKey,
+          bluetoothPort: p.kind == DesktopPortKind.bluetooth,
+        ));
+  }
+
+  void _goWifi(String host, int port) {
+    _prefs
+      ?..setString('wifiHost', host)
+      ..setString('wifiPort', '$port');
+    _go(TransportSpec('Wi-Fi $host', () => createWifiTransport(host, port), forceProtocol: force),
+        remember: LastAdapter(kind: LastAdapterKind.wifi, label: 'Wi-Fi $host', host: host, port: port));
+  }
+
+  Future<void> _find() async {
+    setState(() {
+      _finding = true;
+      _found = null;
+      _err = null;
+    });
+    try {
+      final r = await debugFindWifi();
+      if (!mounted) return;
+      setState(() => _found = r);
+      if (r.length == 1) {
+        _host.text = r.first.host;
+        _port.text = '${r.first.port}';
+      }
+    } catch (e) {
+      if (mounted) setState(() => _err = 'Find: $e');
+    } finally {
+      if (mounted) setState(() => _finding = false);
+    }
   }
 
   @override
@@ -144,10 +311,11 @@ class _ConnectSheetState extends State<ConnectSheet> {
                   style: TextStyle(color: t.muted)),
             ]),
             const SizedBox(height: 14),
+            if (_last != null) _lastCard(t, _last!),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final x in _Tab.values)
                 ChoiceChip(
-                  label: Text(_tabLabel(x) + (x == _Tab.usb ? ' (soon)' : '')),
+                  label: Text(_tabLabel(x)),
                   selected: tab == x,
                   onSelected: _available(x) ? (_) => _select(x) : null,
                   selectedColor: t.accent.withValues(alpha: 0.18),
@@ -173,18 +341,40 @@ class _ConnectSheetState extends State<ConnectSheet> {
             ),
             if (showOptions) ...[
               Text('Plug the adapter in, turn the ignition on (engine off is fine), then pick it above. '
-                  'Leave protocol on Detect unless detection fails.',
+                  'Leave protocol and speed on Detect unless detection fails.',
                   style: TextStyle(color: t.muted, height: 1.4)),
               const SizedBox(height: 12),
               DropdownButtonFormField<ObdProtocol?>(
                 initialValue: force,
-                decoration: const InputDecoration(labelText: 'Protocol'),
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Protocol',
+                    helperText: 'Detect finds the nine OBD-II car protocols (1–9). USER1 / USER2 have to be picked.',
+                    helperMaxLines: 2),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Detect')),
-                  for (final p in ObdProtocol.values.where((p) => p != ObdProtocol.auto && p.code != 'B' && p.code != 'C'))
-                    DropdownMenuItem(value: p, child: Text('${p.code} · ${p.description}')),
+                  for (final p in ObdProtocol.values.where((p) => p != ObdProtocol.auto))
+                    DropdownMenuItem(
+                        value: p, child: Text(protocolMenuLabel(p), overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => force = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                initialValue: baud,
+                decoration: const InputDecoration(
+                    labelText: 'USB / serial speed', helperText: 'Detect tries 38400, 115200, 9600 … and remembers what worked'),
+                items: [
+                  for (final b in baudChoices) DropdownMenuItem(value: b, child: Text(b == null ? 'Detect' : '$b baud')),
+                ],
+                onChanged: (v) {
+                  setState(() => baud = v);
+                  if (v == null) {
+                    _prefs?.remove('baudChoice');
+                  } else {
+                    _prefs?.setInt('baudChoice', v);
+                  }
+                },
               ),
             ],
           ]),
@@ -192,6 +382,18 @@ class _ConnectSheetState extends State<ConnectSheet> {
       ),
     );
   }
+
+  Widget _hint(RevTokens t, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(text, style: TextStyle(color: t.muted, height: 1.4)),
+      );
+
+  Widget _empty(RevTokens t, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text(text, style: TextStyle(color: t.muted, height: 1.4)),
+      );
+
+  Widget _loading() => const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()));
 
   Widget _body(RevTokens t) {
     switch (tab) {
@@ -202,7 +404,8 @@ class _ConnectSheetState extends State<ConnectSheet> {
           subtitle: 'Built-in simulated ELM327 + turbo petrol engine on CAN 11/500. '
               'Same code path as a real adapter. 3 trouble codes to play with.',
           action: FilledButton(
-            onPressed: () => _go(TransportSpec('Demo car', () => DemoTransport(), forceProtocol: force)),
+            onPressed: () => _go(TransportSpec('Demo car', () => DemoTransport(), forceProtocol: force),
+                remember: const LastAdapter(kind: LastAdapterKind.demo, label: 'Demo car')),
             child: const Text('Connect'),
           ),
         );
@@ -221,65 +424,175 @@ class _ConnectSheetState extends State<ConnectSheet> {
           ]),
           const SizedBox(height: 10),
           if (_ble.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(kIsWeb ? 'Your browser will show its own device picker.' : 'Nothing yet. Make sure the adapter is powered.',
-                  style: TextStyle(color: t.muted)),
-            ),
+            _empty(t, kIsWeb ? 'Your browser will show its own device picker.' : 'Nothing yet. Make sure the adapter is powered.'),
           for (final d in _ble.take(12))
             _DeviceTile(
+              icon: Icons.bluetooth_rounded,
               name: (d.name ?? '').isEmpty ? 'Unnamed device' : d.name!,
               detail: '${d.deviceId}${d.rssi == null ? '' : ' · ${d.rssi} dBm'}',
               highlight: _scanner.looksLikeObd(d),
-              onTap: () => _go(TransportSpec(d.name ?? d.deviceId,
-                  () => BleObdTransport(deviceId: d.deviceId, name: d.name ?? ''),
-                  forceProtocol: force, isDongle: _scanner.looksLikeBinaryDongle(d))),
+              onTap: () {
+                final prefs = _prefs;
+                if (prefs == null) return;
+                final dongle = _scanner.looksLikeBinaryDongle(d);
+                _go(bleSpec(deviceId: d.deviceId, name: d.name ?? '', prefs: prefs, isDongle: dongle, force: force),
+                    remember: LastAdapter(
+                        kind: LastAdapterKind.ble,
+                        label: (d.name ?? '').isEmpty ? d.deviceId : d.name!,
+                        id: d.deviceId,
+                        isDongle: dongle));
+              },
             ),
         ]);
       case _Tab.classic:
-        final list = _paired;
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Pair the adapter in Android Bluetooth settings first (PIN is usually 1234 or 0000).',
-              style: TextStyle(color: t.muted)),
-          const SizedBox(height: 10),
-          if (list == null) const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator())),
-          if (list != null && list.isEmpty) Text('No paired devices.', style: TextStyle(color: t.muted)),
-          for (final d in list ?? <PairedDevice>[])
-            _DeviceTile(
-              name: d.name,
-              detail: d.address,
-              highlight: d.looksLikeObd,
-              onTap: () => _go(TransportSpec(d.name, () => ClassicObdTransport(address: d.address, name: d.name), forceProtocol: force)),
-            ),
-        ]);
+        return _isAndroid ? _classicAndroid(t) : _classicDesktop(t);
       case _Tab.wifi:
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text("Join the adapter's Wi-Fi network first (often \"WiFi_OBDII\"). Most use 192.168.0.10 port 35000.",
-              style: TextStyle(color: t.muted, height: 1.4)),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(flex: 3, child: TextField(controller: _host, decoration: const InputDecoration(labelText: 'Address'))),
-            const SizedBox(width: 10),
-            Expanded(
-                flex: 2,
-                child: TextField(controller: _port, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Port'))),
-          ]),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: () {
-              final host = _host.text.trim();
-              final port = int.tryParse(_port.text.trim()) ?? 35000;
-              SharedPreferences.getInstance().then((p) => p
-                ..setString('wifiHost', host)
-                ..setString('wifiPort', '$port'));
-              _go(TransportSpec('Wi-Fi $host', () => createWifiTransport(host, port), forceProtocol: force));
-            },
+        return _wifiBody(t);
+      case _Tab.usb:
+        return UsbOtg.available ? _usbAndroid(t) : _usbDesktop(t);
+    }
+  }
+
+  Widget _classicAndroid(RevTokens t) {
+    final list = _paired;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _hint(t, 'Pair the adapter in Android Bluetooth settings first (PIN is usually 1234 or 0000).'),
+      if (list == null) _loading(),
+      if (list != null && list.isEmpty) _empty(t, 'No paired devices.'),
+      for (final d in list ?? <PairedDevice>[])
+        _DeviceTile(
+          icon: Icons.bluetooth_rounded,
+          name: d.name,
+          detail: d.address,
+          highlight: d.looksLikeObd,
+          onTap: () => _go(TransportSpec(d.name, () => ClassicObdTransport(address: d.address, name: d.name), forceProtocol: force),
+              remember: LastAdapter(kind: LastAdapterKind.classic, label: d.name, id: d.address)),
+        ),
+    ]);
+  }
+
+  Widget _classicDesktop(RevTokens t) {
+    final list = _ports?.where((p) => p.kind == DesktopPortKind.bluetooth).toList();
+    final how = _isWindows
+        ? 'Pair the adapter in Settings → Bluetooth & devices (PIN 1234 or 0000). Windows then gives it a COM port, '
+            'listed here. The first connect can take a few seconds while Windows opens the link.'
+        : _isMac
+            ? 'Pair the adapter in System Settings → Bluetooth (PIN 1234 or 0000). macOS then lists it here.'
+            : 'Pair the adapter, then give it a port: sudo rfcomm bind 0 <adapter address>. /dev/rfcomm0 then shows here.';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _hint(t, how),
+      if (list == null) _loading(),
+      if (list != null && list.isEmpty) _empty(t, 'No Bluetooth serial ports yet.'),
+      for (final p in list ?? <DesktopPort>[])
+        _DeviceTile(icon: Icons.bluetooth_rounded, name: p.label, detail: p.detail, highlight: p.likelyObd, onTap: () => _goPort(p)),
+    ]);
+  }
+
+  Widget _usbAndroid(RevTokens t) {
+    final list = _otg;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _hint(t, 'Plug the adapter into the phone or tablet with an OTG cable (USB-C or micro-USB to USB-A). '
+          'Revline asks for access the first time. FTDI, CH340, CP210x, PL2303 and CDC adapters work, '
+          'and so do KKL cables.'),
+      if (_asking) _hint(t, 'Waiting for you to tap Allow…'),
+      if (list == null) _loading(),
+      if (list != null && list.isEmpty)
+        _empty(t, 'Nothing plugged in. If the adapter is plugged in and still not listed, '
+            'this phone may not support USB OTG, or OTG may be switched off in its settings.'),
+      for (final d in list ?? <OtgDevice>[])
+        _DeviceTile(
+          icon: Icons.usb_rounded,
+          name: d.label,
+          detail: [
+            if (d.chip.isNotEmpty) d.chip,
+            d.vidPid,
+            if (!d.supported) 'not a serial adapter',
+            if (d.supported && !d.permitted) 'tap to allow access',
+          ].join(' · '),
+          highlight: d.supported && d.likelyObd,
+          enabled: d.supported,
+          onTap: () => _goOtg(d),
+        ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton.icon(onPressed: _refreshUsb, icon: const Icon(Icons.refresh_rounded), label: const Text('Refresh')),
+      ),
+    ]);
+  }
+
+  Widget _usbDesktop(RevTokens t) {
+    final list = _ports?.where((p) => p.kind != DesktopPortKind.bluetooth).toList();
+    final how = _isWindows
+        ? 'Plug the adapter in. Windows installs the chip driver (FTDI, CH340, CP210x) and gives it a COM port. '
+            'If it shows with a warning in Device Manager, install the chip maker\'s driver.'
+        : _isLinux
+            ? 'Plug the adapter in; it appears as /dev/ttyUSB* or /dev/ttyACM*. If it will not open, '
+                'add yourself to the dialout group and log in again.'
+            : 'Plug the adapter in; it appears as /dev/cu.usbserial-… (FTDI) or cu.wchusbserial… (CH340).';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _hint(t, how),
+      if (list == null) _loading(),
+      if (list != null && list.isEmpty) _empty(t, 'No USB serial ports. Plug the adapter in; this list refreshes by itself.'),
+      for (final p in list ?? <DesktopPort>[])
+        _DeviceTile(icon: Icons.usb_rounded, name: p.label, detail: p.detail, highlight: p.likelyObd, onTap: () => _goPort(p)),
+    ]);
+  }
+
+  Widget _wifiBody(RevTokens t) {
+    final w = _wifi;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _hint(
+          t,
+          w != null && !w.connected
+              ? "This phone is not on Wi-Fi. Join the adapter's network (often \"WiFi_OBDII\") in Android settings, then come back."
+              : "Join the adapter's Wi-Fi network first (often \"WiFi_OBDII\"). Most use 192.168.0.10 port 35000; "
+                  'Find tries the usual addresses for you.'),
+      if (w != null && w.connected && !w.internet)
+        _hint(t, 'On a Wi-Fi with no internet (normal for an adapter). Revline routes the adapter over it while connected.'),
+      Row(children: [
+        Expanded(flex: 3, child: TextField(controller: _host, decoration: const InputDecoration(labelText: 'Address'))),
+        const SizedBox(width: 10),
+        Expanded(
+            flex: 2,
+            child: TextField(controller: _port, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Port'))),
+      ]),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: _finding ? null : _find,
+            icon: _finding
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.travel_explore_rounded),
+            label: Text(_finding ? 'Looking…' : 'Find'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton(
+            onPressed: () => _goWifi(_host.text.trim(), int.tryParse(_port.text.trim()) ?? 35000),
             child: const Text('Connect'),
           ),
-        ]);
-      case _Tab.usb:
-        return Text('USB adapters are coming in v0.1.x.', style: TextStyle(color: t.muted));
-    }
+        ),
+      ]),
+      if (_found != null && _found!.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text('No adapter answered on the usual addresses. Check you are on its Wi-Fi, or enter the address from its manual.',
+              style: TextStyle(color: t.muted, height: 1.4)),
+        ),
+      if (_found != null && _found!.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        for (final f in _found!)
+          _DeviceTile(
+            icon: Icons.wifi_rounded,
+            name: f.reply,
+            detail: '${f.host}:${f.port}',
+            highlight: true,
+            onTap: () => _goWifi(f.host, f.port),
+          ),
+      ],
+    ]);
   }
 }
 
@@ -316,10 +629,18 @@ class _OptionCard extends StatelessWidget {
 }
 
 class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({required this.name, required this.detail, required this.onTap, this.highlight = false});
+  const _DeviceTile({
+    required this.icon,
+    required this.name,
+    required this.detail,
+    required this.onTap,
+    this.highlight = false,
+    this.enabled = true,
+  });
+  final IconData icon;
   final String name, detail;
   final VoidCallback onTap;
-  final bool highlight;
+  final bool highlight, enabled;
   @override
   Widget build(BuildContext context) {
     final t = context.rev;
@@ -332,11 +653,16 @@ class _DeviceTile extends StatelessWidget {
       ),
       child: ListTile(
         onTap: onTap,
-        leading: Icon(highlight ? Icons.directions_car_rounded : Icons.bluetooth_rounded, color: highlight ? t.accent : t.muted),
-        title: Text(name, style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+        leading: Icon(highlight ? Icons.directions_car_rounded : icon, color: highlight ? t.accent : t.muted),
+        title: Text(name, style: TextStyle(color: enabled ? t.text : t.muted, fontWeight: FontWeight.w600)),
         subtitle: Text(detail, style: TextStyle(color: t.muted, fontSize: 12)),
         trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
       ),
     );
   }
 }
+
+/// Label for a protocol in the connect sheet's Protocol menu. J1939 can be
+/// chosen (the adapter supports it) but Revline does not read trucks yet.
+String protocolMenuLabel(ObdProtocol p) =>
+    p == ObdProtocol.j1939 ? '${p.code} · SAE J1939 trucks (not supported yet)' : '${p.code} · ${p.description}';
