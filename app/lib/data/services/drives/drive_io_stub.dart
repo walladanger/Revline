@@ -43,3 +43,8 @@ class _MemLineSink implements LineSink {
 }
 
 LineSink createLineSink() => _MemLineSink();
+
+Future<void> copyFileTo(String from, String to) async => throw UnsupportedError('Files need the installed app.');
+
+Future<List<String>> readTailLines(String path, int maxLines) async => const [];
+

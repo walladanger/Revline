@@ -16,7 +16,7 @@ Future<void> openHud(BuildContext context) async {
     await WakelockPlus.enable();
   } catch (_) {}
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const HudView()));
+  await Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'HUD'), fullscreenDialog: true, builder: (_) => const HudView()));
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 }
 

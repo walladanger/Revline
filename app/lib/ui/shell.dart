@@ -100,7 +100,13 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
+  static final _ui = RevLog.of('ui');
   Section current = Section.live;
+
+  void _go(Section s) {
+    if (s != current) _ui.fine('section: ${current.name} → ${s.name}');
+    setState(() => current = s);
+  }
   bool _wake = false;
   StreamSubscription<OtgDevice>? _usbAttach;
 
@@ -154,7 +160,7 @@ class _ShellState extends State<Shell> {
 
     final body = _page(current);
     return ShellNav(
-      go: (s) => setState(() => current = s),
+      go: _go,
       child: LayoutBuilder(builder: (context, c) {
         final isWide = c.maxWidth >= 640;
         final items = isWide ? wide : narrow;
@@ -203,7 +209,7 @@ class _ShellState extends State<Shell> {
                   items: items,
                   current: current,
                   badgeFor: (s) => s == Section.codes ? codes : (s == Section.care ? care : 0),
-                  onSelect: (s) => setState(() => current = s),
+                  onSelect: _go,
                 ),
                 Expanded(child: content),
               ]),
@@ -232,7 +238,7 @@ class _ShellState extends State<Shell> {
                         child: _Brand(extended: extended),
                       ),
                       selectedIndex: sel,
-                      onDestinationSelected: (i) => setState(() => current = items[i]),
+                      onDestinationSelected: (i) => _go(items[i]),
                       destinations: [
                         for (final s in items)
                           NavigationRailDestination(icon: badge(s, Icon(s.icon)), label: Text(s.label)),
@@ -253,7 +259,7 @@ class _ShellState extends State<Shell> {
           elevation: glass ? 0 : null,
           shadowColor: glass ? Colors.transparent : null,
           surfaceTintColor: glass ? Colors.transparent : null,
-          onDestinationSelected: (i) => setState(() => current = items[i]),
+          onDestinationSelected: (i) => _go(items[i]),
           destinations: [
             for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
           ],
@@ -294,15 +300,19 @@ class _Brand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.rev;
+    // The Flutter logo stands in until Revline has its own icon (same as the
+    // launcher and window icons).
     final logo = Container(
+      key: const ValueKey('brand:logo'),
       width: 38,
       height: 38,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: t.selection,
+        color: t.surfaceHigh,
         borderRadius: BorderRadius.circular(t.radius * 0.5),
         boxShadow: t.glass ? [BoxShadow(color: t.accent.withValues(alpha: 0.5), blurRadius: 14)] : null,
       ),
-      child: Icon(Icons.show_chart_rounded, color: t.brightness == Brightness.dark ? t.bg : Colors.white, size: 22),
+      child: const FlutterLogo(size: 26),
     );
     if (!extended) return logo;
     return Row(children: [

@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:obd_core/obd_core.dart';
+
+final _log = RevLog.of('wifi');
 
 /// The phone's Wi-Fi as Android sees it (see NetBridge.kt).
 class WifiInfo {
@@ -37,8 +40,14 @@ class NetPin {
     if (!_android) return null;
     try {
       final m = await _ch.invokeMapMethod<Object?, Object?>('wifiInfo');
-      return m == null ? null : WifiInfo(m);
-    } catch (_) {
+      final w = m == null ? null : WifiInfo(m);
+      if (w != null) {
+        _log.fine('Wi-Fi: ${w.connected ? 'connected' : 'not connected'}, '
+            '${w.internet ? 'internet' : 'no internet'}, gateway ${w.gateway ?? '-'}');
+      }
+      return w;
+    } catch (e) {
+      _log.fine('Wi-Fi info failed: $e');
       return null;
     }
   }
@@ -49,8 +58,11 @@ class NetPin {
     _holds++;
     if (_holds > 1) return true;
     try {
-      return await _ch.invokeMethod<bool>('bindWifi') ?? false;
-    } catch (_) {
+      final ok = await _ch.invokeMethod<bool>('bindWifi') ?? false;
+      _log.fine(ok ? 'pinned traffic to Wi-Fi' : 'could not pin traffic to Wi-Fi');
+      return ok;
+    } catch (e) {
+      _log.fine('pin to Wi-Fi failed: $e');
       return false;
     }
   }
@@ -59,6 +71,7 @@ class NetPin {
     if (!_android || _holds == 0) return;
     _holds--;
     if (_holds > 0) return;
+    _log.fine('unpinned Wi-Fi');
     try {
       await _ch.invokeMethod<bool>('unbindWifi');
     } catch (_) {}

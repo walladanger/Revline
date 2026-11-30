@@ -129,3 +129,19 @@ abstract final class RevLog {
     return out.toString();
   }
 }
+
+/// Raw bytes for a FINEST log line: `41 54 5A 0D |ATZ.|`, at most [max] bytes
+/// (then `… +N`). Non-printing bytes show as `.` in the ASCII part.
+String hexAscii(List<int> bytes, {int max = 64}) {
+  final n = bytes.length < max ? bytes.length : max;
+  final hex = StringBuffer();
+  final text = StringBuffer();
+  for (var i = 0; i < n; i++) {
+    final b = bytes[i] & 0xFF;
+    if (i > 0) hex.write(' ');
+    hex.write(b.toRadixString(16).padLeft(2, '0').toUpperCase());
+    text.writeCharCode(b >= 0x20 && b < 0x7F ? b : 0x2E);
+  }
+  final more = bytes.length > n ? ' … +${bytes.length - n}' : '';
+  return '$hex |$text|$more';
+}

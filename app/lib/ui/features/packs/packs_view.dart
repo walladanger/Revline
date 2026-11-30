@@ -9,10 +9,10 @@ import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 
 Future<void> openDataPacks(BuildContext context) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DataPacksView()));
+    Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'Data packs'), builder: (_) => const DataPacksView()));
 
 Future<void> openReference(BuildContext context) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReferenceView()));
+    Navigator.of(context).push(MaterialPageRoute<void>(settings: const RouteSettings(name: 'Reference'), builder: (_) => const ReferenceView()));
 
 String _mb(int bytes) => bytes >= 1e6 ? '${(bytes / 1e6).toStringAsFixed(1)} MB' : '${(bytes / 1e3).round()} kB';
 
