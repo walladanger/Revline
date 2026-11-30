@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import 'pack_screen.dart';
+
 const packFormat = 'revline-pack';
 const packIndexFormat = 'revline-pack-index';
 const packSchema = 1;
@@ -142,7 +144,19 @@ class DataPack {
         _adaptation = [for (final r in (j['adaptation'] as List? ?? const [])) r as List],
         _actuator = [for (final r in (j['actuator'] as List? ?? const [])) r as List],
         _coding = [for (final r in (j['coding'] as List? ?? const [])) r as List],
-        _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List];
+        _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List],
+        modules = [for (final r in (j['modules'] as List? ?? const [])) r as List],
+        basicSettings = [for (final r in (j['basic_settings'] as List? ?? const [])) r as List],
+        screens = _screenMap(j['screens']);
+
+  static Map<String, PackScreen> _screenMap(Object? rows) {
+    final out = <String, PackScreen>{};
+    for (final r in (rows as List? ?? const [])) {
+      final s = PackScreen.fromJson(r as Map<String, dynamic>);
+      out[s.id] = s;
+    }
+    return out;
+  }
 
   static Map<String, List<List>> _modelMap(Object? rows) {
     final out = <String, List<List>>{};
@@ -157,6 +171,15 @@ class DataPack {
   final Map<String, String> _obd;
   final Map<String, List<List>> _models;
   final List<List> _adaptation, _actuator, _coding, _formulas;
+
+  /// Control-module rows `[jxxx, name, diagAddress, canTx, canRx, confidence]`.
+  final List<List> modules;
+
+  /// Basic-setting routine rows `[uNameId, displayName]`.
+  final List<List> basicSettings;
+
+  /// Pack-defined screens by id.
+  final Map<String, PackScreen> screens;
 
   static Map<String, String> _codeMap(Object? rows) {
     final out = <String, String>{};

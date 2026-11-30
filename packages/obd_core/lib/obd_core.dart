@@ -19,6 +19,7 @@ export 'src/elm/elm_session.dart';
 export 'src/elm/protocols.dart';
 export 'src/obd_client.dart';
 export 'src/packs/data_pack.dart';
+export 'src/packs/pack_screen.dart';
 export 'src/pids/pid_table.dart';
 export 'src/transport.dart';
 export 'src/uds/module_scan.dart';
