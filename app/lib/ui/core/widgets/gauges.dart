@@ -72,7 +72,7 @@ class ArcGauge extends StatelessWidget {
             track: t.track,
             warnFrac: warnFrac,
             warnColor: t.mono ? t.muted : t.danger,
-            glow: t.glass,
+            glow: t.gaugeGlow,
           ),
           child: Center(
             child: Padding(
@@ -94,11 +94,11 @@ class ArcGauge extends StatelessWidget {
 }
 
 class _ArcPainter extends CustomPainter {
-  _ArcPainter({required this.fraction, required this.color, required this.track, this.warnFrac, required this.warnColor, this.glow = false});
+  _ArcPainter({required this.fraction, required this.color, required this.track, this.warnFrac, required this.warnColor, this.glow});
   final double fraction;
   final Color color, track, warnColor;
   final double? warnFrac;
-  final bool glow;
+  final GaugeGlow? glow;
 
   static const start = 150 * math.pi / 180;
   static const sweep = 240 * math.pi / 180;
@@ -123,21 +123,26 @@ class _ArcPainter extends CustomPainter {
             ..color = warnColor.withValues(alpha: 0.55));
     }
     if (fraction > 0.002) {
-      if (glow) {
-        canvas.drawArc(rect, start, sweep * fraction, false,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = stroke * 1.8
-              ..strokeCap = StrokeCap.round
-              ..color = color.withValues(alpha: 0.25)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+      final g = glow;
+      if (g != null) {
+        final a = g.alphaAt(fraction);
+        if (a > 0) {
+          canvas.drawArc(rect, start, sweep * fraction, false,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = stroke * g.width
+                ..strokeCap = StrokeCap.round
+                ..color = color.withValues(alpha: a)
+                ..maskFilter = MaskFilter.blur(BlurStyle.normal, g.sigma));
+        }
       }
       canvas.drawArc(rect, start, sweep * fraction, false, p..color = color);
     }
   }
 
   @override
-  bool shouldRepaint(_ArcPainter o) => o.fraction != fraction || o.color != color || o.track != track;
+  bool shouldRepaint(_ArcPainter o) =>
+      o.fraction != fraction || o.color != color || o.track != track || o.glow != glow;
 }
 
 // ───────────────────────────── Needle ─────────────────────────────
@@ -317,9 +322,13 @@ class SegmentPainter extends CustomPainter {
     this.radius = 2,
     this.vertical = false,
     this.gap = 0.28,
+    this.glow,
   });
 
   final double fraction, hotFrom, radius, gap;
+
+  /// Soft glow behind the lit cells (the rpm bar in presets that want it).
+  final GaugeGlow? glow;
   final int segments;
   final Color on, off, hot;
 
@@ -333,18 +342,32 @@ class SegmentPainter extends CustomPainter {
     final cell = len / segments;
     final w = cell * (1 - gap);
     final lit = (fraction * segments).round();
+    Rect cellRect(int i) => vertical
+        ? Rect.fromLTWH(0, size.height - (i + 1) * cell + (cell - w) / 2, size.width, w)
+        : Rect.fromLTWH(i * cell + (cell - w) / 2, 0, w, size.height);
+    final g = glow;
+    if (g != null && lit > 0) {
+      // under every lit cell first, so a glow never covers its neighbour
+      final a = g.alphaAt(fraction);
+      final grow = w * (g.width - 1) / 2;
+      final blur = MaskFilter.blur(BlurStyle.normal, math.max(1.0, g.sigma * 0.6));
+      for (var i = 0; i < lit && a > 0; i++) {
+        final isHot = (i + 0.5) / segments >= hotFrom;
+        canvas.drawRRect(RRect.fromRectAndRadius(cellRect(i).inflate(grow), Radius.circular(radius + grow)),
+            Paint()
+              ..color = (isHot ? hot : on).withValues(alpha: a)
+              ..maskFilter = blur);
+      }
+    }
     for (var i = 0; i < segments; i++) {
       final isHot = (i + 0.5) / segments >= hotFrom;
       final c = i < lit ? (isHot ? hot : on) : (isHot && tintHotOff ? hot.withValues(alpha: 0.22) : off);
-      final r = vertical
-          ? Rect.fromLTWH(0, size.height - (i + 1) * cell + (cell - w) / 2, size.width, w)
-          : Rect.fromLTWH(i * cell + (cell - w) / 2, 0, w, size.height);
-      canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(radius)), Paint()..color = c);
+      canvas.drawRRect(RRect.fromRectAndRadius(cellRect(i), Radius.circular(radius)), Paint()..color = c);
     }
   }
 
   @override
-  bool shouldRepaint(SegmentPainter o) => o.fraction != fraction || o.on != on || o.off != off;
+  bool shouldRepaint(SegmentPainter o) => o.fraction != fraction || o.on != on || o.off != off || o.glow != glow;
 }
 
 /// Full-width RPM shift-light strip (Motorpedia style).
@@ -380,6 +403,7 @@ class RpmLedBar extends StatelessWidget {
               hotFrom: redline / maxRpm,
               radius: 1.5,
               gap: 0.22,
+              glow: t.gaugeGlow?.rpmBar == true ? t.gaugeGlow : null,
             ),
           ),
         ),

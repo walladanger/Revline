@@ -13,6 +13,33 @@ extension GaugeStyleX on GaugeStyle {
       };
 }
 
+/// A soft glow behind a gauge's filled part: the arc fill, and the lit cells
+/// of the rpm shift-light bar when [rpmBar] is set. Drawn in the fill's own
+/// colour (red in the red zone).
+@immutable
+class GaugeGlow {
+  const GaugeGlow({required this.sigma, required this.strength, required this.width, this.followsValue = false, this.rpmBar = false});
+
+  /// Blur radius (Gaussian sigma, logical px).
+  final double sigma;
+
+  /// Opacity of the glow at full strength (0–1).
+  final double strength;
+
+  /// Width of the blurred stroke as a multiple of the fill's stroke.
+  final double width;
+
+  /// Stronger as the reading rises: a quarter of [strength] at the bottom of
+  /// the scale, all of it at the top.
+  final bool followsValue;
+
+  /// Also behind the lit cells of the rpm shift-light bar.
+  final bool rpmBar;
+
+  /// Opacity at [fraction] of the scale.
+  double alphaAt(double fraction) => strength * (followsValue ? 0.25 + 0.75 * fraction.clamp(0.0, 1.0) : 1.0);
+}
+
 /// Every colour/shape decision in the app comes from here. Widgets never
 /// hard-code colours; switching preset restyles the whole app instantly.
 @immutable
@@ -45,6 +72,7 @@ class RevTokens extends ThemeExtension<RevTokens> {
     this.extendedRail = false,
     this.mono = false,
     this.blobs = const [],
+    this.gaugeGlow,
   });
 
   final String id;
@@ -58,7 +86,8 @@ class RevTokens extends ThemeExtension<RevTokens> {
 
   /// Bundled typeface for this preset (null = platform default).
   final String? fontFamily;
-  bool get isStudio => id == 'studio';
+  /// Studio Day or Studio Night: labelled sidebar, pill tabs, flat grey slabs.
+  bool get isStudio => id == 'studio' || id == 'studioNight';
 
   /// Neutral "base shade" mode (Studio): fills, buttons, bars and badges are greys;
   /// [accent2] is kept only for selection and links; [danger] only for real alarms
@@ -75,6 +104,9 @@ class RevTokens extends ThemeExtension<RevTokens> {
 
   /// Soft colour blobs painted behind glass surfaces.
   final List<Color> blobs;
+
+  /// Glow behind the gauges' filled parts (null = none).
+  final GaugeGlow? gaugeGlow;
 
   Color get track => Color.alphaBlend(text.withValues(alpha: brightness == Brightness.dark ? 0.10 : 0.08), surface);
 
@@ -249,7 +281,8 @@ extension RevTokensContext on BuildContext {
   RevTokens get rev => Theme.of(this).extension<RevTokens>()!;
 }
 
-/// The five presets, each distilled from one of the reference apps.
+/// The six presets, each distilled from one of the reference apps (Studio in a
+/// day and a night version).
 class Presets {
   /// OpenOBD: calm flat dark, sky-blue arcs, 20 dp cards.
   static const garage = RevTokens(
@@ -324,9 +357,10 @@ class Presets {
   );
 
   /// efi2000 scanner: light studio panels, labelled sidebar, blue pills.
+  /// Shown as "Studio Day"; the id stays 'studio' so a saved choice carries over.
   static const studio = RevTokens(
     id: 'studio',
-    name: 'Studio',
+    name: 'Studio Day',
     blurb: 'Neutral light web-app look: labelled sidebar, pill tabs, greys with blue only for selection.',
     brightness: Brightness.light,
     bg: Color(0xFFF7F8FA),
@@ -347,6 +381,41 @@ class Presets {
     borderWidth: 1,
     defaultStyle: GaugeStyle.arc,
     extendedRail: true,
+    // Tuned by Warwick in the live tuner (2026-11-30): 9 px, 58 %, 1.5x, the
+    // fill's slate, stronger as the value rises, rpm bar too.
+    gaugeGlow: GaugeGlow(sigma: 9, strength: 0.58, width: 1.5, followsValue: true, rpmBar: true),
+    fontFamily: 'DMSans',
+    mono: true,
+  );
+
+  /// Studio after dark: the same layout, fonts and gauge glow, with the
+  /// efi2000 greys turned round (graphite panels, light slate fills) and a
+  /// lighter efi2000 blue, still only for selection.
+  static const studioNight = RevTokens(
+    id: 'studioNight',
+    name: 'Studio Night',
+    blurb: 'Studio after dark: graphite panels, light slate gauges, blue only for selection.',
+    brightness: Brightness.dark,
+    bg: Color(0xFF121417),
+    bg2: Color(0xFF121417),
+    surface: Color(0xFF1A1D21),
+    surfaceHigh: Color(0xFF272B31),
+    outline: Color(0xFF2D3239),
+    text: Color(0xFFE6E9ED),
+    muted: Color(0xFF9AA3AF),
+    // Light slate for every data fill (arcs, bars, toggles, pills).
+    accent: Color(0xFFC9CED6),
+    // efi2000 blue, lightened to read on graphite: selection, focus, links.
+    accent2: Color(0xFF4A90E2),
+    ok: Color(0xFFC9CED6),
+    warn: Color(0xFF8B95A1),
+    danger: Color(0xFFF0645A),
+    radius: 8,
+    borderWidth: 1,
+    defaultStyle: GaugeStyle.arc,
+    extendedRail: true,
+    // Studio Day's glow (Warwick's tuning); on graphite it reads as light.
+    gaugeGlow: GaugeGlow(sigma: 9, strength: 0.58, width: 1.5, followsValue: true, rpmBar: true),
     fontFamily: 'DMSans',
     mono: true,
   );
@@ -373,10 +442,11 @@ class Presets {
     borderWidth: 1,
     defaultStyle: GaugeStyle.arc,
     glass: true,
+    gaugeGlow: GaugeGlow(sigma: 8, strength: 0.25, width: 1.8),
     blobs: [Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFF0891B2)],
   );
 
-  static const all = [garage, telemetry, workshop, studio, glass];
+  static const all = [garage, telemetry, workshop, studio, studioNight, glass];
 
   static RevTokens byId(String? id) => all.firstWhere((p) => p.id == id, orElse: () => garage);
 }

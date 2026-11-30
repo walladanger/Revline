@@ -276,6 +276,9 @@ void main() {
     settings.setPreset(Presets.studio);
     await settle(tester);
     await shot(tester, 'glass_phone_live_studio');
+    settings.setPreset(Presets.studioNight);
+    await settle(tester);
+    await shot(tester, 'glass_phone_live_studio_night');
     settings.setPreset(Presets.glass);
     await settle(tester);
     await shot(tester, 'glass_phone_live_glass');
