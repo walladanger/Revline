@@ -1,12 +1,15 @@
-/// Read-only control-module scan over UDS (ISO 14229) on 11-bit CAN, driven
-/// through an ELM327: set the request header, receive filter and ISO-TP flow
-/// control per module, then read identification, coding and fault memory.
+/// Read-only control-module scan on 11-bit CAN, driven through an ELM327.
+///
+/// First UDS (ISO 14229): set the request header, receive filter and ISO-TP
+/// flow control per module, then read identification, coding and fault
+/// memory. Then, for every address that didn't answer and has a known VW
+/// TP2.0 address, a TP2.0 channel (KWP2000): identification `1A 9B` (or the
+/// UDS-style `22 F187` newer modules want) and the fault list `18`. That is
+/// the order the iCarsoft VCI uses, and on the owner's 2014 cars most modules
+/// only answer over TP2.0.
 ///
 /// Addresses are the widely published VW-group UDS CAN pairs plus the ones
-/// seen answering on the owner's cars. Modules that still use the older
-/// TP2.0/KWP2000 transport (common on pre-MQB cars) will not answer here and
-/// are reported as "not found"; their TP2.0 addresses are in
-/// [vagTp20Modules] for the TP2.0 transport.
+/// seen answering on the owner's cars ([vagUdsModules], [vagTp20Modules]).
 library;
 
 import 'dart:convert';
@@ -15,6 +18,10 @@ import '../dtc.dart';
 import '../elm/elm_response.dart';
 import '../elm/elm_session.dart';
 import '../log/rev_log.dart';
+import '../tp20/can_port.dart';
+import '../tp20/elm_can_port.dart';
+import '../tp20/kwp2000.dart';
+import '../tp20/tp20_channel.dart';
 
 final _log = RevLog.of('modules');
 
@@ -105,6 +112,10 @@ const vagTp20Modules = <Tp20Module>[
   Tp20Module('6C', 'Rear view camera', 0x49),
 ];
 
+/// Every address [scanUdsModules] tries by default, in scan-result order.
+List<String> vagScanAddresses({bool tp20 = true}) =>
+    {for (final m in vagUdsModules) m.address, if (tp20) for (final m in vagTp20Modules) m.address}.toList()..sort();
+
 /// The TP2.0 entry for a workshop [address], if one is known.
 Tp20Module? vagTp20Module(String address) {
   for (final m in vagTp20Modules) {
@@ -153,29 +164,48 @@ String failureTypeText(int ftb) => switch (ftb) {
     };
 
 class UdsDtc {
-  UdsDtc(this.code, this.ftb, this.status);
+  UdsDtc(this.code, this.ftb, this.status, {this.kwp = false});
+
+  /// A KWP2000 fault (TP2.0 or K-line): [status] is the ISO 14230 status
+  /// byte, there is no failure-type byte, and [code] may be a VW five-digit
+  /// code ("01314") instead of an SAE one.
+  factory UdsDtc.kwp(KwpDtc d) => UdsDtc(d.code, 0, d.status, kwp: true);
+
   final String code;
   final int ftb;
   final int status;
+  final bool kwp;
 
-  bool get confirmed => status & 0x08 != 0;
-  bool get pending => status & 0x04 != 0;
-  bool get activeNow => status & 0x01 != 0;
+  bool get confirmed => kwp ? (status >> 5) & 1 == 1 : status & 0x08 != 0;
+  bool get pending => kwp ? (status >> 5) & 3 == 2 : status & 0x04 != 0;
+  bool get activeNow => kwp ? (status >> 6) & 1 == 1 : status & 0x01 != 0;
   bool get warningLamp => status & 0x80 != 0;
   String get description => describeDtc(code);
-  String get failureType => failureTypeText(ftb);
-  String get statusText => [
-        if (activeNow) 'Active',
-        if (confirmed) 'Confirmed',
-        if (pending) 'Pending',
-        if (!activeNow && !confirmed && !pending) 'Stored (not current)',
-        if (warningLamp) 'Warning lamp',
-      ].join(' · ');
+  String get failureType =>
+      kwp ? (status & 0x0F == 0 ? 'No fault type' : 'Fault type ${status & 0x0F}') : failureTypeText(ftb);
+  String get statusText => kwp
+      ? KwpDtc(0, status, sae: true).statusText
+      : [
+          if (activeNow) 'Active',
+          if (confirmed) 'Confirmed',
+          if (pending) 'Pending',
+          if (!activeNow && !confirmed && !pending) 'Stored (not current)',
+          if (warningLamp) 'Warning lamp',
+        ].join(' · ');
 }
 
 class ModuleResult {
   ModuleResult(this.module);
   final UdsModule module;
+
+  /// How the module answered: 'UDS' or 'TP2.0'.
+  String transport = 'UDS';
+
+  /// The TP2.0 address tried / used, when there is one.
+  Tp20Module? tp20;
+
+  /// TP2.0 channel ids, "740 → 300" (tester sends → module sends).
+  String? channel;
   bool present = false;
   String? partNumber; // F187
   String? softwareVersion; // F189
@@ -210,16 +240,31 @@ List<UdsDtc> parseUdsDtcs(List<int> data) {
   return out;
 }
 
-/// Scan [modules]. The session must be initialised on an 11-bit CAN car.
-/// Restores normal OBD addressing (7DF broadcast) afterwards.
+/// Scan [modules] over UDS, then [tp20Modules] over TP2.0 for every address
+/// that didn't answer (pass [tp20] false for UDS only). The session must be
+/// initialised on an 11-bit CAN car. Results come back in address order;
+/// normal OBD addressing (7DF broadcast, ISO-TP formatting) is restored.
 Future<List<ModuleResult>> scanUdsModules(
   ElmSession s, {
   List<UdsModule> modules = vagUdsModules,
+  List<Tp20Module> tp20Modules = vagTp20Modules,
+  bool tp20 = true,
   void Function(int done, int total, ModuleResult latest)? onProgress,
+  CanPort Function(ElmSession s)? canPort,
 }) async {
   if (s.protocol.isCan && s.protocol.is29Bit) {
     throw StateError('Module scan supports 11-bit CAN cars only');
   }
+  final uds = {for (final m in modules) m.address: m};
+  final tp = {if (tp20) for (final m in tp20Modules) m.address: m};
+  final addresses = {...uds.keys, ...tp.keys}.toList()..sort();
+  final results = <String, ModuleResult>{};
+  void done(ModuleResult r) {
+    results[r.module.address] = r;
+    _log.fine('${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}');
+    onProgress?.call(results.length, addresses.length, r);
+  }
+
   Future<void> at(String c) => s.send(c, checkErrors: false, timeout: const Duration(seconds: 2));
   Future<List<int>?> did(int id) async {
     final req = '22${id.toRadixString(16).padLeft(4, '0').toUpperCase()}';
@@ -232,12 +277,15 @@ Future<List<ModuleResult>> scanUdsModules(
     }
   }
 
-  final results = <ModuleResult>[];
+  // ── pass 1: UDS ──
+  final later = <ModuleResult>[];
   try {
     await at('ATFCSD300000'); // flow control: clear-to-send, no block limit, no gap
     await at('ATFCSM1');
-    for (final m in modules) {
-      final r = ModuleResult(m);
+    for (final a in addresses) {
+      final m = uds[a];
+      if (m == null) continue;
+      final r = ModuleResult(m)..tp20 = tp[a];
       await at('ATSH${m.txHex}');
       await at('ATCRA${m.rxHex}');
       await at('ATFCSH${m.txHex}');
@@ -265,9 +313,11 @@ Future<List<ModuleResult>> scanUdsModules(
           }
         }
       }
-      _log.fine('${m.address} ${m.name}: ${r.present ? 'found' : 'no answer'}');
-      results.add(r);
-      onProgress?.call(results.length, modules.length, r);
+      if (r.present || r.tp20 == null) {
+        done(r);
+      } else {
+        later.add(r);
+      }
     }
   } finally {
     // Back to functional OBD addressing so live data keeps working.
@@ -276,5 +326,78 @@ Future<List<ModuleResult>> scanUdsModules(
     await at('ATFCSM0');
     await at('ATAR');
   }
-  return results;
+
+  // ── pass 2: TP2.0 for the rest ──
+  for (final a in addresses) {
+    if (!uds.containsKey(a) && tp.containsKey(a)) {
+      later.add(ModuleResult(UdsModule(a, tp[a]!.name, 0, 0))..tp20 = tp[a]);
+    }
+  }
+  later.sort((x, y) => x.module.address.compareTo(y.module.address));
+  if (later.isNotEmpty) {
+    final port = canPort?.call(s) ?? ElmCanPort(s);
+    try {
+      for (final r in later) {
+        await scanTp20Module(port, r);
+        done(r);
+      }
+    } finally {
+      await port.release();
+      await at('ATSH7DF');
+      await at('ATAR');
+    }
+  }
+  return [for (final a in addresses) results[a]!];
 }
+
+/// Read one TP2.0 module into [r] (read-only: identification and fault list,
+/// no session change). Leaves [r] not present when nothing answers.
+Future<void> scanTp20Module(CanPort port, ModuleResult r) async {
+  final t = r.tp20!;
+  final ch = Tp20Channel(port, t.logical);
+  try {
+    if (!await ch.open()) return;
+    r
+      ..present = true
+      ..transport = 'TP2.0'
+      ..channel = '${_id3(ch.txId!)} → ${_id3(ch.rxId!)}';
+    final ident = KwpIdent.parse(await ch.request(const [0x1A, 0x9B]));
+    if (ident != null) {
+      r
+        ..partNumber = ident.partNumber
+        ..softwareVersion = ident.softwareVersion
+        ..systemName = ident.component;
+    } else {
+      // newer modules on TP2.0 want the UDS identifiers
+      Future<String?> did(int id) async {
+        final a = await ch.request([0x22, id >> 8, id & 0xFF]);
+        return a.length > 3 && a[0] == 0x62 ? _ascii(a.sublist(3)) : null;
+      }
+
+      r.partNumber = await did(0xF187);
+      r.softwareVersion = await did(0xF189);
+      r.systemName = await did(0xF197);
+    }
+    // the fault list: "all stored" first, then "all" (the CC engine wanted 00, the A5 modules 02)
+    for (final req in const [
+      [0x18, 0x00, 0xFF, 0x00],
+      [0x18, 0x02, 0xFF, 0x00],
+    ]) {
+      final a = await ch.request(req);
+      if (kwpPositive(a, 0x18)) {
+        r.dtcs.addAll(parseKwpDtcs(a, sae: t.address == '01').map(UdsDtc.kwp));
+        break;
+      }
+    }
+  } on Tp20Exception catch (e) {
+    r.note = 'TP2.0: ${e.message}';
+  } finally {
+    try {
+      await ch.close();
+    } on Tp20Exception {
+      // the channel times out on the module's side anyway
+    }
+  }
+}
+
+String _id3(int id) => id.toRadixString(16).toUpperCase().padLeft(3, '0');

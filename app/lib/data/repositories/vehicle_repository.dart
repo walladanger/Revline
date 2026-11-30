@@ -138,14 +138,14 @@ class VehicleRepository extends ChangeNotifier {
     scanningModules = true;
     scanError = null;
     scanDone = 0;
-    scanTotal = vagUdsModules.length;
+    scanTotal = vagScanAddresses().length;
     scanStatus = 'Starting…';
     notifyListeners();
     try {
       void onProgress(int done, int total, ModuleResult r) {
         scanDone = done;
         scanTotal = total;
-        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found' : 'no answer'}';
+        scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found${r.transport == 'UDS' ? '' : ' (${r.transport})'}' : 'no answer'}';
         notifyListeners();
       }
 

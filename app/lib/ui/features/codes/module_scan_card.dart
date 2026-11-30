@@ -59,7 +59,7 @@ class ModuleScanCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Not answering: ${[for (final r in res.where((r) => !r.present)) '${r.module.address} ${r.module.name}'].join(', ')}. '
-          'Not fitted, or the module uses the older TP2.0 protocol (common on pre-2015 VW group cars).',
+          'Not fitted on this car: Revline asked over UDS and, where the module has a VW TP2.0 address, over TP2.0 too.',
           style: TextStyle(color: t.muted, fontSize: 12.5, height: 1.35),
         ),
       ],
@@ -106,7 +106,8 @@ class _ModuleTileState extends State<_ModuleTile> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(r.module.name, style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
-              Text([r.partNumber, r.systemName].whereType<String>().join(' · '), style: TextStyle(color: t.muted, fontSize: 12.5)),
+              Text([r.partNumber, r.systemName, if (r.transport != 'UDS') r.transport].whereType<String>().join(' · '),
+                  style: TextStyle(color: t.muted, fontSize: 12.5)),
             ]),
           ),
           Pill(label: n == 0 ? 'No faults' : '$n fault${n == 1 ? '' : 's'}', color: n == 0 ? t.muted : t.danger),
@@ -118,7 +119,10 @@ class _ModuleTileState extends State<_ModuleTile> {
           kv('Software', r.softwareVersion),
           kv('Hardware', r.hardwareNumber),
           kv('System', r.systemName),
-          kv('CAN ids', '${r.module.txHex} → ${r.module.rxHex}'),
+          if (r.transport == 'TP2.0')
+            kv('TP2.0', 'address ${r.tp20?.logicalHex ?? '?'} · CAN ${r.channel ?? '?'}')
+          else
+            kv('CAN ids', '${r.module.txHex} → ${r.module.rxHex}'),
           kv('Long coding', r.codingHex),
           if (r.note != null) Text(r.note!, style: TextStyle(color: t.muted, fontSize: 12.5)),
           for (final d in r.dtcs)

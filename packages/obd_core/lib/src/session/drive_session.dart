@@ -298,13 +298,18 @@ Map<String, Object?> encodeModules(List<ModuleResult> mods) => {
             'tx': m.module.tx,
             'rx': m.module.rx,
             'present': m.present,
+            if (m.transport != 'UDS') 'transport': m.transport,
+            if (m.tp20 != null) 'tp20': m.tp20!.logical,
+            if (m.channel != null) 'channel': m.channel,
             if (m.partNumber != null) 'part': m.partNumber,
             if (m.softwareVersion != null) 'sw': m.softwareVersion,
             if (m.hardwareNumber != null) 'hw': m.hardwareNumber,
             if (m.systemName != null) 'system': m.systemName,
             if (m.codingHex != null) 'coding': m.codingHex,
             if (m.note != null) 'note': m.note,
-            'dtcs': [for (final d in m.dtcs) {'code': d.code, 'ftb': d.ftb, 'status': d.status}],
+            'dtcs': [
+              for (final d in m.dtcs) {'code': d.code, 'ftb': d.ftb, 'status': d.status, if (d.kwp) 'kwp': true},
+            ],
           },
       ],
     };
@@ -316,6 +321,11 @@ List<ModuleResult> decodeModules(Map<String, dynamic> d) => [
           final r = ModuleResult(UdsModule(j['address'] as String? ?? '', j['name'] as String? ?? '',
               (j['tx'] as num?)?.toInt() ?? 0, (j['rx'] as num?)?.toInt() ?? 0))
             ..present = j['present'] as bool? ?? false
+            ..transport = j['transport'] as String? ?? 'UDS'
+            ..tp20 = j['tp20'] == null
+                ? null
+                : Tp20Module(j['address'] as String? ?? '', j['name'] as String? ?? '', (j['tp20'] as num).toInt())
+            ..channel = j['channel'] as String?
             ..partNumber = j['part'] as String?
             ..softwareVersion = j['sw'] as String?
             ..hardwareNumber = j['hw'] as String?
@@ -324,7 +334,8 @@ List<ModuleResult> decodeModules(Map<String, dynamic> d) => [
             ..note = j['note'] as String?;
           for (final e in (j['dtcs'] as List? ?? const [])) {
             final m = e as Map;
-            r.dtcs.add(UdsDtc(m['code'] as String, (m['ftb'] as num?)?.toInt() ?? 0, (m['status'] as num?)?.toInt() ?? 0));
+            r.dtcs.add(UdsDtc(m['code'] as String, (m['ftb'] as num?)?.toInt() ?? 0, (m['status'] as num?)?.toInt() ?? 0,
+                kwp: m['kwp'] as bool? ?? false));
           }
           return r;
         }(),

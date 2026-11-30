@@ -62,10 +62,15 @@ class Tp20TestTester {
     return _collect(data);
   }
 
+  /// Every message of the last answer (a module can send a chain).
+  List<List<int>> lastMessages = const [];
+
   List<int>? _collect(List<CanFrame> incoming) {
     final queue = [...incoming];
-    final out = <int>[];
+    var out = <int>[];
     int? len;
+    var more = false;
+    final messages = <List<int>>[];
     var frames = 0;
     while (true) {
       if (queue.isEmpty) return frames == 0 ? null : throw StateError('reply cut short after $frames frames');
@@ -75,8 +80,9 @@ class Tp20TestTester {
       if (_expect != null && seq != _expect) throw StateError('module seq $seq, expected $_expect');
       _expect = (seq + 1) & 0x0F;
       if (len == null) {
-        replyHeaders.add(f.data[0]);
+        if (messages.isEmpty) replyHeaders.add(f.data[0]);
         len = ((f.data[1] & 0x7F) << 8) | f.data[2];
+        more = f.data[1] & 0x80 != 0;
         out.addAll(f.data.skip(3));
       } else {
         out.addAll(f.data.skip(1));
@@ -87,9 +93,16 @@ class Tp20TestTester {
         queue.addAll(more);
       }
       if (op == 0x1 || op == 0x3) {
+        messages.add(out.take(len).toList());
+        if (more) {
+          out = <int>[];
+          len = null;
+          continue;
+        }
         replyFrames.add(frames);
         if (queue.isNotEmpty) throw StateError('frames after the last one: $queue');
-        return out.take(len).toList();
+        lastMessages = messages;
+        return messages.first;
       }
     }
   }

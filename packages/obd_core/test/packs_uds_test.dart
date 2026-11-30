@@ -127,10 +127,22 @@ void main() {
       await client.connect();
       final seen = <int>[];
       final res = await scanUdsModules(client.session, onProgress: (done, total, _) => seen.add(done));
-      expect(seen.last, vagUdsModules.length);
+      expect(seen.last, vagScanAddresses().length);
+      expect(res.map((r) => r.module.address), vagScanAddresses(), reason: 'address order');
       final found = {for (final r in res.where((r) => r.present)) r.module.address: r};
       expect(found.keys, containsAll(['01', '02', '03', '09', '15', '17', '19']));
       expect(found.containsKey('5F'), isFalse);
+      // the demo car's older modules answer over VW TP2.0 only
+      expect([for (final r in found.values) if (r.transport == 'TP2.0') r.module.address], ['44', '46', '61']);
+      expect(found['44']!.partNumber, '1K0909144M');
+      expect(found['44']!.systemName, 'J500 APA-BS KL.070');
+      expect(found['44']!.channel, '7A8 → 300');
+      expect(found['61']!.partNumber, '7N0907534', reason: 'from 22 F187 after 1A 9B was refused');
+      final comfort = found['46']!;
+      expect(comfort.dtcs.single.code, '01504');
+      expect(comfort.dtcs.single.kwp, isTrue);
+      expect(comfort.dtcs.single.statusText, 'Stored, not present now · status 0x23');
+      expect(comfort.dtcs.single.failureType, 'Fault type 3');
       final engine = found['01']!;
       expect(engine.partNumber, '06J906027DN');
       expect(engine.systemName, 'MED17.5.2');

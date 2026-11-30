@@ -90,6 +90,7 @@ String describeDtc(String code) {
   }
   final known = _common[code];
   if (known != null) return known;
+  if (RegExp(r'^\d{5}$').hasMatch(code)) return 'VW-group fault code (a data pack can add its text)';
   final misfire = RegExp(r'^P030([1-9])$|^P031([0-2])$').firstMatch(code);
   if (misfire != null) {
     final cyl = int.parse(code.substring(3));

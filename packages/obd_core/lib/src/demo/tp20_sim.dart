@@ -58,32 +58,41 @@ typedef Tp20Handler = List<int>? Function(List<int> request);
 
 /// Plays back recorded replies: each request gets its recorded answers in
 /// order, the last one repeating (so live data moves like in the recording).
+/// A recorded answer can be a chain of messages ("msg | msg"), which a module
+/// sends when it answers for its sub-modules too (the CC comfort module's
+/// `1A 9B`); [all] gives the whole chain, [call] its first message.
 class Tp20Replay {
   Tp20Replay(Map<String, List<List<int>>> replies)
-      : _replies = {for (final e in replies.entries) _key(e.key): e.value};
+      : _chains = {for (final e in replies.entries) _key(e.key): [for (final r in e.value) [r]]};
+
+  Tp20Replay._(this._chains);
 
   /// From `[request, reply]` hex pairs in recording order.
   factory Tp20Replay.fromPairs(Iterable<List<String>> pairs) {
-    final m = <String, List<List<int>>>{};
+    final m = <String, List<List<List<int>>>>{};
     for (final p in pairs) {
-      m.putIfAbsent(p[0], () => []).add(tp20Bytes(p[1]));
+      m.putIfAbsent(_key(p[0]), () => []).add([for (final part in p[1].split('|')) tp20Bytes(part)]);
     }
-    return Tp20Replay(m);
+    return Tp20Replay._(m);
   }
 
-  final Map<String, List<List<int>>> _replies;
+  final Map<String, List<List<List<int>>>> _chains;
   final _next = <String, int>{};
 
   static String _key(String hex) => tp20Hex(tp20Bytes(hex));
 
-  List<int>? call(List<int> request) {
+  /// The next recorded answer to [request], every message of it.
+  List<List<int>>? all(List<int> request) {
     final k = tp20Hex(request);
-    final list = _replies[k];
+    final list = _chains[k];
     if (list == null || list.isEmpty) return null;
     final i = _next[k] ?? 0;
     _next[k] = i + 1 < list.length ? i + 1 : i;
     return list[i];
   }
+
+  /// The first message of the next recorded answer.
+  List<int>? call(List<int> request) => all(request)?.first;
 }
 
 /// The parameter answer the traced modules gave (all but the A5 gearbox,
@@ -95,9 +104,11 @@ class Tp20SimEcu {
   Tp20SimEcu({
     required this.logical,
     required this.rxId,
-    required this.handler,
+    this.handler,
+    this.chainHandler,
     List<int> paramsReply = tp20DefaultParams,
     this.firstSeq = 0,
+    this.pendingReplies = 0,
   }) : paramsReply = List.unmodifiable(paramsReply);
 
   /// Destination byte in the 0x200 setup frame.
@@ -106,12 +117,26 @@ class Tp20SimEcu {
   /// CAN id this module listens on once the channel is open (the tester's
   /// transmit id, 0x740 for the CC engine).
   final int rxId;
-  final Tp20Handler handler;
+
+  /// One answer per request …
+  final Tp20Handler? handler;
+
+  /// … or a chain of messages (all but the last sent with length bit 7 set:
+  /// "another message follows"). Takes precedence over [handler].
+  final List<List<int>>? Function(List<int> request)? chainHandler;
   final List<int> paramsReply;
 
   /// Sequence number of the module's first data frame on a new channel
   /// (the CC engine started at 1 on one channel of the trace, 0 on the others).
   final int firstSeq;
+
+  /// Busy module: answer every request this many times with `7F <sid> 78`
+  /// (response pending) first; each channel test (`A3`) then releases the
+  /// next one, the last releasing the real answer.
+  final int pendingReplies;
+  List<List<int>>? _delayed;
+  int _pendingLeft = 0;
+  int _delayedSid = 0;
 
   int? _txId; // id the module sends on (the tester's receive id)
   int _txSeq = 0;
@@ -141,6 +166,19 @@ class Tp20SimEcu {
         if (d.length >= 2 && d[1] > 0) _blockSize = d[1];
         return [CanFrame(tx, paramsReply)];
       case 0xA3:
+        if (_delayed != null && _held.isEmpty) {
+          final out = [CanFrame(tx, paramsReply)];
+          if (_pendingLeft > 0) {
+            _pendingLeft--;
+            out.addAll(_segment([
+              [0x7F, _delayedSid, 0x78],
+            ], tx));
+          } else {
+            out.addAll(_segment(_delayed!, tx));
+            _delayed = null;
+          }
+          return out;
+        }
         return [CanFrame(tx, paramsReply)];
       case 0xA4: // break: drop a half-received message
         _rx.clear();
@@ -173,8 +211,29 @@ class Tp20SimEcu {
       _rx.clear();
       _rxLen = null;
       requests.add(req);
-      final reply = req.isEmpty ? null : handler(req);
-      out.addAll(_segment(reply ?? [0x7F, req.isEmpty ? 0 : req[0], 0x11], tx));
+      List<List<int>>? chain;
+      if (req.isNotEmpty) {
+        chain = chainHandler?.call(req);
+        if (chain == null) {
+          final one = handler?.call(req);
+          if (one != null) chain = [one];
+        }
+      }
+      final answer = (chain == null || chain.isEmpty)
+          ? [
+              [0x7F, req.isEmpty ? 0 : req[0], 0x11],
+            ]
+          : chain;
+      if (pendingReplies > 0 && req.isNotEmpty) {
+        _delayed = answer;
+        _delayedSid = req[0];
+        _pendingLeft = pendingReplies - 1;
+        out.addAll(_segment([
+          [0x7F, req[0], 0x78],
+        ], tx));
+      } else {
+        out.addAll(_segment(answer, tx));
+      }
     }
     return out;
   }
@@ -201,21 +260,26 @@ class Tp20SimEcu {
     _held.clear();
   }
 
-  /// Frames for one reply; frames after a block boundary are held for the ACK.
-  List<CanFrame> _segment(List<int> payload, int tx) {
-    final chunks = <List<int>>[
-      [payload.length >> 8 & 0x7F, payload.length & 0xFF, ...payload.take(5)],
-    ];
-    for (var i = 5; i < payload.length; i += 7) {
-      chunks.add(payload.sublist(i, i + 7 > payload.length ? payload.length : i + 7));
-    }
+  /// Frames for one reply (one or more messages); frames after a block
+  /// boundary are held for the ACK.
+  List<CanFrame> _segment(List<List<int>> messages, int tx) {
     final frames = <CanFrame>[];
-    for (var i = 0; i < chunks.length; i++) {
-      final last = i == chunks.length - 1;
-      final blockEnd = !last && (i + 1) % _blockSize == 0;
-      final op = last ? 0x1 : (blockEnd ? 0x0 : 0x2);
-      frames.add(CanFrame(tx, [op << 4 | _txSeq, ...chunks[i]]));
-      _txSeq = (_txSeq + 1) & 0x0F;
+    for (var m = 0; m < messages.length; m++) {
+      final payload = messages[m];
+      final more = m < messages.length - 1 ? 0x80 : 0x00;
+      final chunks = <List<int>>[
+        [(payload.length >> 8 & 0x7F) | more, payload.length & 0xFF, ...payload.take(5)],
+      ];
+      for (var i = 5; i < payload.length; i += 7) {
+        chunks.add(payload.sublist(i, i + 7 > payload.length ? payload.length : i + 7));
+      }
+      for (var i = 0; i < chunks.length; i++) {
+        final last = i == chunks.length - 1;
+        final blockEnd = !last && (i + 1) % _blockSize == 0;
+        final op = last ? 0x1 : (blockEnd ? 0x0 : 0x2);
+        frames.add(CanFrame(tx, [op << 4 | _txSeq, ...chunks[i]]));
+        _txSeq = (_txSeq + 1) & 0x0F;
+      }
     }
     _held.addAll(frames);
     return _release();
@@ -249,4 +313,38 @@ class Tp20SimBus {
     }
     return out;
   }
+}
+
+List<int> _ident(String part, String sw, String component) => [
+      0x5A, 0x9B,
+      ...part.padRight(12).codeUnits.take(12),
+      ...sw.padRight(4).codeUnits.take(4),
+      ...List.filled(10, 0x00),
+      ...component.padRight(20).codeUnits.take(20),
+    ];
+
+/// The demo car's TP2.0 modules (a PQ46-era VW, demo identifiers): power
+/// steering 44, comfort module 46 with one stored fault, battery regulation 61.
+List<Tp20SimEcu> demoTp20Modules() {
+  List<int>? kwp(List<int> r, {required List<int> ident, List<int>? partDid, List<int> faults = const [0x58, 0x00]}) {
+    if (r.length == 2 && r[0] == 0x1A && r[1] == 0x9B) return partDid == null ? ident : [0x7F, 0x1A, 0x11];
+    if (r.length == 3 && r[0] == 0x22 && r[1] == 0xF1 && r[2] == 0x87 && partDid != null) return [0x62, 0xF1, 0x87, ...partDid];
+    if (r.isNotEmpty && r[0] == 0x18) return faults;
+    if (r.length == 2 && r[0] == 0x10) return [0x50, r[1]];
+    if (r.length == 1 && r[0] == 0x82) return [0xC2];
+    if (r.length == 2 && r[0] == 0x21) return [0x61, r[1], 0x25, 0x00, 0x00, 0x25, 0x00, 0x00, 0x25, 0x00, 0x00, 0x25, 0x00, 0x00];
+    return null;
+  }
+
+  final steering = _ident('1K0909144M', '3501', 'J500  APA-BS KL.070');
+  final comfort = _ident('3C0959433AH', '0250', 'J393  KSG PQ46 HLO');
+  return [
+    Tp20SimEcu(logical: 0x09, rxId: 0x7A8, handler: (r) => kwp(r, ident: steering)),
+    Tp20SimEcu(
+      logical: 0x21,
+      rxId: 0x329,
+      handler: (r) => kwp(r, ident: comfort, faults: const [0x58, 0x01, 0x05, 0xE0, 0x23]),
+    ),
+    Tp20SimEcu(logical: 0x33, rxId: 0x32D, handler: (r) => kwp(r, ident: const [], partDid: '7N0907534  '.codeUnits)),
+  ];
 }

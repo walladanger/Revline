@@ -175,7 +175,7 @@ void main() {
             logical: logical,
             rxId: rxId,
             paramsReply: tp20Bytes(m['params_reply'] as String),
-            handler: Tp20Replay.fromPairs(pairs).call,
+            chainHandler: Tp20Replay.fromPairs(pairs).all,
           );
           final t = Tp20TestTester(Tp20SimBus([ecu]), logical);
           expect(t.open(), isTrue);
