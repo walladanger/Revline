@@ -41,3 +41,6 @@ class _MemLogSink implements LogSink {
 }
 
 LogSink createLogSink() => _MemLogSink();
+
+/// No home folder in the browser preview.
+(String?, String?) homeAndUser() => (null, null);

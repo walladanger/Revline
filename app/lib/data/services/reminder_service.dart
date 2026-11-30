@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/garage_car.dart';
 
+final _log = RevLog.of('care');
+
 /// Which items should notify now: those that got *worse* (ok → due soon →
 /// overdue) since we last told the user. Recording a service resets an item.
 /// Returns the items to notify and the new state map to persist.
@@ -145,7 +147,10 @@ class ReminderService {
             macOS: DarwinNotificationDetails(),
           ),
         );
-      } catch (_) {}
+        _log.info('reminder posted: ${overdue ? 'overdue' : 'due soon'} (${item.name})');
+      } catch (e) {
+        _log.warning('reminder could not be posted: $e');
+      }
     }
   }
 }

@@ -145,3 +145,21 @@ class _IoLineSink implements LineSink {
 }
 
 LineSink createLineSink() => _IoLineSink();
+
+/// Copies [from] to [to] (an export zip to where the user chose to save it).
+Future<void> copyFileTo(String from, String to) async {
+  await File(from).copy(to);
+}
+
+/// Reads up to the last [maxLines] lines of a text file (log viewer).
+Future<List<String>> readTailLines(String path, int maxLines) async {
+  final f = File(path);
+  final len = await f.length();
+  const chunk = 2 << 20;
+  final start = len > chunk ? len - chunk : 0;
+  final bytes = await f.openRead(start).fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+  final lines = const LineSplitter().convert(utf8.decode(bytes, allowMalformed: true));
+  if (start > 0 && lines.isNotEmpty) lines.removeAt(0); // likely a cut line
+  return lines.length > maxLines ? lines.sublist(lines.length - maxLines) : lines;
+}
+

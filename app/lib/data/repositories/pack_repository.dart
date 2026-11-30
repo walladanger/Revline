@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/log/debug_log.dart';
 import '../services/packs/pack_io.dart';
+
+final _log = RevLog.of('packs');
 
 /// An installed pack: its header, file and (once loaded) its data.
 class InstalledPack {
@@ -143,9 +146,12 @@ class PackRepository extends ChangeNotifier {
           installed[pack.meta.id] = InstalledPack(pack.meta, path, bytes.length, pack);
         } catch (e) {
           lastError = 'Skipped a damaged pack file: $e';
+          _log.warning('skipped a damaged pack file $path: $e');
         }
       }
       _registerLookups();
+      _log.info('${installed.length} packs installed'
+          '${installed.isEmpty ? '' : ' (${installed.values.map((p) => '${p.meta.id} ${p.meta.version}').join(', ')})'}');
     } finally {
       loading = false;
       notifyListeners();
@@ -166,8 +172,10 @@ class PackRepository extends ChangeNotifier {
     if (expectedSha256 != null && expectedSha256.isNotEmpty) {
       final got = sha256Hex(bytes);
       if (got.toLowerCase() != expectedSha256.toLowerCase()) {
+        _log.warning('verify: checksum mismatch (${bytes.length} bytes)');
         throw PackFormatException('Checksum mismatch — the download is corrupt or was changed.');
       }
+      _log.fine('verify: checksum ok');
     }
     final DataPack pack;
     try {
@@ -180,7 +188,11 @@ class PackRepository extends ChangeNotifier {
     final dir = await (_dirFn?.call() ?? packsDir());
     final path = '$dir/revline-${pack.meta.id}.pack';
     await writeFileBytes(path, bytes);
+    final old = installed[pack.meta.id];
     installed[pack.meta.id] = InstalledPack(pack.meta, path, bytes.length, pack);
+    _log.info(old == null
+        ? 'install ${pack.meta.id} ${pack.meta.version} (${bytes.length} bytes)'
+        : 'update ${pack.meta.id} ${old.meta.version} → ${pack.meta.version}');
     _registerLookups();
     notifyListeners();
     return pack.meta;
@@ -234,8 +246,11 @@ class PackRepository extends ChangeNotifier {
     linkProgress = null;
     lastError = null;
     notifyListeners();
+    final url = directPackUrl(raw);
+    DebugLog.instance.redactor.note(RedactKind.network, url.host);
+    _log.fine('download from link: ${url.host}');
     try {
-      final bytes = await httpGetBytes(directPackUrl(raw), onProgress: (got, total) {
+      final bytes = await httpGetBytes(url, onProgress: (got, total) {
         linkProgress = total == null || total == 0 ? null : (got / total).clamp(0.0, 1.0);
         notifyListeners();
       });
@@ -246,6 +261,7 @@ class PackRepository extends ChangeNotifier {
       return await installBytes(bytes);
     } catch (e) {
       lastError = e is PackFormatException ? e.message : 'Download failed: $e';
+      _log.warning('install from link failed: $lastError');
       rethrow;
     } finally {
       linkBusy = false;
@@ -256,6 +272,7 @@ class PackRepository extends ChangeNotifier {
   Future<void> remove(String id) async {
     final p = installed.remove(id);
     if (p != null) await deleteFile(p.path);
+    if (p != null) _log.info('remove ${p.meta.id} ${p.meta.version}');
     _registerLookups();
     notifyListeners();
   }
@@ -300,6 +317,8 @@ class PackRepository extends ChangeNotifier {
 
   Future<void> _fetchIndex(PackSource s) async {
     if (!supported) return;
+    final host = Uri.parse(s.url).host;
+    DebugLog.instance.redactor.note(RedactKind.network, host);
     try {
       final bytes = await httpGetBytes(Uri.parse(s.url));
       final idx = PackIndex.parse(utf8.decode(bytes));
@@ -308,7 +327,9 @@ class PackRepository extends ChangeNotifier {
         ..packs = idx.packs
         ..error = null
         ..checked = DateTime.now();
+      _log.fine('source $host: ${idx.packs.length} packs listed');
     } catch (e) {
+      _log.info('source $host unreachable: $e');
       s
         ..error = e is PackFormatException ? e.message : 'Could not reach ${Uri.parse(s.url).host}: $e'
         ..checked = DateTime.now();
@@ -320,6 +341,7 @@ class PackRepository extends ChangeNotifier {
     progress[p.id] = null;
     lastError = null;
     notifyListeners();
+    _log.fine('download ${p.id} ${p.version} from ${Uri.parse(s.url).host}');
     try {
       final bytes = await httpGetBytes(s.resolve(p), onProgress: (got, total) {
         final t = total ?? p.size;
@@ -329,6 +351,7 @@ class PackRepository extends ChangeNotifier {
       return await installBytes(bytes, expectedSha256: p.sha256);
     } catch (e) {
       lastError = '${p.title}: ${e is PackFormatException ? e.message : e}';
+      _log.warning('download ${p.id} failed: $e');
       rethrow;
     } finally {
       progress.remove(p.id);

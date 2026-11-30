@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, Tar
 import 'package:obd_core/obd_core.dart';
 import 'package:universal_ble/universal_ble.dart';
 
+import 'log/debug_log.dart';
+
 /// Known ELM327 BLE GATT layouts: (service, notify, write). Tried in order,
 /// then we fall back to "any non-standard service with notify + write".
 const _layouts = <(String, String, String)>[
@@ -79,6 +81,10 @@ class BleObdTransport implements ObdTransport {
   @override
   Future<void> connect() async {
     Object? lastError;
+    // Android shows a MAC, iOS a per-phone UUID: both hidden on export.
+    DebugLog.instance.redactor.note(RedactKind.adapterId, _device.deviceId,
+        tag: defaultTargetPlatform == TargetPlatform.android ? 'MAC' : 'DEV');
+    _log.fine('connect $name (${_device.deviceId})');
     // Android often fails the first attempt with GATT 133; retry once.
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
@@ -87,10 +93,14 @@ class BleObdTransport implements ObdTransport {
         break;
       } catch (e) {
         lastError = e;
+        _log.fine('$name: connect attempt ${attempt + 1} failed: $e');
         await Future<void>.delayed(const Duration(milliseconds: 600));
       }
     }
-    if (lastError != null) throw lastError;
+    if (lastError != null) {
+      _log.info('connect $name failed: $lastError');
+      throw lastError;
+    }
 
     await _tuneLink();
 
@@ -172,7 +182,10 @@ class BleObdTransport implements ObdTransport {
     // Binary-framed dongles want 19-byte ATT writes so a chunk never straddles
     // their frame boundary; a raw ELM327 takes the full 20.
     _writeChunk = _norm(tx.uuid) == _norm('ffe4') ? 19 : 20;
-    _sub = rx.onValueReceived.listen(_in.add);
+    _sub = rx.onValueReceived.listen((v) {
+      _log.finest(() => 'rx ${v.length} bytes ${hexAscii(v)}');
+      _in.add(v);
+    });
     if (rx.properties.contains(CharacteristicProperty.notify)) {
       await rx.notifications.subscribe();
     } else {
@@ -242,6 +255,7 @@ class BleObdTransport implements ObdTransport {
   Future<void> write(Uint8List data) async {
     final tx = _tx;
     if (tx == null) throw StateError('not connected');
+    _log.finest(() => 'tx ${data.length} bytes ${hexAscii(data)}');
     // Default ATT MTU is 23 → 20 byte payloads; some dongles need 19.
     for (var i = 0; i < data.length; i += _writeChunk) {
       final end = i + _writeChunk > data.length ? data.length : i + _writeChunk;
@@ -286,6 +300,7 @@ class BleScanner {
         });
       _ctrl.add(list);
     });
+    _log.fine('scan started');
     await UniversalBle.startScan(skipDuplicates: true);
   }
 
@@ -307,6 +322,7 @@ class BleScanner {
   }
 
   Future<void> stop() async {
+    if (_sub != null) _log.fine('scan stopped: ${_found.length} devices (${_found.values.where(_looksLikeObd).length} look like OBD)');
     await _sub?.cancel();
     _sub = null;
     try {

@@ -65,6 +65,24 @@ class SettingsRepository extends ChangeNotifier {
   bool alarmSound = true;
   bool reminders = true;
 
+  /// Debug log detail (Settings → Debug log). main() applies it to the log.
+  DebugLevel debugLevel = DebugLevel.basic;
+
+  /// Size limit for all debug log files together, in MB (one of
+  /// [debugCapChoicesMb]).
+  int debugCapMb = 100;
+  static const debugCapChoicesMb = [25, 50, 100, 250];
+
+  /// Debug log export: hide personal details at all, and which kinds.
+  /// The Link pairing code is always removed, whatever these say.
+  bool redactExports = true;
+  Set<RedactKind> redactKinds = RedactKind.values.toSet();
+
+  static final _log = RevLog.of('settings');
+  void _changed(String key, Object? from, Object? to) {
+    if (from != to) _log.fine('$key: $from → $to');
+  }
+
   static const defaultSlots = [
     GaugeSlot(0x0D),
     GaugeSlot(0x05),
@@ -93,6 +111,15 @@ class SettingsRepository extends ChangeNotifier {
     autoOdometer = _prefs.getBool('autoOdo') ?? true;
     alarmSound = _prefs.getBool('alarmSound') ?? true;
     reminders = _prefs.getBool('reminders') ?? true;
+    debugLevel = DebugLevel.values.asNameMap()[_prefs.getString('debugLevel')] ?? DebugLevel.basic;
+    final cap = _prefs.getInt('debugCapMb');
+    debugCapMb = debugCapChoicesMb.contains(cap) ? cap! : 100;
+    redactExports = _prefs.getBool('redactExports') ?? true;
+    final kinds = _prefs.getStringList('redactKinds');
+    if (kinds != null) {
+      final byName = RedactKind.values.asNameMap();
+      redactKinds = {for (final k in kinds) ?byName[k]};
+    }
     final rawAlarms = _prefs.getString('alarms');
     if (rawAlarms != null) {
       try {
@@ -112,48 +139,56 @@ class SettingsRepository extends ChangeNotifier {
   }
 
   void setPreset(RevTokens p) {
+    _changed('preset', preset.id, p.id);
     preset = p;
     _prefs.setString('preset', p.id);
     notifyListeners();
   }
 
   void setUnits(UnitSystem u) {
+    _changed('units', units.name, u.name);
     units = u;
     _prefs.setString('units', u.name);
     notifyListeners();
   }
 
   void setDashSkin(DashSkin s) {
+    _changed('dashSkin', dashSkin.name, s.name);
     dashSkin = s;
     _prefs.setString('dashSkin', s.name);
     notifyListeners();
   }
 
   void setShowRpmBar(bool v) {
+    _changed('rpmBar', showRpmBar, v);
     showRpmBar = v;
     _prefs.setBool('rpmBar', v);
     notifyListeners();
   }
 
   void setKeepScreenOn(bool v) {
+    _changed('keepOn', keepScreenOn, v);
     keepScreenOn = v;
     _prefs.setBool('keepOn', v);
     notifyListeners();
   }
 
   void setGlassBars(bool v) {
+    _changed('glassBars', glassBars, v);
     glassBars = v;
     _prefs.setBool('glassBars', v);
     notifyListeners();
   }
 
   void setAutoOdometer(bool v) {
+    _changed('autoOdo', autoOdometer, v);
     autoOdometer = v;
     _prefs.setBool('autoOdo', v);
     notifyListeners();
   }
 
   void setAlarmRules(List<AlarmRule> rules) {
+    _changed('alarms', '${alarmRules.length} rules', '${rules.length} rules');
     alarmRules = List.unmodifiable(rules);
     _prefs.setString('alarms', jsonEncode([for (final r in rules) r.toJson()]));
     notifyListeners();
@@ -172,12 +207,14 @@ class SettingsRepository extends ChangeNotifier {
   void removeAlarm(int index) => setAlarmRules([...alarmRules]..removeAt(index));
 
   void setReminders(bool v) {
+    _changed('reminders', reminders, v);
     reminders = v;
     _prefs.setBool('reminders', v);
     notifyListeners();
   }
 
   void setAlarmSound(bool v) {
+    _changed('alarmSound', alarmSound, v);
     alarmSound = v;
     _prefs.setBool('alarmSound', v);
     notifyListeners();
@@ -186,6 +223,32 @@ class SettingsRepository extends ChangeNotifier {
   void setSlots(List<GaugeSlot> s) {
     slots = List.unmodifiable(s);
     _prefs.setString('slots', jsonEncode([for (final x in s) x.toJson()]));
+    notifyListeners();
+  }
+
+  void setDebugLevel(DebugLevel l) {
+    _changed('debugLevel', debugLevel.name, l.name);
+    debugLevel = l;
+    _prefs.setString('debugLevel', l.name);
+    notifyListeners();
+  }
+
+  void setDebugCapMb(int mb) {
+    if (!debugCapChoicesMb.contains(mb)) throw ArgumentError.value(mb, 'mb', 'one of $debugCapChoicesMb');
+    _changed('debugCapMb', debugCapMb, mb);
+    debugCapMb = mb;
+    _prefs.setInt('debugCapMb', mb);
+    notifyListeners();
+  }
+
+  /// The last choice in the debug log export sheet, offered next time.
+  void setRedaction(bool on, Set<RedactKind> kinds) {
+    _changed('redactExports', redactExports, on);
+    _changed('redactKinds', redactKinds.map((k) => k.name).join(','), kinds.map((k) => k.name).join(','));
+    redactExports = on;
+    redactKinds = Set.unmodifiable(kinds);
+    _prefs.setBool('redactExports', on);
+    _prefs.setStringList('redactKinds', [for (final k in RedactKind.values) if (kinds.contains(k)) k.name]);
     notifyListeners();
   }
 
