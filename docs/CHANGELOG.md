@@ -1,5 +1,12 @@
 # Revline changelog
 
+## Unreleased — `feature/windows-installer` (2026-11-30, on top of `main` `716507a`; no app version change)
+**Windows gets a Setup.exe: Start-menu entry, uninstaller, newer versions install over older ones.**
+- `app/windows/installer/revline.iss` (Inno Setup 6). Installs for the current user without an admin prompt into `%LOCALAPPDATA%\Programs\Revline` (the first page offers *all users* instead), adds *Revline* to the Start menu (desktop icon optional), and offers to start Revline at the end. A fixed `AppId` lets every later Setup replace the installed version, closing a running Revline first. Uninstalling removes the program only: drives, logs, packs and settings stay in your own folders.
+- *Builds* workflow (Windows job): copies the Visual C++ runtime DLLs (`msvcp140`, `vcruntime140`, `vcruntime140_1`) beside `revline.exe`, so the zip and Setup also run on a PC that never had the runtime; then builds `Revline-Setup-<version>.exe` (installing Inno Setup with Chocolatey if the runner doesn't have it) and uploads it as the artifact *Revline-windows-setup*, next to the zip. The file version is taken from `pubspec.yaml` (`0.1.13-header.1+13` → `0.1.13.13`).
+- `Runner.rc`: the program is called *Revline* (not *revline* / *com.revline*) in Task Manager and the file's properties.
+- Still unsigned, so SmartScreen warns the first time (*More info → Run anyway*). Not built here (this workspace can't reach Inno Setup); the first *Builds* run on this branch is its test.
+
 ## Unreleased — `feature/studio-glow` (2026-11-30, on top of `main` `29c3fc7`; no app version change)
 **Studio's gauge fills glow softly, stronger as the reading rises, on the desktop and the phone; Studio now comes as Studio Day and Studio Night.**
 - **Studio Night** (Warwick: "Is there a reverse of the studio version? A nighttime studio? Rename them both appropriately"): the same labelled sidebar, pill tabs, flat grey slabs, DM Sans and gauge glow, with the efi2000 greys turned round: graphite panels (`#121417` page, `#1A1D21` cards), light slate gauge fills (`#C9CED6`), a lighter efi2000 blue (`#4A90E2`) still only for selection and links, a lighter red for real alarms. On graphite the glow reads as light. Picked under Settings → Style; Settings now shows six presets.
