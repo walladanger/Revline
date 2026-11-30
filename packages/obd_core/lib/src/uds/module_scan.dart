@@ -347,8 +347,20 @@ Future<List<ModuleResult>> scanUdsModules(
   if (later.isNotEmpty) {
     final port = canPort?.call(s) ?? ElmCanPort(s);
     try {
+      String? adapterProblem;
       for (final r in later) {
-        await scanTp20Module(port, r);
+        if (adapterProblem != null) {
+          r.note = 'TP2.0 not tried: $adapterProblem';
+        } else {
+          try {
+            await scanTp20Module(port, r);
+          } on Tp20Exception catch (e) {
+            // the adapter can't do raw CAN: no point asking the other modules
+            adapterProblem = e.message;
+            r.note = 'TP2.0: ${e.message}';
+            _log.warning('TP2.0 pass stopped: ${e.message}');
+          }
+        }
         done(r);
       }
     } finally {
@@ -400,6 +412,7 @@ Future<void> scanTp20Module(CanPort port, ModuleResult r) async {
       }
     }
   } on Tp20Exception catch (e) {
+    if (e.kind == Tp20Error.adapter) rethrow;
     r.note = 'TP2.0: ${e.message}';
   } finally {
     try {

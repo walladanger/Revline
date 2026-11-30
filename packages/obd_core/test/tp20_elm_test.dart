@@ -74,9 +74,53 @@ void main() {
         expect(elm.autoFormat, isTrue);
         expect((await client.readPids([pidById[0x0C]!]))[0x0C], isNotNull);
         expect(elm.atLog, containsAllInOrder(['ATCAF0', 'ATSH200', 'ATCF200', 'ATCM700', 'ATSH740', 'ATCRA300', 'ATCAF1']));
+        expect(elm.flowControlsSent, 0, reason: "the module's 1x frames look like ISO-TP first frames to the chip");
         await client.disconnect();
       });
     }
+  });
+
+  group('adapter settings for TP2.0', () {
+    test('raw mode: no flow control, real frame lengths, fixed short timeout; all put back after', () async {
+      final (client, elm) = await demo();
+      elm.tp20Bus = Tp20SimBus([Tp20SimEcu(logical: 0x01, rxId: 0x740, handler: Tp20Replay.fromPairs(enginePairs).call)]);
+      final port = ElmCanPort(client.session);
+      final ch = Tp20Channel(port, 0x01);
+      final from = elm.atLog.length;
+      expect(await ch.open(), isTrue);
+      await ch.close();
+      await port.release();
+      final log = elm.atLog.sublist(from);
+      expect(log.take(6), ['ATCAF0', 'ATCFC0', 'ATV1', 'ATH1', 'ATAT0', 'ATST0C']);
+      expect(log.reversed.take(6).toList().reversed, ['ATCAF1', 'ATCFC1', 'ATV0', 'ATAT1', 'ATST64', 'ATAR']);
+      expect([elm.autoFormat, elm.flowControl, elm.variableDlc], [true, true, false]);
+      expect(port.rejected, isEmpty);
+      await client.disconnect();
+    });
+
+    test('an adapter that refuses ATV1 pads every frame to 8 bytes: strict modules ignore them, the refusal is kept', () async {
+      final (client, elm) = await demo();
+      elm.rejectAt.add('V1');
+      elm.tp20Bus = Tp20SimBus([Tp20SimEcu(logical: 0x01, rxId: 0x740, handler: Tp20Replay.fromPairs(enginePairs).call)]);
+      final port = ElmCanPort(client.session);
+      expect(await Tp20Channel(port, 0x01).open(), isFalse, reason: 'an 8-byte setup frame is not a TP2.0 setup frame');
+      expect(port.rejected, {'ATV1'});
+      await port.release();
+      await client.disconnect();
+    });
+
+    test('an adapter without raw CAN: the TP2.0 pass stops at the first module and says why', () async {
+      final (client, elm) = await demo();
+      elm.rejectAt.add('CAF0');
+      final bus = elm.tp20Bus = Tp20SimBus(demoTp20Modules());
+      final res = await scanUdsModules(client.session, modules: const []);
+      expect(res.where((r) => r.present), isEmpty);
+      expect(res.first.note, 'TP2.0: the adapter has no raw CAN mode (it refused ATCAF0)');
+      expect(res.skip(1).map((r) => r.note).toSet(), {'TP2.0 not tried: the adapter has no raw CAN mode (it refused ATCAF0)'});
+      expect(bus.log, isEmpty, reason: 'nothing sent on the bus');
+      expect((await client.readPids([pidById[0x0C]!]))[0x0C], isNotNull, reason: 'OBD still works');
+      await client.disconnect();
+    });
   });
 
   for (final car in scans) {

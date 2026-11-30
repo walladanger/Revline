@@ -21,6 +21,9 @@ enum Tp20Error {
 
   /// The module closed the channel (`A8`) or stopped answering the channel test.
   closed,
+
+  /// The adapter can't do what TP2.0 needs (raw CAN, receive filters).
+  adapter,
 }
 
 class Tp20Exception implements Exception {

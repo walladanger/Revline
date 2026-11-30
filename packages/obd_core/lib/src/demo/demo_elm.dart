@@ -42,6 +42,18 @@ class DemoElm327 {
   /// `ATR0`: send without waiting for answers.
   bool responses = true;
 
+  /// `ATV1`: raw frames go out with their own length. Off (the default), the
+  /// ISO 15765 protocols pad every frame to 8 bytes, as the real chip does.
+  bool variableDlc = false;
+
+  /// `ATCFC1` (default): an ISO-TP flow control after every received frame
+  /// whose first nibble is 1 (an ISO-TP first frame), also with `ATCAF0`.
+  bool flowControl = true;
+
+  /// Flow controls the chip would have put on the bus in raw mode (a TP2.0
+  /// module can take one for a data frame). Not sent to the simulated bus.
+  int flowControlsSent = 0;
+
   /// The demo car's older modules, reached over VW TP2.0 on raw CAN (demo
   /// identifiers). Tests can swap in other modules.
   Tp20SimBus tp20Bus = Tp20SimBus(demoTp20Modules());
@@ -193,6 +205,8 @@ class DemoElm327 {
     _filterId = null;
     _filterMask = 0x7FF;
     responses = true;
+    variableDlc = false;
+    flowControl = true;
   }
 
   /// One raw CAN frame (ATCAF0): the TP2.0 modules answer; lines as an
@@ -200,10 +214,12 @@ class DemoElm327 {
   List<String> _raw(String cmd) {
     if (cmd.length.isOdd || cmd.length > 16) return const [];
     final data = [for (var i = 0; i < cmd.length; i += 2) int.parse(cmd.substring(i, i + 2), radix: 16)];
+    if (!variableDlc) data.addAll(List.filled(8 - data.length, 0x00));
     final id = int.tryParse(txHeader, radix: 16) ?? 0x7DF;
     final out = <String>[];
     for (final f in tp20Bus.send(CanFrame(id, data))) {
       if (_filterId != null && (f.id & _filterMask) != (_filterId! & _filterMask)) continue;
+      if (flowControl && f.data.isNotEmpty && f.data[0] >> 4 == 1) flowControlsSent++;
       final hex = [for (final b in f.data) b.toRadixString(16).toUpperCase().padLeft(2, '0')];
       final idText = f.id.toRadixString(16).toUpperCase().padLeft(3, '0');
       if (!headers) {
@@ -246,6 +262,14 @@ class DemoElm327 {
         autoFormat = false;
       case 'CAF1':
         autoFormat = true;
+      case 'V0':
+        variableDlc = false;
+      case 'V1':
+        variableDlc = true;
+      case 'CFC0':
+        flowControl = false;
+      case 'CFC1':
+        flowControl = true;
       case 'R0':
         responses = false;
       case 'R1':

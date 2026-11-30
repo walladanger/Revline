@@ -109,7 +109,14 @@ class Tp20SimEcu {
     List<int> paramsReply = tp20DefaultParams,
     this.firstSeq = 0,
     this.pendingReplies = 0,
+    this.strictLengths = true,
   }) : paramsReply = List.unmodifiable(paramsReply);
+
+  /// Ignore control frames whose length isn't TP2.0's (parameters 6 bytes,
+  /// channel test / break / disconnect / ACK 1 byte), as a module may; the
+  /// setup frame must always be 7. Catches a tester (or adapter) that pads
+  /// frames to 8 bytes.
+  final bool strictLengths;
 
   /// Destination byte in the 0x200 setup frame.
   final int logical;
@@ -161,6 +168,9 @@ class Tp20SimEcu {
     if (_txId == null || f.id != rxId || d.isEmpty) return const [];
     final tx = _txId!;
     final op = d[0] >> 4;
+    if (strictLengths && (d[0] == 0xA0 ? d.length != 6 : (d[0] >= 0xA1 || op == 0x9) && d.length != 1)) {
+      return const [];
+    }
     switch (d[0]) {
       case 0xA0:
         if (d.length >= 2 && d[1] > 0) _blockSize = d[1];
