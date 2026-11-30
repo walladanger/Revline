@@ -1,5 +1,11 @@
 # Revline changelog
 
+## Unreleased — `feature/studio-glow` (2026-11-30, on top of `main` `29c3fc7`; no app version change)
+**Studio's dark gauge fills glow softly, stronger as the reading rises, on the desktop and the phone.**
+- Tuned by Warwick in a live tuner: a 9 px blur at 58 % strength, 1.5× the arc's width, in the fill's own slate (red in the red zone), a quarter of that strength at the bottom of the scale rising to full at the top. The lit cells of the rpm shift-light bar glow the same way (blur 0.6× as wide, as in the tuner).
+- How: `GaugeGlow` in `ui/core/tokens.dart` (sigma, strength, width, `followsValue`, `rpmBar`, `alphaAt`) and `RevTokens.gaugeGlow`. Studio carries Warwick's values; Glass's existing fixed glow (8 px, 25 %, 1.8×) is now written the same way and looks as before; Garage, Telemetry and Workshop have none. `_ArcPainter` and `SegmentPainter` draw it under the fill (`SegmentPainter` under every lit cell first, so a glow never covers its neighbour).
+- Tests: app 143 behavioural (+7 `gauge_glow_test.dart`: Studio's values and `alphaAt`, Glass unchanged, none elsewhere, the arc's paint order track → glow → fill, no glow at zero, one glow per lit rpm cell in Studio only). Screenshots re-rendered: `studio_live`, `tablet_live_studio`, `glass_phone_live_studio`, `header_phone_studio_open`, `header_phone_studio_recording`.
+
 ## Unreleased — `feature/tp20-fake-ecu` (2026-11-29, on top of 0.1.10-justworks.1; no app version change)
 **Real traces from both cars: why the module scan finds so few modules, a fuller module table, and a TP2.0 module simulator for the TP2.0 transport work. Notes: `docs/research/icarsoft-vci-traces.md`.**
 - **Source:** the owner's iCarsoft tablet keeps a full VCI trace of every scan (`DataLog\*.bin`, XOR 0x81 records). `tools/icarsoft_fixtures.py` decodes them into test fixtures with the VINs replaced, the immobiliser's replies left out and SecurityAccess traces refused. The raw traces stay on the PC.
