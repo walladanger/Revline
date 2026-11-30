@@ -164,7 +164,11 @@ String failureTypeText(int ftb) => switch (ftb) {
     };
 
 class UdsDtc {
-  UdsDtc(this.code, this.ftb, this.status, {this.kwp = false});
+  UdsDtc(this.code, this.ftb, this.status, {this.kwp = false, this.kw1281 = false});
+
+  /// A KW1281 fault (K-line): [status] is the elaboration byte (bit 7 =
+  /// intermittent, the rest = VW fault type).
+  factory UdsDtc.kw1281(String code, int elaboration) => UdsDtc(code, 0, elaboration, kw1281: true);
 
   /// A KWP2000 fault (TP2.0 or K-line): [status] is the ISO 14230 status
   /// byte, there is no failure-type byte, and [code] may be a VW five-digit
@@ -175,15 +179,21 @@ class UdsDtc {
   final int ftb;
   final int status;
   final bool kwp;
+  final bool kw1281;
 
-  bool get confirmed => kwp ? (status >> 5) & 1 == 1 : status & 0x08 != 0;
-  bool get pending => kwp ? (status >> 5) & 3 == 2 : status & 0x04 != 0;
-  bool get activeNow => kwp ? (status >> 6) & 1 == 1 : status & 0x01 != 0;
-  bool get warningLamp => status & 0x80 != 0;
+  bool get confirmed => kw1281 || (kwp ? (status >> 5) & 1 == 1 : status & 0x08 != 0);
+  bool get pending => !kw1281 && (kwp ? (status >> 5) & 3 == 2 : status & 0x04 != 0);
+  bool get activeNow => kw1281 ? status & 0x80 == 0 : (kwp ? (status >> 6) & 1 == 1 : status & 0x01 != 0);
+  bool get warningLamp => !kw1281 && status & 0x80 != 0;
   String get description => describeDtc(code);
-  String get failureType =>
-      kwp ? (status & 0x0F == 0 ? 'No fault type' : 'Fault type ${status & 0x0F}') : failureTypeText(ftb);
-  String get statusText => kwp
+  String get failureType => kw1281
+      ? 'Fault type ${status & 0x7F}'
+      : kwp
+          ? (status & 0x0F == 0 ? 'No fault type' : 'Fault type ${status & 0x0F}')
+          : failureTypeText(ftb);
+  String get statusText => kw1281
+      ? '${status & 0x80 != 0 ? 'Intermittent' : 'Stored'} · elaboration 0x${status.toRadixString(16).toUpperCase().padLeft(2, '0')}'
+      : kwp
       ? KwpDtc(0, status, sae: true).statusText
       : [
           if (activeNow) 'Active',

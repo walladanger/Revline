@@ -101,6 +101,12 @@ class WindowsPort implements NativePort {
   @override
   void setBaud(int baud) => _configure(baud);
 
+  @override
+  void setBreak(bool on) {
+    final ok = on ? _k.setCommBreak(handle) : _k.clearCommBreak(handle);
+    if (ok == 0) throw UnsupportedError('${on ? 'SetCommBreak' : 'ClearCommBreak'} failed (Windows error ${_k.getLastError()})');
+  }
+
   Pointer<Uint32>? _countPtr;
 
   @override
@@ -240,6 +246,8 @@ class _Kernel32 {
         readFile = k.lookupFunction<_RwC, _RwD>('ReadFile', isLeaf: true),
         writeFile = k.lookupFunction<_RwC, _RwD>('WriteFile', isLeaf: true),
         clearCommError = k.lookupFunction<_CceC, _CceD>('ClearCommError'),
+        setCommBreak = k.lookupFunction<_HC, _HD>('SetCommBreak'),
+        clearCommBreak = k.lookupFunction<_HC, _HD>('ClearCommBreak'),
         getLastError = k.lookupFunction<Uint32 Function(), int Function()>('GetLastError', isLeaf: true);
 
   final _CreateFileD createFile;
@@ -250,5 +258,6 @@ class _Kernel32 {
   final _HUD purgeComm;
   final _RwD readFile, writeFile;
   final _CceD clearCommError;
+  final _HD setCommBreak, clearCommBreak;
   final int Function() getLastError;
 }

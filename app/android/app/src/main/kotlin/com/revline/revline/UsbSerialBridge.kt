@@ -170,6 +170,21 @@ class UsbSerialBridge(context: Context, messenger: BinaryMessenger) :
                         main.post { result.success(null) }
                     }
                 }
+                "setBreak" -> {
+                    // K-line (KKL) cables: 5-baud wake-up and fast init hold TX low.
+                    val p = portFor(call, result) ?: return
+                    val on = call.argument<Boolean>("on")!!
+                    io.execute {
+                        try {
+                            p.port.setBreak(on)
+                            main.post { result.success(null) }
+                        } catch (e: UnsupportedOperationException) {
+                            main.post { result.error("break", "this USB chip can't send a break", null) }
+                        } catch (e: Exception) {
+                            main.post { result.error("break", e.message ?: "setBreak failed", null) }
+                        }
+                    }
+                }
                 "close" -> {
                     closePort(call.argument<Int>("h")!!, null)
                     result.success(null)

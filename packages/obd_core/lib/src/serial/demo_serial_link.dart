@@ -65,6 +65,12 @@ class DemoSerialLink implements SerialLink {
   @override
   Future<void> flushInput() async {}
 
+  /// Break requests seen (the demo ELM327 ignores them, as a real one would).
+  final breaks = <bool>[];
+
+  @override
+  Future<void> setBreak(bool on) async => breaks.add(on);
+
   @override
   Future<void> write(Uint8List data) async {
     if (!_open) throw StateError('port closed');

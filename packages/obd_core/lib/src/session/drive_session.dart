@@ -308,7 +308,8 @@ Map<String, Object?> encodeModules(List<ModuleResult> mods) => {
             if (m.codingHex != null) 'coding': m.codingHex,
             if (m.note != null) 'note': m.note,
             'dtcs': [
-              for (final d in m.dtcs) {'code': d.code, 'ftb': d.ftb, 'status': d.status, if (d.kwp) 'kwp': true},
+              for (final d in m.dtcs)
+                {'code': d.code, 'ftb': d.ftb, 'status': d.status, if (d.kwp) 'kwp': true, if (d.kw1281) 'kw1281': true},
             ],
           },
       ],
@@ -335,7 +336,7 @@ List<ModuleResult> decodeModules(Map<String, dynamic> d) => [
           for (final e in (j['dtcs'] as List? ?? const [])) {
             final m = e as Map;
             r.dtcs.add(UdsDtc(m['code'] as String, (m['ftb'] as num?)?.toInt() ?? 0, (m['status'] as num?)?.toInt() ?? 0,
-                kwp: m['kwp'] as bool? ?? false));
+                kwp: m['kwp'] as bool? ?? false, kw1281: m['kw1281'] as bool? ?? false));
           }
           return r;
         }(),

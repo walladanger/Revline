@@ -14,7 +14,7 @@ redacted fixtures in `packages/obd_core/test/fixtures/`.
 | `VW_TBC…0005` | CC | Full scan, 23 modules answered (10 UDS, 13 TP2.0) | module map, TP2.0 module fixtures |
 | `VW_SCN…0006` | CC | Engine *View Data*: 3 TP2.0 channels, 3,965 KWP2000 exchanges (ident, group list, 30+ measuring groups with the engine running, fault list) | `vag_tp20_cc_engine.json.gz` |
 | `VW_SCN…0003/0004` | CC | Short engine sessions | — |
-| `VW_CMC…0001` | CC | Clear all codes: probes every address over UDS, TP2.0 and K-line (KWP2000 fast init `82 10 F1 …`) | reference only |
+| `VW_CMC…0001` | CC | Clear all codes: probes every address over TP2.0, UDS and K-line (KWP2000 `82 10 F1 1A 9B` / `83 10 F1 22 F1 87`); nothing answered on any bus (ignition likely off) | reference only |
 
 No SecurityAccess (0x27) anywhere; the fixture tool refuses a trace that has one. The immobiliser (25, TP2.0 0x14)
 keeps only its part number.
@@ -53,6 +53,24 @@ Fault memory: `18 00 FF 00` → `58 01 02 99 60` (P0299 turbo underboost); `18 0
 
 The traced modules all answered `A1 0F 8A FF 4A FF` except the A5 gearbox (`A1 0F CA FF 54 FF`).
 
+Some answers are a chain of messages: bit 7 of the length's first byte means another message follows in the same
+transfer. The CC comfort module (46) answers `1A 9B` with 47 messages in one chain, the CC airbag (15) with 2.
+
+## What Revline does with it (branch `feature/tp20-transport`)
+
+- **TP2.0 through an ELM327:** `Tp20Channel` over `ElmCanPort` (`ATCAF0`, `ATH1`, `ATST19`, `ATSH` per frame, `ATCF 200` +
+  `ATCM 700` until the setup answer, then `ATCRA` for the module's id; `ATCAF1`, `ATST64`, `ATAR` on release). The module
+  scan asks every `vagTp20Modules` address that didn't answer over UDS, the way iCarsoft does, but reads only:
+  `1A 9B` (else `22 F187 / F189 / F197`), `18 00 FF 00` (else `18 02 FF 00`), close.
+- **K-line (the `BOSCH` / `KWP2000` protocol lines of the traces):** `KLinePort` + `Kw1281Session` /
+  `KwpKLineSession`, for a KKL 409.1 cable. On the CC iCarsoft sent K-line KWP2000 requests (`1A 9B`, then `22 F1 87`)
+  to 16 targets (Clear all codes) and 5 (full scan), with SAE-style header targets (engine 0x10, gearbox 0x1A, ABS 0x28, …) and about 2.6 s
+  between switching to K-line and the first request (a 5-baud wake-up takes about that long). None answered, so the
+  traces show neither the wake-up bytes nor which header target a module wants: Revline puts the 5-baud address there
+  and falls back to the address-less header the keywords allow. The KW1281 side follows the protocol, not a trace.
+- Tests replay the CC engine's 3,965 exchanges byte for byte through the simulator and through the ELM path, and find
+  both cars' TP2.0 modules through the fake adapter.
+
 ## DataLog format
 
 256-byte text header (`Brand`, `Function`, `Version(VDB)`, `Version(Code)`, `SN`, `UID`), then every byte except 0x00 and
@@ -65,7 +83,7 @@ The traced modules all answered `A1 0F 8A FF 4A FF` except the A5 gearbox (`A1 0
 | 0x21 / 0x23 | module name / part number or ODX name (written *after* the probe of that module) |
 | 0x31 | protocol: `STUDS` (ISO-TP), `TP20`, `TP16`, `BOSCH` / `KWP2000` (K-line) |
 | 0x32–0x3C, 0x43 | VCI line setup (baud, timing, CAN filter 0x38 = tx id, rx id) |
-| 0x51 / 0x52 | tester → car / car → tester: `u16 sub` (0x1D / 0x1E frame, 0x05 app note such as `!!!Fail!!!`), `u8 n`, `u16 chan`, `u16 innerlen`, frame. CAN frame = `u8 dlc, u32 LE id, data`; multi-frame messages are stored reassembled (TP2.0: first-frame header + 2 length bytes + whole payload; ISO-TP: PCI + payload). K-line frame = raw KWP2000 bytes. Body `02 00 00` = no answer |
+| 0x51 / 0x52 | tester → car / car → tester: `u8 sub` (0x1D / 0x1E frame, 0x05 app note such as `!!!Fail!!!`), `u16 BE n`, `u16 LE chan`, `u16 LE innerlen`, frame (the first fixture build read `u16 sub` + `u8 n` and skipped every record over 255 bytes). CAN frame = `u8 dlc, u32 LE id, data`; multi-frame messages are stored reassembled (TP2.0: first-frame header + 2 length bytes + whole payload; ISO-TP: PCI + payload). K-line frame = raw KWP2000 bytes. Body `02 00 00` = no answer |
 | 0x56 | keep-alive setup: interval (ms) and the frame |
 
 The timestamp sometimes jumps (a block of records about +4,080 s off, a restart at a new menu); the tools count such a

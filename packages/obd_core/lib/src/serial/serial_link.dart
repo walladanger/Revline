@@ -33,6 +33,11 @@ abstract class SerialLink {
   /// Discards anything buffered but not yet read.
   Future<void> flushInput();
 
+  /// Holds the TX line low ([on]) or lets it go back to idle. A K-line (KKL)
+  /// cable needs this for the 5-baud wake-up and the fast init; ELM327-type
+  /// adapters never use it. Ports that can't do it throw [UnsupportedError].
+  Future<void> setBreak(bool on);
+
   bool get isOpen;
 
   /// Completes when the port closes, including on unplug.

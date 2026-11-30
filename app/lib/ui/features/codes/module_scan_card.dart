@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
+import '../../../data/services/platform/serial_bits.dart';
+import '../../../data/services/usb_otg.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 
@@ -50,7 +53,18 @@ class ModuleScanCard extends StatelessWidget {
           if (v.isConnected && !(v.info?.protocol.isCan ?? false))
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('Module scan needs a CAN-bus car (most 2008+).', style: TextStyle(color: t.muted, fontSize: 12.5)),
+              child: Text('Module scan needs a CAN-bus car (most 2008+), or a K-line cable.', style: TextStyle(color: t.muted, fontSize: 12.5)),
+            ),
+          if (!v.isConnected && !v.scanningModules && kLineScanAvailable)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                Expanded(
+                  child: Text('Older VW group cars: scan through a K-line (KKL 409.1) cable instead of an adapter.',
+                      style: TextStyle(color: t.muted, fontSize: 12.5)),
+                ),
+                TextButton(onPressed: () => showKLinePortPicker(context), child: const Text('K-line cable…')),
+              ]),
             ),
         ]),
       ),
@@ -121,6 +135,8 @@ class _ModuleTileState extends State<_ModuleTile> {
           kv('System', r.systemName),
           if (r.transport == 'TP2.0')
             kv('TP2.0', 'address ${r.tp20?.logicalHex ?? '?'} · CAN ${r.channel ?? '?'}')
+          else if (r.transport.startsWith('K-line'))
+            kv('K-line', r.channel)
           else
             kv('CAN ids', '${r.module.txHex} → ${r.module.rxHex}'),
           kv('Long coding', r.codingHex),
@@ -147,4 +163,58 @@ class _ModuleTileState extends State<_ModuleTile> {
       ]),
     );
   }
+}
+
+/// A K-line scan needs a serial port Revline opens itself: desktop USB, or
+/// USB OTG on Android.
+bool get kLineScanAvailable =>
+    !kIsWeb &&
+    (UsbOtg.available ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS);
+
+/// Pick the KKL cable's port, then run the K-line module scan.
+Future<void> showKLinePortPicker(BuildContext context) async {
+  final repo = context.read<VehicleRepository>();
+  final otg = UsbOtg.available;
+  final ports = <(String label, String detail, SerialLink Function() link)>[
+    if (otg)
+      for (final d in await UsbOtg.list())
+        if (d.supported) (d.label, [if (d.chip.isNotEmpty) d.chip, d.vidPid].join(' · '), () => UsbOtgLink(d))
+    else
+      for (final p in await listDesktopPorts())
+        if (p.kind == DesktopPortKind.usb) (p.label, p.detail, () => createDesktopSerialLink(p.path)),
+  ];
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    builder: (ctx) {
+      final t = ctx.rev;
+      return SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+          Text('K-line cable', style: TextStyle(color: t.text, fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 6),
+          Text(
+            'Ignition on, engine off. Each address is woken at 5 baud, so the scan takes about '
+            '${(klineScanAddresses().length * 2.7 / 60).ceil()} minutes. Read-only: nothing is cleared or changed.',
+            style: TextStyle(color: t.muted, fontSize: 13, height: 1.35),
+          ),
+          const SizedBox(height: 8),
+          if (ports.isEmpty)
+            Text(otg ? 'No USB device plugged in.' : 'No USB serial port found.', style: TextStyle(color: t.muted)),
+          for (final p in ports)
+            ListTile(
+              leading: const Icon(Icons.cable_rounded),
+              title: Text(p.$1),
+              subtitle: Text(p.$2),
+              onTap: () {
+                Navigator.pop(ctx);
+                repo.scanModulesKLine(p.$3());
+              },
+            ),
+        ]),
+      );
+    },
+  );
 }
