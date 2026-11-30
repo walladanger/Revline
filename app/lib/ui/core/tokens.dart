@@ -333,7 +333,7 @@ class Presets {
     showPidTag: true,
   );
 
-  /// OBDeleven: bright workshop, crisp white tiles, ink accents.
+  /// Workshop: bright and crisp, white tiles with ink accents.
   static const workshop = RevTokens(
     id: 'workshop',
     name: 'Workshop',

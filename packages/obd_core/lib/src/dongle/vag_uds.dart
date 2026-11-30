@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../uds/module_scan.dart';
+import 'data_object.dart';
 import 'dongle_session.dart';
 
 /// High-level VAG UDS operations over a binary-framed dongle.
@@ -64,6 +65,10 @@ class DongleVag {
     return data.isNotEmpty && data[0] == 0x50;
   }
 
+  /// `10 03` — extended diagnostic session, the usual prerequisite for
+  /// coding and adaptation writes.
+  Future<bool> enterExtendedSession() => sessionControl(0x03);
+
   Future<void> testerPresent() async {
     final data = await session.sendRequest([0x3E, 0x00]);
     _rejectNegative(data);
@@ -90,6 +95,118 @@ class DongleVag {
 
   /// Write VW long coding (DID 0x0600).
   Future<bool> writeLongCoding(List<int> bytes) => writeDid(didLongCoding, bytes);
+
+  /// Read a data object by identifier.
+  ///
+  /// Adaptation channels and measuring values are ordinary data identifiers on
+  /// UDS modules, so the request is the same `22 <did>` as [readDid]; this
+  /// name only records intent.
+  Future<List<int>> readDataObject(int did) => readDid(did);
+
+  /// Write a data object by identifier (`2E <did> <bytes>`).
+  ///
+  /// Most modules require an extended session ([sessionControl] with `0x03`)
+  /// and, on newer cars, a successful [securityAccess] before they accept the
+  /// write.
+  Future<bool> writeDataObject(int did, List<int> bytes) =>
+      writeDid(did, bytes);
+
+  /// Read one adaptation channel: the `did` payload plus the [entry]'s field
+  /// decoded out of it.
+  Future<AdaptationValue> readAdaptation(AdaptationEntry entry) async {
+    final bytes = await readDid(entry.did);
+    return AdaptationValue(entry, bytes, entry.spec.decode(bytes));
+  }
+
+  /// Read many channels, fetching each distinct `did` only once.
+  ///
+  /// Channels whose field does not fit the returned payload are skipped rather
+  /// than failing the batch, since a module may answer with a shorter block
+  /// than the description expects.
+  Future<List<AdaptationValue>> readAdaptations(
+    List<AdaptationEntry> entries,
+  ) async {
+    final byDid = <int, List<AdaptationEntry>>{};
+    for (final e in entries) {
+      byDid.putIfAbsent(e.did, () => []).add(e);
+    }
+    final out = <AdaptationValue>[];
+    for (final group in byDid.entries) {
+      final bytes = await readDid(group.key);
+      for (final entry in group.value) {
+        if (!entry.spec.fitsIn(bytes.length)) continue;
+        out.add(AdaptationValue(entry, bytes, entry.spec.decode(bytes)));
+      }
+    }
+    return out;
+  }
+
+  /// Write one field of an adaptation channel.
+  ///
+  /// Reads the current payload first and changes only the bits belonging to
+  /// [entry], so other fields packed into the same identifier survive.
+  Future<bool> writeAdaptation(AdaptationEntry entry, num value) async {
+    if (entry.spec.readOnly) {
+      throw StateError('${entry.spec.name} is read-only');
+    }
+    final bytes = await readDid(entry.did);
+    if (!entry.spec.fitsIn(bytes.length)) {
+      throw RangeError(
+        '${entry.spec.name} needs ${entry.spec.byteLength} bytes, '
+        'module returned ${bytes.length}',
+      );
+    }
+    final updated = List<int>.of(bytes);
+    entry.spec.writeInto(updated, value);
+    return writeDid(entry.did, updated);
+  }
+
+  /// Probe a range of data identifiers and return the payloads that answered.
+  ///
+  /// Read-only: sends `22 <did>` for each id and keeps the positive
+  /// `62 <did> ...` replies. This is how a data pack is bootstrapped for a
+  /// module before any labels are known — absent identifiers are rejected
+  /// almost immediately, and a per-identifier [timeout] stops a silent module
+  /// from stalling the sweep.
+  ///
+  /// The default window starts at the long-coding identifier; adaptation
+  /// identifiers are module-specific, so widen [to] (or narrow [from]) as
+  /// needed. A sweep of a whole module is a slow, bus-heavy operation: prefer
+  /// small ranges and an ignition-on car.
+  Future<Map<int, List<int>>> scanDataIdentifiers({
+    int from = 0x0600,
+    int to = 0x06FF,
+    Duration timeout = const Duration(milliseconds: 800),
+    bool Function(int did)? include,
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final found = <int, List<int>>{};
+    final total = to - from + 1;
+    var done = 0;
+    for (var did = from; did <= to; did++) {
+      done++;
+      if (include != null && !include(did)) {
+        onProgress?.call(done, total);
+        continue;
+      }
+      try {
+        final data =
+            await session.sendRequest([0x22, ..._did(did)], timeout: timeout);
+        if (data.length >= 3 &&
+            data[0] == 0x62 &&
+            data[1] == (did >> 8) &&
+            data[2] == (did & 0xFF)) {
+          found[did] = data.sublist(3);
+        }
+      } on DongleNegativeResponse {
+        // Identifier not supported on this module.
+      } on DongleException {
+        // Timeout or link hiccup: keep sweeping.
+      }
+      onProgress?.call(done, total);
+    }
+    return found;
+  }
 
   /// `19 02 <mask>` — read DTC information by status mask.
   Future<List<UdsDtc>> readDtcs({int statusMask = 0x0C}) async {
@@ -118,6 +235,21 @@ class DongleVag {
     final data = await session.sendRequest([0x27, level + 1, ...key]);
     _rejectNegative(data);
     return data.isNotEmpty && data[0] == 0x67;
+  }
+
+  /// Open a security-access level, computing the key from the seed.
+  ///
+  /// VAG modules use several seed/key algorithms and some are vehicle
+  /// specific, so the mapping is supplied by the caller. Returns true when
+  /// access is granted, including when the module answers with an all-zero
+  /// seed because the level is already unlocked.
+  Future<bool> securityAccess(
+    List<int> Function(List<int> seed) keyFor, {
+    int level = 0x01,
+  }) async {
+    final seed = await requestSeed(level);
+    if (seed.isEmpty || seed.every((b) => b == 0)) return true;
+    return sendKey(keyFor(seed), level);
   }
 
   /// Best-effort DID read: returns null on any error (negative response or

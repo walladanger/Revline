@@ -161,6 +161,7 @@ class VehicleRepository extends ChangeNotifier {
     scanDone = 0;
     scanTotal = vagScanAddresses().length;
     scanStatus = 'Starting…';
+    _event('module scan start');
     notifyListeners();
     final sw = Stopwatch()..start();
     _mods.info('module scan: $scanTotal addresses');
@@ -181,10 +182,13 @@ class VehicleRepository extends ChangeNotifier {
       }
       moduleScanAt = DateTime.now();
       _snap(SnapKind.modules, encodeModules(moduleScan!));
-      _mods.info('module scan: ${moduleScan!.where((r) => r.present).length} found in '
+      final found = moduleScan!.where((r) => r.present).length;
+      _event('module scan done: $found/${moduleScan!.length} found');
+      _mods.info('module scan: $found found in '
           '${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
     } catch (e, st) {
       scanError = 'Scan failed: $e';
+      _event('module scan failed: $e');
       _mods.warning('module scan failed', e, st);
     } finally {
       scanningModules = false;
@@ -471,6 +475,7 @@ class VehicleRepository extends ChangeNotifier {
     moduleScanAt = null;
     identityRead = false;
     _spec = spec;
+    _event('connect ${spec.label}${spec.isDongle ? ' (dongle)' : ''}');
     reconnects = 0;
     reconnectAttempt = 0;
     droppedAt = null;
@@ -602,11 +607,19 @@ class VehicleRepository extends ChangeNotifier {
     try {
       await client.connect();
       _step('Finding supported sensors…');
-      client.supportedPids = await client.discoverSupportedPids();
+      // Sensor discovery needs the ignition on and a car that answers generic
+      // OBD-II. The dongle already ACKed SetProtocol, which proves it is alive,
+      // so a failure here must not be reported as a failed connection.
+      try {
+        client.supportedPids = await client.discoverSupportedPids();
+      } catch (_) {
+        client.supportedPids = {};
+      }
       if (gen != _gen) return;
       _dongleClient = client;
       state = ConnState.connected;
       status = 'Connected (native dongle)';
+      _event('connected (native dongle)');
       _conn.info('connected to the native dongle in $_connSecs s, ${client.supportedPids.length} sensors');
       if (isReconnect) {
         reconnects++;
@@ -630,6 +643,7 @@ class VehicleRepository extends ChangeNotifier {
       state = ConnState.failed;
       error = _friendly(e);
       status = 'Connection failed';
+      _event('connect failed: ${_friendly(e)}');
       _conn.warning('failed after $_connSecs s: $error ($e)', null, st);
       notifyListeners();
     }
@@ -1097,7 +1111,56 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   /// A marker row with no values (link lost, reconnected …).
-  void _logEvent(String event) => _writeLogRow(event: event);
+  void _logEvent(String event) {
+    _event(event);
+    _writeLogRow(event: event);
+  }
+
+  // ── always-on diagnostics log ──
+  final _events = <String>[];
+  static const _maxEvents = 300;
+
+  void _event(String message) {
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    _events.add('${two(n.hour)}:${two(n.minute)}:${two(n.second)}  $message');
+    if (_events.length > _maxEvents) {
+      _events.removeRange(0, _events.length - _maxEvents);
+    }
+  }
+
+  /// A copyable snapshot of connection + scan state and the recent event log.
+  String diagnosticsReport() {
+    final b = StringBuffer('Revline diagnostics\n');
+    b.writeln('captured: ${DateTime.now()}');
+    b.writeln('state: ${state.name}');
+    b.writeln('status: $status');
+    if (error != null) b.writeln('error: $error');
+    b.writeln('transport: ${transportKind?.name ?? 'none'}');
+    b.writeln('dongle: ${isDongle ? 'yes' : 'no'}');
+    b.writeln('adapter: ${adapterName.isEmpty ? '-' : adapterName}');
+    if (info != null) {
+      b.writeln('protocol: ${info!.protocolText}');
+      b.writeln('firmware: ${info!.version}');
+    }
+    b.writeln('vin: ${vin ?? '-'}');
+    final ms = moduleScan;
+    if (ms != null) {
+      final found = ms.where((r) => r.present).length;
+      b.writeln('module scan: $found/${ms.length} found');
+      for (final r in ms) {
+        b.writeln('  ${r.module.address.padLeft(2, '0')} ${r.module.name}: '
+            '${r.present ? 'part ${r.partNumber ?? '?'}' : 'no answer'}');
+      }
+    } else {
+      b.writeln('module scan: not run');
+    }
+    b.writeln('events:');
+    for (final e in _events) {
+      b.writeln('  $e');
+    }
+    return b.toString();
+  }
 
   /// Stop recording; returns the CSV path ([sessionPath] has the drive file).
   Future<String?> stopLog() async {
