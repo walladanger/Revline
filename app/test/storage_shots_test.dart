@@ -81,7 +81,7 @@ LogLine _line(int s, Level level, String area, String msg) {
 }
 
 final _lines = [
-  _line(1, Level.INFO, 'app', 'start: Revline 0.1.15'),
+  _line(1, Level.INFO, 'app', 'start: Revline 0.1.16'),
   _line(1, Level.FINE, 'app', 'start: preferences (+38 ms)'),
   _line(1, Level.FINE, 'storage', 'data folder ready (+112 ms)'),
   _line(2, Level.INFO, 'connect', 'connect: vLinker MC+'),
