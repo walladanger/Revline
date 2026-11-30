@@ -159,6 +159,21 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('studio night screens', (tester) async {
+    final r = await boot(tester, const Size(1280, 820));
+    final (settings, vehicle, _) = r;
+    settings.setPreset(Presets.studioNight);
+    for (final s in ['Live', 'Codes', 'Vehicle', 'Care', 'Settings']) {
+      await go(tester, s);
+    }
+    for (final s in ['Live', 'Codes', 'Vehicle', 'Care', 'Settings']) {
+      await go(tester, s);
+      await expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/studio_night_${s.toLowerCase()}.png'));
+    }
+    await tester.runAsync(() => vehicle.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('vw packs screens', (tester) async {
     final (settings, vehicle, _) = await boot(tester, const Size(1280, 820));
     settings.setPreset(Presets.studio);
