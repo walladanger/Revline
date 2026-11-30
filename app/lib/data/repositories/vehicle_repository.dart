@@ -406,6 +406,11 @@ class VehicleRepository extends ChangeNotifier {
   final traffic = <TrafficEntry>[];
   StreamSubscription<TrafficEntry>? _trafficSub;
 
+  /// Raw capture session: `> command` then the reply, line by line, in the
+  /// format `capture_to_procedure.py` reads. Manual commands only.
+  final _transcript = StringBuffer();
+  String get transcript => _transcript.toString();
+
   // ── logging: one drive = one CSV (display units) + one .revline session (metric) ──
   LogSink? _log;
   String? logPath;
@@ -429,6 +434,9 @@ class VehicleRepository extends ChangeNotifier {
 
   /// Where the recording CSV goes (the data folder's csv/). Default: Documents/Revline/logs.
   Future<String> Function()? csvDir;
+
+  /// Where the terminal transcript goes (the data folder's terminal/).
+  Future<String> Function()? terminalDir;
 
   /// A new recording file that can't be opened: reports the error and returns the
   /// folder to open it in instead (`DataFolder.fallbackFor`). Null = the error stands.
@@ -984,11 +992,57 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<String> sendRaw(String cmd) async {
-    if (_dongleClient != null) return '(binary dongle has no AT terminal)';
+    final up = cmd.trim().toUpperCase();
+    _transcript.write('> $up\n');
+    if (_dongleClient != null) {
+      _transcript.write('(binary dongle has no AT terminal)\n');
+      return '(binary dongle has no AT terminal)';
+    }
     final c = _client;
-    if (c == null) return '(not connected)';
-    _conn.fine(() => 'terminal: ${cmd.trim().toUpperCase()}');
-    return c.session.sendRaw(cmd.trim().toUpperCase(), timeout: const Duration(seconds: 6));
+    if (c == null) {
+      _transcript.write('(not connected)\n');
+      return '(not connected)';
+    }
+    _conn.fine(() => 'terminal: $up');
+    final resp = await c.session.sendRaw(up, timeout: const Duration(seconds: 6));
+    final body = resp.trimRight();
+    if (body.isNotEmpty) _transcript.write('$body\n');
+    return resp;
+  }
+
+  /// Clears the capture buffer (the on-screen traffic is untouched).
+  void clearTranscript() {
+    _transcript.clear();
+    notifyListeners();
+  }
+
+  /// Writes the capture buffer to `terminal-<stamp>.txt` in the terminal folder
+  /// and returns the path (null when nothing was captured).
+  Future<String?> saveTranscript() async {
+    final text = _transcript.toString();
+    if (text.trim().isEmpty) return null;
+    final dir = terminalDir;
+    final name = 'terminal-${_transcriptStamp(DateTime.now())}.txt';
+    final sink = createLineSink();
+    String path;
+    try {
+      path = await sink.open('${await (dir?.call() ?? defaultDrivesDir())}$pathSeparator$name');
+    } catch (e) {
+      final retry = onWriteFailure;
+      if (retry == null) rethrow;
+      path = await sink.open('${await retry(DataKind.terminal, e)}$pathSeparator$name');
+    }
+    // One line per transcript line (the buffer already holds the newlines).
+    for (final l in text.split('\n')) {
+      sink.line(l);
+    }
+    await sink.close();
+    return path;
+  }
+
+  static String _transcriptStamp(DateTime t) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}${two(t.second)}';
   }
 
   // ── recording ──

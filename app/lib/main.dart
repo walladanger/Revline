@@ -79,6 +79,7 @@ Future<void> _run() async {
   final vehicle = VehicleRepository()
     ..drivesDir = drives.dir
     ..csvDir = (() => folder.ensure(DataKind.csv))
+    ..terminalDir = (() => folder.ensure(DataKind.terminal))
     ..onDrivenKm = (km) {
       if (settings.autoOdometer) care.addDrivenKm(km);
     }

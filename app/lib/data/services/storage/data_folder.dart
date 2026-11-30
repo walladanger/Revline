@@ -19,7 +19,8 @@ enum DataKind {
   csv,
   debug,
   exports,
-  packs;
+  packs,
+  terminal;
 
   /// The subfolder's name.
   String get folder => name;
