@@ -78,7 +78,7 @@ class _LiveViewState extends State<LiveView> {
             'Revline keeps checking and starts as soon as the car replies.'
             '${v.voltage == null ? '' : '\n\nBattery ${v.voltage!.toStringAsFixed(1)} V'}',
         action: OutlinedButton.icon(
-          onPressed: () => v.disconnect(),
+          onPressed: () => v.disconnect(reason: DisconnectBy.waitingScreen),
           icon: const Icon(Icons.close_rounded),
           label: const Text('Disconnect'),
         ),

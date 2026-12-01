@@ -7,6 +7,7 @@ import 'package:obd_core/obd_core.dart';
 
 import '../../ui/core/units.dart';
 import '../../version.dart';
+import '../models/terminal_traffic.dart';
 import '../services/drives/drive_io.dart';
 import '../services/log/debug_log.dart';
 import '../services/platform/io_bits.dart';
@@ -29,6 +30,23 @@ class TransportSpec {
   final bool isDongle;
 }
 
+/// Why [VehicleRepository.disconnect] was called, as written to the debug log
+/// and the diagnostics events. Every caller passes one, so a disconnect in a
+/// log always says who asked for it.
+abstract final class DisconnectBy {
+  /// The Disconnect button or ✕ in the top bar.
+  static const topBar = 'Disconnect tapped (top bar)';
+
+  /// The Disconnect button on Live while waiting for the car.
+  static const waitingScreen = 'Disconnect tapped (waiting for the car)';
+
+  /// A caller that didn't say (tests, future code paths).
+  static const unspecified = 'requested';
+
+  /// [VehicleRepository.connect] closing the old connection first.
+  static String newConnection(String label) => 'new connection to $label';
+}
+
 /// Single source of truth for the car connection, live data, codes, logging.
 class VehicleRepository extends ChangeNotifier {
   VehicleRepository();
@@ -40,6 +58,7 @@ class VehicleRepository extends ChangeNotifier {
   static final _codesLog = RevLog.of('codes');
   static final _mods = RevLog.of('modules');
   static final _svc = RevLog.of('service');
+  static final _term = RevLog.of('terminal');
 
   /// Since the current connect (or reconnect) began.
   final _connSw = Stopwatch();
@@ -469,7 +488,7 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<void> connect(TransportSpec spec) async {
-    await disconnect(keepError: false);
+    await disconnect(keepError: false, reason: DisconnectBy.newConnection(spec.label));
     // A new connection may be a different car: forget the last one's identity
     // and codes (they stay readable after a disconnect until now).
     vin = null;
@@ -482,6 +501,10 @@ class VehicleRepository extends ChangeNotifier {
     moduleScan = null;
     moduleScanAt = null;
     identityRead = false;
+    // The adapter may be a different one too: its protocol and firmware
+    // mustn't show against the new one if this connect fails.
+    info = null;
+    _lastKind = null;
     _spec = spec;
     _event('connect ${spec.label}${spec.isDongle ? ' (dongle)' : ''}');
     reconnects = 0;
@@ -510,7 +533,8 @@ class VehicleRepository extends ChangeNotifier {
     final client = ObdClient(spec.create());
     _trafficSub = client.session.traffic.listen((e) {
       traffic.add(e);
-      if (traffic.length > 600) traffic.removeRange(0, traffic.length - 500);
+      // Polling fills the buffer in seconds; typed commands must outlive it.
+      trimTraffic(traffic);
     });
     try {
       await client.transport.connect();
@@ -520,6 +544,7 @@ class VehicleRepository extends ChangeNotifier {
       if (!info!.carConnected) {
         // The adapter is fine; the car is asleep. Not a failure any more.
         _client = client;
+        _lastKind = client.transport.kind;
         voltage = info?.voltage;
         state = ConnState.waitingForCar;
         status = 'Adapter connected · turn the ignition on';
@@ -572,6 +597,7 @@ class VehicleRepository extends ChangeNotifier {
   void _carUp(ObdClient client, int gen, {required bool readIdentity}) {
     info = client.session.info;
     voltage = info?.voltage ?? voltage;
+    _lastKind = client.transport.kind;
     state = ConnState.connected;
     status = info?.protocolText.replaceFirst('AUTO, ', '') ?? 'Connected';
     _event('connected: ${info?.protocolText ?? ''}');
@@ -595,6 +621,7 @@ class VehicleRepository extends ChangeNotifier {
       } on ElmException catch (_) {
         if (client.session.consecutiveTimeouts >= 3) {
           _cycleRunning = false;
+          _dropReason = 'the adapter stopped answering while waiting for the car (3 timeouts in a row)';
           unawaited(client.transport.disconnect()); // → _onDropped → reconnect loop
           return;
         }
@@ -627,6 +654,7 @@ class VehicleRepository extends ChangeNotifier {
       }
       if (gen != _gen) return;
       _dongleClient = client;
+      _lastKind = client.transport.kind;
       state = ConnState.connected;
       status = 'Connected (native dongle)';
       _event('connected (native dongle)');
@@ -673,14 +701,22 @@ class VehicleRepository extends ChangeNotifier {
     return s.replaceFirst('Exception: ', '').replaceFirst('Bad state: ', '');
   }
 
+  /// Set just before Revline closes a link it gave up on, so [_onDropped]
+  /// can say why; null means the adapter side closed it.
+  String? _dropReason;
+
   void _onDropped(int gen) {
     if (gen != _gen || (state != ConnState.connected && state != ConnState.waitingForCar)) return;
+    final why = _dropReason ?? 'the adapter connection closed (out of range, powered off, or the system dropped it)';
+    _dropReason = null;
     _client = null;
     _dongleClient = null;
     droppedAt = DateTime.now();
     reconnectAttempt = 0;
-    _conn.warning('link lost');
-    _logEvent('link lost');
+    _conn.warning('link lost: $why');
+    _event('link lost: $why');
+    // The drive file keeps the plain marker (the viewer labels it).
+    _writeLogRow(event: 'link lost');
     _scheduleReconnect(gen);
   }
 
@@ -710,8 +746,14 @@ class VehicleRepository extends ChangeNotifier {
     });
   }
 
-  Future<void> disconnect({bool keepError = true}) async {
-    if (state != ConnState.idle) _conn.info('disconnect (was ${state.name})');
+  /// Close the connection (and the recording, if one is running). [reason]
+  /// says who asked; see [DisconnectBy].
+  Future<void> disconnect({bool keepError = true, String reason = DisconnectBy.unspecified}) async {
+    if (state != ConnState.idle) {
+      _conn.info('disconnect (was ${state.name}): $reason${logging ? ', recording stops' : ''}');
+      _event('disconnect: $reason');
+    }
+    _dropReason = null;
     _gen++;
     final c = _client;
     final d = _dongleClient;
@@ -847,6 +889,7 @@ class VehicleRepository extends ChangeNotifier {
         // The dongle client skips unanswered PIDs instead of throwing, so a
         // dongle that stays connected over BLE but went silent shows up here.
         if (dongle != null && dongle.session.consecutiveTimeouts >= 3) {
+          _dropReason = 'the dongle stopped answering (3 timeouts in a row)';
           await dongle.transport.disconnect(); // → _onDropped → reconnect loop
           break;
         }
@@ -855,6 +898,7 @@ class VehicleRepository extends ChangeNotifier {
         _conn.finer(() => 'cycle $cycle: $e');
         if (elm != null && elm.session.consecutiveTimeouts >= 3) {
           _conn.info('3 timeouts in a row: closing the link');
+          _dropReason = 'the adapter stopped answering live data (3 timeouts in a row)';
           await elm.transport.disconnect();
           break;
         }
@@ -1003,10 +1047,16 @@ class VehicleRepository extends ChangeNotifier {
       _transcript.write('(not connected)\n');
       return '(not connected)';
     }
-    _conn.fine(() => 'terminal: $up');
-    final resp = await c.session.sendRaw(up, timeout: const Duration(seconds: 6));
+    final polling = isConnected;
+    final sw = Stopwatch()..start();
+    final resp = await c.session.sendRaw(up, timeout: const Duration(seconds: 6), manual: true);
     final body = resp.trimRight();
     if (body.isNotEmpty) _transcript.write('$body\n');
+    // Typed commands are few and can change the adapter under live data, so
+    // they're logged at Basic (the reply's bytes only at Verbose, via `elm`).
+    final summary = terminalReplySummary(up, body);
+    _term.info('$up → $summary, ${sw.elapsedMilliseconds} ms${polling ? ' (live data running)' : ''}');
+    _event('terminal: $up → $summary');
     return resp;
   }
 
@@ -1083,6 +1133,7 @@ class VehicleRepository extends ChangeNotifier {
     _rows = 0;
     _log = sink;
     _rec.info('start: ${pids.length} channels → $logPath + ${sessionPath ?? '(no drive file: $sessionError)'}');
+    _event('recording started: ${pids.length} channels');
     notifyListeners();
   }
 
@@ -1173,47 +1224,76 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   // ── always-on diagnostics log ──
-  final _events = <String>[];
+  final _events = <(DateTime, String)>[];
   static const _maxEvents = 300;
 
+  /// Link type of the last connection, kept after a disconnect so the
+  /// diagnostics can say what the last session used.
+  TransportKind? _lastKind;
+
   void _event(String message) {
-    final n = DateTime.now();
-    String two(int v) => v.toString().padLeft(2, '0');
-    _events.add('${two(n.hour)}:${two(n.minute)}:${two(n.second)}  $message');
+    _events.add((DateTime.now(), message));
     if (_events.length > _maxEvents) {
       _events.removeRange(0, _events.length - _maxEvents);
     }
   }
 
+  static String _two(int v) => v.toString().padLeft(2, '0');
+
+  /// `HH:MM:SS` for today, `MM-DD HH:MM:SS` for an earlier day.
+  static String _eventTime(DateTime t, DateTime now) {
+    final hms = '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
+    final today = t.year == now.year && t.month == now.month && t.day == now.day;
+    return today ? hms : '${_two(t.month)}-${_two(t.day)} $hms';
+  }
+
   /// A copyable snapshot of connection + scan state and the recent event log.
+  ///
+  /// While nothing is connected, what is known about the last connection
+  /// (adapter, protocol, firmware, VIN, module scan) is grouped under
+  /// "last session", so it doesn't read as live.
   String diagnosticsReport() {
+    final now = DateTime.now();
     final b = StringBuffer('Revline diagnostics\n');
-    b.writeln('captured: ${DateTime.now()}');
+    b.writeln('app: Revline $appVersion (${kIsWeb ? 'web' : defaultTargetPlatform.name})');
+    b.writeln('captured: ${now.year}-${_two(now.month)}-${_two(now.day)} ${_eventTime(now, now)}');
     b.writeln('state: ${state.name}');
     b.writeln('status: $status');
     if (error != null) b.writeln('error: $error');
-    b.writeln('transport: ${transportKind?.name ?? 'none'}');
-    b.writeln('dongle: ${isDongle ? 'yes' : 'no'}');
-    b.writeln('adapter: ${adapterName.isEmpty ? '-' : adapterName}');
-    if (info != null) {
-      b.writeln('protocol: ${info!.protocolText}');
-      b.writeln('firmware: ${info!.version}');
+    final live = state != ConnState.idle && state != ConnState.failed;
+    final spec = _spec;
+    var pad = '';
+    if (live) {
+      b.writeln('transport: ${(transportKind ?? _lastKind)?.name ?? 'none'}');
+    } else {
+      b.writeln('transport: none');
+      if (spec != null) {
+        b.writeln('last session (not connected now):');
+        pad = '  ';
+        b.writeln('${pad}link: ${_lastKind?.name ?? '-'}');
+      }
     }
-    b.writeln('vin: ${vin ?? '-'}');
+    b.writeln('${pad}dongle: ${(spec?.isDongle ?? false) ? 'yes' : 'no'}');
+    b.writeln('${pad}adapter: ${adapterName.isEmpty ? '-' : adapterName}');
+    if (info != null) {
+      b.writeln('${pad}protocol: ${info!.protocolText}');
+      b.writeln('${pad}firmware: ${info!.version}');
+    }
+    b.writeln('${pad}vin: ${vin ?? '-'}');
     final ms = moduleScan;
     if (ms != null) {
       final found = ms.where((r) => r.present).length;
-      b.writeln('module scan: $found/${ms.length} found');
+      b.writeln('${pad}module scan: $found/${ms.length} found');
       for (final r in ms) {
-        b.writeln('  ${r.module.address.padLeft(2, '0')} ${r.module.name}: '
+        b.writeln('$pad  ${r.module.address.padLeft(2, '0')} ${r.module.name}: '
             '${r.present ? 'part ${r.partNumber ?? '?'}' : 'no answer'}');
       }
     } else {
-      b.writeln('module scan: not run');
+      b.writeln('${pad}module scan: not run');
     }
     b.writeln('events:');
-    for (final e in _events) {
-      b.writeln('  $e');
+    for (final (t, e) in _events) {
+      b.writeln('  ${_eventTime(t, now)}  $e');
     }
     return b.toString();
   }
@@ -1222,7 +1302,10 @@ class VehicleRepository extends ChangeNotifier {
   Future<String?> stopLog() async {
     final sink = _log;
     final t = _logSeconds;
-    if (sink != null) _rec.info('stop: $_rows rows in ${t.toStringAsFixed(1)} s');
+    if (sink != null) {
+      _rec.info('stop: $_rows rows in ${t.toStringAsFixed(1)} s');
+      _event('recording stopped: $_rows rows in ${t.toStringAsFixed(1)} s');
+    }
     _log = null;
     _logPids = [];
     final path = await sink?.close();

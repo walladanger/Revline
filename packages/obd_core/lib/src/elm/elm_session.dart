@@ -12,10 +12,14 @@ final _log = RevLog.of('elm');
 enum TrafficDir { tx, rx, info, error }
 
 class TrafficEntry {
-  TrafficEntry(this.dir, this.text) : at = DateTime.now();
+  TrafficEntry(this.dir, this.text, {this.manual = false}) : at = DateTime.now();
   final TrafficDir dir;
   final String text;
   final DateTime at;
+
+  /// Sent by the person at the terminal (or its reply / timeout), not by
+  /// Revline itself. The console never hides these.
+  final bool manual;
 }
 
 /// What we learned about the adapter + car during [ElmSession.initialize].
@@ -184,18 +188,19 @@ class ElmSession {
 
   /// Send [cmd] and return the cleaned response lines.
   /// Throws [ElmException] for adapter error responses and timeouts.
-  Future<List<String>> send(String cmd, {Duration? timeout, bool checkErrors = true}) {
+  /// [manual] tags the traffic as typed by a person (see [TrafficEntry.manual]).
+  Future<List<String>> send(String cmd, {Duration? timeout, bool checkErrors = true, bool manual = false}) {
     final result = Completer<List<String>>();
     _chain = _chain.then((_) async {
       try {
         if (_resetPending) await _reapply();
         final t = timeout ?? defaultTimeout;
-        var raw = await _exec(cmd, t);
+        var raw = await _exec(cmd, t, manual: manual);
         if (_noticeReset(cmd, raw)) {
           await _reapply();
           // The answer may be laid out with the adapter's defaults (echo,
           // no headers); ask again now that the settings are back.
-          if (!cmd.toUpperCase().startsWith('AT')) raw = await _exec(cmd, t);
+          if (!cmd.toUpperCase().startsWith('AT')) raw = await _exec(cmd, t, manual: manual);
         }
         final lines = cleanLines(raw, echo: cmd);
         if (checkErrors) throwIfError(lines, cmd);
@@ -208,17 +213,18 @@ class ElmSession {
     return result.future;
   }
 
-  /// Raw text for the terminal: never throws on adapter errors.
-  Future<String> sendRaw(String cmd, {Duration? timeout}) async {
+  /// Raw text for the terminal: never throws on adapter errors. The terminal
+  /// passes [manual] so its traffic can be told apart from Revline's own.
+  Future<String> sendRaw(String cmd, {Duration? timeout, bool manual = false}) async {
     try {
-      final lines = await send(cmd, timeout: timeout, checkErrors: false);
+      final lines = await send(cmd, timeout: timeout, checkErrors: false, manual: manual);
       return lines.join('\n');
     } on ElmException catch (e) {
       return e.kind == ElmErrorKind.timeout ? '(timeout)' : e.raw;
     }
   }
 
-  Future<String> _exec(String cmd, Duration timeout) async {
+  Future<String> _exec(String cmd, Duration timeout, {bool manual = false}) async {
     if (!transport.isConnected) {
       throw ElmException(ElmErrorKind.timeout, cmd, 'not connected');
     }
@@ -230,7 +236,7 @@ class ElmSession {
     w.future.ignore();
     _idle = timeout;
     _sawSearching = false;
-    _traffic.add(TrafficEntry(TrafficDir.tx, cmd));
+    _traffic.add(TrafficEntry(TrafficDir.tx, cmd, manual: manual));
     final sw = Stopwatch()..start();
     _log.finest(() => 'TX $cmd');
     try {
@@ -241,7 +247,7 @@ class ElmSession {
       if (identical(_waiting, w)) _waiting = null;
       consecutiveTimeouts++;
       _log.warning('write failed on $cmd: $e');
-      _traffic.add(TrafficEntry(TrafficDir.error, 'write failed: $e'));
+      _traffic.add(TrafficEntry(TrafficDir.error, 'write failed: $e', manual: manual));
       throw ElmException(ElmErrorKind.timeout, cmd, 'link closed');
     }
     if (!w.isCompleted) _armIdle(w);
@@ -257,12 +263,12 @@ class ElmSession {
         return body.isEmpty ? 'RX $cmd ($ms ms)' : 'RX $cmd ($ms ms)\n$body';
       });
       final shown = text.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
-      if (shown.isNotEmpty) _traffic.add(TrafficEntry(TrafficDir.rx, shown));
+      if (shown.isNotEmpty) _traffic.add(TrafficEntry(TrafficDir.rx, shown, manual: manual));
       return text;
     } on TimeoutException {
       consecutiveTimeouts++;
       _log.fine('timeout after ${sw.elapsedMilliseconds} ms (idle ${_idle.inMilliseconds} ms) on $cmd');
-      _traffic.add(TrafficEntry(TrafficDir.error, 'timeout: $cmd'));
+      _traffic.add(TrafficEntry(TrafficDir.error, 'timeout: $cmd', manual: manual));
       throw ElmException(ElmErrorKind.timeout, cmd);
     } finally {
       hard.cancel();
