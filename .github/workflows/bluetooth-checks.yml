@@ -7,10 +7,13 @@ on:
       - '.github/workflows/bluetooth-checks.yml'
 permissions:
   contents: read
+concurrency:
+  group: bluetooth-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
-  test:
+  core:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -21,9 +24,24 @@ jobs:
       - name: Core regression tests
         working-directory: packages/obd_core
         run: dart pub get && dart test
-      - name: App analysis and regression tests
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: App analysis
         working-directory: app
         run: |
           flutter pub get
           flutter analyze
-          flutter test --exclude-tags shots
+      - name: Connection regression tests
+        working-directory: app
+        run: flutter test test/ble_transport_test.dart test/bluetooth_connection_test.dart --timeout 30s
+      - name: Full app regression suite
+        working-directory: app
+        run: flutter test --exclude-tags shots
