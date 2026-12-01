@@ -833,20 +833,24 @@ class VehicleRepository extends ChangeNotifier {
     final pending = _pendingTransport;
     final pendingFinished = _pendingFinished;
     _pendingFinished = null;
-    if (pendingFinished != null) {
-      // Cancel returns promptly; the next attempt waits until late callbacks and
-      // disconnects from this attempt can no longer close the same radio id.
-      _retiringConnections = Future.wait<void>([_retiringConnections, pendingFinished]).then((_) {});
-    }
     final trafficSub = _trafficSub;
     _pendingTransport = null;
     _trafficSub = null;
     _client = null;
     _dongleClient = null;
-    await trafficSub?.cancel();
-    if (pending != null) await _closeConnection(pending.disconnect);
-    if (c != null) await _closeConnection(c.disconnect);
-    if (d != null) await _closeConnection(d.disconnect);
+    Future<void> close() async {
+      if (trafficSub != null) await _closeConnection(trafficSub.cancel);
+      if (pending != null) await _closeConnection(pending.disconnect);
+      if (c != null) await _closeConnection(c.disconnect);
+      if (d != null) await _closeConnection(d.disconnect);
+    }
+    final closing = close();
+    // Register active closes before yielding too: a second Disconnect/Connect
+    // must not lose sight of a socket that is still closing by device id.
+    _retiringConnections = Future.wait<void>([
+      _retiringConnections, closing, if (pendingFinished != null) pendingFinished,
+    ]).then((_) {});
+    await closing;
     if (gen != _gen) return;
     if (logging) await stopLog();
     if (gen != _gen) return;

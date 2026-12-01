@@ -144,6 +144,31 @@ void main() {
     expect(attempts, 3);
   });
 
+  test('replacement waits for an already connected radio to finish closing', () async {
+    final repo = VehicleRepository();
+    final old = SlowActiveTransport();
+    addTearDown(() async {
+      if (!old.releaseClose.isCompleted) old.releaseClose.complete();
+      await repo.disconnect();
+    });
+    await repo.connect(TransportSpec('Same radio', () => old));
+    final closing = repo.disconnect();
+    await old.closeStarted.future;
+    var replacementCreated = false;
+    final replacing = repo.connect(TransportSpec('Same radio', () {
+      replacementCreated = true;
+      return DemoTransport(latency: const Duration(milliseconds: 1));
+    }));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(replacementCreated, isFalse);
+    old.releaseClose.complete();
+    await closing;
+    await replacing;
+    expect(replacementCreated, isTrue);
+    expect(repo.state, ConnState.connected);
+    expect(old.isConnected, isFalse);
+  });
+
   test('a failed selection preserves the last successful adapter', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -188,6 +213,21 @@ class SlowFailedTransport extends DelayedTransport {
   final releaseClose = Completer<void>();
   @override
   Future<void> connect() async => throw StateError('Radio refused connection');
+  @override
+  Future<void> disconnect() async {
+    if (!closeStarted.isCompleted) closeStarted.complete();
+    await releaseClose.future;
+    await super.disconnect();
+  }
+}
+
+
+class SlowActiveTransport extends DelayedTransport {
+  SlowActiveTransport() : super(DemoTransport(latency: const Duration(milliseconds: 1))) {
+    release.complete();
+  }
+  final closeStarted = Completer<void>();
+  final releaseClose = Completer<void>();
   @override
   Future<void> disconnect() async {
     if (!closeStarted.isCompleted) closeStarted.complete();
