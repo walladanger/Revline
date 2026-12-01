@@ -135,8 +135,17 @@ class ObdClient {
         try {
           absorb(await session.request(req));
         } on ElmException catch (e) {
-          if (e.isBenign) continue;
-          rethrow;
+          // Some adapters silently ignore a multi-PID request even though
+          // individual PIDs work. Retry those PIDs below in this same cycle;
+          // repeating the batch would make polling close a healthy link after
+          // three timeouts. A truly dead link still fails the single request.
+          if (!transport.isConnected ||
+              (!e.isBenign && e.kind != ElmErrorKind.timeout && e.kind != ElmErrorKind.unknownCommand)) {
+            rethrow;
+          }
+          _multiPidOk = false;
+          _log.info('multi-PID request $req failed (${e.kind.name}); switching to single PIDs');
+          break;
         }
       }
       // If batching silently returned only the first PID, switch it off.
@@ -296,3 +305,4 @@ class ObdClient {
     return FreezeFrame(trigger, values);
   }
 }
+
