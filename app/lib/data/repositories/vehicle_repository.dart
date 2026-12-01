@@ -20,7 +20,7 @@ enum ConnState { idle, connecting, waitingForCar, connected, reconnecting, faile
 
 /// How to (re)create a transport; kept so we can reconnect after a drop.
 class TransportSpec {
-  TransportSpec(this.label, this.create, {this.forceProtocol, this.isDongle = false});
+  TransportSpec(this.label, this.create, {this.forceProtocol, this.isDongle = false, this.onAdapterReady});
   final String label;
   final ObdTransport Function() create;
   final ObdProtocol? forceProtocol;
@@ -28,6 +28,9 @@ class TransportSpec {
   /// True for the native binary-framed dongle, which needs a [DongleClient]
   /// instead of an ELM327 [ObdClient].
   final bool isDongle;
+
+  /// Persist preferences only after the adapter has answered its handshake.
+  final Future<void> Function(bool Function() isCurrent)? onAdapterReady;
 }
 
 /// Why [VehicleRepository.disconnect] was called, as written to the debug log
@@ -78,6 +81,9 @@ class VehicleRepository extends ChangeNotifier {
   String? error;
   ObdClient? _client;
   DongleClient? _dongleClient;
+  ObdTransport? _pendingTransport;
+  Future<void>? _pendingFinished;
+  Future<void> _retiringConnections = Future.value();
   TransportSpec? _spec;
   AdapterInfo? info;
   int _gen = 0;
@@ -488,7 +494,9 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<void> connect(TransportSpec spec) async {
+    final closingGen = _gen + 1;
     await disconnect(keepError: false, reason: DisconnectBy.newConnection(spec.label));
+    if (_gen != closingGen) return;
     // A new connection may be a different car: forget the last one's identity
     // and codes (they stay readable after a disconnect until now).
     vin = null;
@@ -526,24 +534,47 @@ class VehicleRepository extends ChangeNotifier {
     error = null;
     _step(isReconnect ? 'Reconnecting to ${spec.label}…' : 'Connecting to ${spec.label}…');
     await _trafficSub?.cancel();
+    await _retiringConnections;
+    if (gen != _gen) return;
     if (spec.isDongle) {
       await _openDongle(spec, gen, isReconnect);
       return;
     }
     final client = ObdClient(spec.create());
-    _trafficSub = client.session.traffic.listen((e) {
+    _pendingTransport = client.transport;
+    final finished = Completer<void>();
+    _pendingFinished = finished.future;
+    var adopted = false;
+    var cleanedUp = false;
+    final trafficSub = client.session.traffic.listen((e) {
+      if (gen != _gen) return;
       traffic.add(e);
       // Polling fills the buffer in seconds; typed commands must outlive it.
       trimTraffic(traffic);
     });
+    _trafficSub = trafficSub;
+    Future<void> cleanup() async {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      await _closeConnection(trafficSub.cancel);
+      await _closeConnection(client.disconnect);
+      if (identical(_trafficSub, trafficSub)) _trafficSub = null;
+    }
     try {
       await client.transport.connect();
-      _step('Initialising adapter…');
-      info = await client.session.initialize(forceProtocol: spec.forceProtocol);
       if (gen != _gen) return;
+      _step('Initialising adapter…');
+      if (gen != _gen) return;
+      final adapterInfo = await client.session.initialize(forceProtocol: spec.forceProtocol);
+      if (gen != _gen) return;
+      await _rememberAdapter(spec, gen);
+      if (gen != _gen) return;
+      info = adapterInfo;
       if (!info!.carConnected) {
         // The adapter is fine; the car is asleep. Not a failure any more.
         _client = client;
+        adopted = true;
+        _pendingTransport = null;
         _lastKind = client.transport.kind;
         voltage = info?.voltage;
         state = ConnState.waitingForCar;
@@ -557,17 +588,18 @@ class VehicleRepository extends ChangeNotifier {
         return;
       }
       _step('Finding supported sensors…');
+      if (gen != _gen) return;
       client.supportedPids = await client.discoverSupportedPids();
       if (gen != _gen) return;
       _client = client;
+      adopted = true;
+      _pendingTransport = null;
       _carUp(client, gen, readIdentity: !isReconnect);
       _countReconnect(isReconnect);
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
     } catch (e, st) {
-      try {
-        await client.transport.disconnect();
-      } catch (_) {}
+      await cleanup();
       if (gen != _gen) return;
       if (isReconnect) {
         _conn.info('reconnect attempt $reconnectAttempt failed after $_connSecs s: $e');
@@ -580,6 +612,28 @@ class VehicleRepository extends ChangeNotifier {
       _event('connect failed: ${_friendly(e)}');
       _conn.warning('failed after $_connSecs s: $error ($e)', null, st);
       notifyListeners();
+    } finally {
+      if (!adopted) await cleanup();
+      if (identical(_pendingTransport, client.transport)) _pendingTransport = null;
+      if (identical(_pendingFinished, finished.future)) _pendingFinished = null;
+      finished.complete();
+    }
+  }
+
+  Future<void> _closeConnection(Future<void> Function() close) async {
+    try {
+      await close();
+    } catch (e) {
+      _conn.fine('connection cleanup: $e');
+    }
+  }
+
+  Future<void> _rememberAdapter(TransportSpec spec, int gen) async {
+    try {
+      await spec.onAdapterReady?.call(() => gen == _gen && (_pendingTransport?.isConnected ?? false));
+    } catch (e) {
+      // A preferences write must not turn a working adapter into a failed link.
+      _conn.warning('could not save adapter preferences: $e');
     }
   }
 
@@ -641,9 +695,23 @@ class VehicleRepository extends ChangeNotifier {
 
   Future<void> _openDongle(TransportSpec spec, int gen, bool isReconnect) async {
     final client = DongleClient(spec.create());
+    _pendingTransport = client.transport;
+    final finished = Completer<void>();
+    _pendingFinished = finished.future;
+    var adopted = false;
+    var cleanedUp = false;
+    Future<void> cleanup() async {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      await _closeConnection(client.disconnect);
+    }
     try {
       await client.connect();
+      if (gen != _gen) return;
+      await _rememberAdapter(spec, gen);
+      if (gen != _gen) return;
       _step('Finding supported sensors…');
+      if (gen != _gen) return;
       // Sensor discovery needs the ignition on and a car that answers generic
       // OBD-II. The dongle already ACKed SetProtocol, which proves it is alive,
       // so a failure here must not be reported as a failed connection.
@@ -654,6 +722,8 @@ class VehicleRepository extends ChangeNotifier {
       }
       if (gen != _gen) return;
       _dongleClient = client;
+      adopted = true;
+      _pendingTransport = null;
       _lastKind = client.transport.kind;
       state = ConnState.connected;
       status = 'Connected (native dongle)';
@@ -669,9 +739,7 @@ class VehicleRepository extends ChangeNotifier {
       if (!isReconnect) unawaited(_readIdentity());
       unawaited(_loop(gen));
     } catch (e, st) {
-      try {
-        await client.transport.disconnect();
-      } catch (_) {}
+      await cleanup();
       if (gen != _gen) return;
       if (isReconnect) {
         _conn.info('reconnect attempt $reconnectAttempt failed after $_connSecs s: $e');
@@ -684,6 +752,11 @@ class VehicleRepository extends ChangeNotifier {
       _event('connect failed: ${_friendly(e)}');
       _conn.warning('failed after $_connSecs s: $error ($e)', null, st);
       notifyListeners();
+    } finally {
+      if (!adopted) await cleanup();
+      if (identical(_pendingTransport, client.transport)) _pendingTransport = null;
+      if (identical(_pendingFinished, finished.future)) _pendingFinished = null;
+      finished.complete();
     }
   }
 
@@ -754,23 +827,29 @@ class VehicleRepository extends ChangeNotifier {
       _event('disconnect: $reason');
     }
     _dropReason = null;
-    _gen++;
+    final gen = ++_gen;
     final c = _client;
     final d = _dongleClient;
+    final pending = _pendingTransport;
+    final pendingFinished = _pendingFinished;
+    _pendingFinished = null;
+    if (pendingFinished != null) {
+      // Cancel returns promptly; the next attempt waits until late callbacks and
+      // disconnects from this attempt can no longer close the same radio id.
+      _retiringConnections = Future.wait<void>([_retiringConnections, pendingFinished]).then((_) {});
+    }
+    final trafficSub = _trafficSub;
+    _pendingTransport = null;
+    _trafficSub = null;
     _client = null;
     _dongleClient = null;
-    await _trafficSub?.cancel();
-    if (c != null) {
-      try {
-        await c.disconnect();
-      } catch (_) {}
-    }
-    if (d != null) {
-      try {
-        await d.disconnect();
-      } catch (_) {}
-    }
+    await trafficSub?.cancel();
+    if (pending != null) await _closeConnection(pending.disconnect);
+    if (c != null) await _closeConnection(c.disconnect);
+    if (d != null) await _closeConnection(d.disconnect);
+    if (gen != _gen) return;
     if (logging) await stopLog();
+    if (gen != _gen) return;
     alarms.clear();
     silencedAlarms.clear();
     droppedAt = null;
@@ -1326,3 +1405,4 @@ class VehicleRepository extends ChangeNotifier {
     super.dispose();
   }
 }
+

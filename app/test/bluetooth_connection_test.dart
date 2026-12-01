@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
+import 'package:revline/ui/features/connect/last_adapter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'sim_dongle.dart';
 
@@ -44,7 +46,7 @@ void main() {
 
   for (final native in [false, true]) {
     test('cancel closes a pending ${native ? 'native' : 'ELM'} connection, including late completion', () async {
-      final inner = native
+      final ObdTransport inner = native
           ? SimDongle(respond: (req) => [0x7F, req[0], 0x11])
           : DemoTransport(latency: const Duration(milliseconds: 1));
       final radio = DelayedTransport(inner);
@@ -76,12 +78,120 @@ void main() {
       await repo.disconnect();
     });
     await old.started.future;
-    await repo.connect(TransportSpec('Replacement', () => DemoTransport(latency: const Duration(milliseconds: 1))));
-    final info = repo.info;
+    final replacing = repo.connect(TransportSpec('Replacement', () => DemoTransport(latency: const Duration(milliseconds: 1))));
     old.release.complete();
     await opening;
+    await replacing;
     expect(repo.state, ConnState.connected);
-    expect(repo.info, same(info));
+    expect(repo.info, same(repo.client!.session.info));
     expect(old.isConnected, isFalse);
   });
+
+  test('a superseded preference callback cannot overwrite the working adapter', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final repo = VehicleRepository();
+    const obsolete = LastAdapter(kind: LastAdapterKind.ble, label: 'Old', id: 'old');
+    const replacement = LastAdapter(kind: LastAdapterKind.ble, label: 'New', id: 'new');
+    final oldSpec = rememberAdapterOnSuccess(TransportSpec('Old',
+        () => DemoTransport(latency: const Duration(milliseconds: 1)),
+        onAdapterReady: (_) async { entered.complete(); await release.future; }), obsolete, prefs);
+    final opening = repo.connect(oldSpec);
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete();
+      await opening;
+      await repo.disconnect();
+    });
+    await entered.future;
+    final replacing = repo.connect(rememberAdapterOnSuccess(TransportSpec('New',
+        () => DemoTransport(latency: const Duration(milliseconds: 1))), replacement, prefs));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    release.complete();
+    await opening;
+    await replacing;
+    expect(LastAdapter.load(prefs)!.id, 'new');
+    expect(repo.state, ConnState.connected);
+  });
+
+  test('reconnect waits until the failed attempt has finished disconnecting', () async {
+    final repo = VehicleRepository();
+    final failed = SlowFailedTransport();
+    DemoTransport? first;
+    var attempts = 0;
+    final spec = TransportSpec('Adapter', () {
+      attempts++;
+      if (attempts == 2) return failed;
+      final t = DemoTransport(latency: const Duration(milliseconds: 1));
+      if (attempts == 1) first = t;
+      return t;
+    });
+    addTearDown(() async {
+      if (!failed.releaseClose.isCompleted) failed.releaseClose.complete();
+      await repo.disconnect();
+    });
+    await repo.connect(spec);
+    await first!.disconnect();
+    await failed.closeStarted.future;
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(attempts, 2, reason: 'A new attempt must not race the previous radio cleanup');
+    failed.releaseClose.complete();
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (attempts < 3 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(attempts, 3);
+  });
+
+  test('a failed selection preserves the last successful adapter', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    const good = LastAdapter(kind: LastAdapterKind.ble, label: 'Working BLE', id: 'good');
+    const bad = LastAdapter(kind: LastAdapterKind.ble, label: 'Broken BLE', id: 'bad');
+    await good.save(prefs);
+    final repo = VehicleRepository();
+    addTearDown(repo.disconnect);
+    final failed = rememberAdapterOnSuccess(TransportSpec('Broken', () => FailingTransport()), bad, prefs);
+    await repo.connect(failed);
+    expect(repo.state, ConnState.failed);
+    expect(LastAdapter.load(prefs)!.id, 'good');
+  });
+
+  test('a verified adapter is remembered even when the ignition is off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    const selected = LastAdapter(kind: LastAdapterKind.ble, label: 'Working BLE', id: 'good');
+    final repo = VehicleRepository();
+    addTearDown(repo.disconnect);
+    final elm = DemoElm327()..ignitionOn = false;
+    final spec = rememberAdapterOnSuccess(TransportSpec('Working BLE',
+        () => DemoTransport(elm: elm, latency: const Duration(milliseconds: 1))), selected, prefs);
+    await repo.connect(spec);
+    expect(repo.state, ConnState.waitingForCar);
+    expect(LastAdapter.load(prefs)!.id, 'good');
+  });
+
+}
+
+
+class FailingTransport extends DelayedTransport {
+  FailingTransport() : super(DemoTransport());
+  @override
+  Future<void> connect() async => throw StateError('Radio refused connection');
+}
+
+
+class SlowFailedTransport extends DelayedTransport {
+  SlowFailedTransport() : super(DemoTransport());
+  final closeStarted = Completer<void>();
+  final releaseClose = Completer<void>();
+  @override
+  Future<void> connect() async => throw StateError('Radio refused connection');
+  @override
+  Future<void> disconnect() async {
+    if (!closeStarted.isCompleted) closeStarted.complete();
+    await releaseClose.future;
+    await super.disconnect();
+  }
 }

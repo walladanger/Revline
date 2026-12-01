@@ -74,15 +74,19 @@ TransportSpec bleSpec({
   ObdProtocol? force,
 }) {
   final key = 'bleLayout:$deviceId';
+  late BleObdTransport current;
   return TransportSpec(
     name.isEmpty ? deviceId : name,
-    () => BleObdTransport(
+    () => current = BleObdTransport(
       deviceId: deviceId,
       name: name,
       preferredLayout: prefs.getString(key),
-      onLayoutFound: (l) => prefs.setString(key, l),
+      isDongle: isDongle,
+      onLayoutFound: (l) async { await prefs.setString(key, l); },
     ),
     forceProtocol: force,
     isDongle: isDongle,
+    onAdapterReady: (isCurrent) => current.confirmLayout(isCurrent: isCurrent),
   );
 }
+
