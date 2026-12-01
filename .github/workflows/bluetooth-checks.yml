@@ -1,0 +1,29 @@
+name: Bluetooth reliability checks
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'packages/**'
+      - '.github/workflows/bluetooth-checks.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Core regression tests
+        working-directory: packages/obd_core
+        run: dart pub get && dart test
+      - name: App analysis and regression tests
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test --exclude-tags shots
