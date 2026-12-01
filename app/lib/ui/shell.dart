@@ -577,7 +577,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                 if (narrow)
                   IconButton(
                     tooltip: idle ? 'Connect' : 'Disconnect',
-                    onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+                    onPressed: () => idle ? showConnectSheet(context) : v.disconnect(reason: DisconnectBy.topBar),
                     icon: Icon(
                       idle ? Icons.power_settings_new_rounded : Icons.close_rounded,
                       color: idle ? t.selection : t.muted,
@@ -585,7 +585,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                   )
                 else
                   OutlinedButton(
-                    onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+                    onPressed: () => idle ? showConnectSheet(context) : v.disconnect(reason: DisconnectBy.topBar),
                     child: Text(idle ? 'Connect' : 'Disconnect'),
                   ),
               ],
@@ -656,7 +656,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                   RecPill(v: v, onStart: () => startGaugeLog(context, v), onStop: () => stopLogAndOffer(context, v)),
                 IconButton(
                   tooltip: idle ? 'Connect' : 'Disconnect',
-                  onPressed: () => idle ? showConnectSheet(context) : v.disconnect(),
+                  onPressed: () => idle ? showConnectSheet(context) : v.disconnect(reason: DisconnectBy.topBar),
                   icon: Icon(
                     idle ? Icons.power_settings_new_rounded : Icons.close_rounded,
                     color: idle ? t.accent : t.muted,

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../data/models/terminal_traffic.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
@@ -78,7 +79,8 @@ class _TerminalViewState extends State<TerminalView> {
     _history.remove(cmd);
     _history.insert(0, cmd);
     _c.clear();
-    setState(() => _showPolling = true);
+    // Typed commands always show (they're tagged manual), so sending leaves
+    // the Show polling switch where the user put it.
     if (explanation != null) setState(() => _explain = explanation);
     await v.sendRaw(cmd);
     if (!mounted) return;
@@ -132,9 +134,9 @@ class _TerminalViewState extends State<TerminalView> {
     final t = context.rev;
     final v = context.watch<VehicleRepository>();
     final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: t.text, height: 1.35);
-    // Hide the live-poll chatter unless asked, so manual commands stand out.
-    final pollRe = RegExp(r'^01[0-9A-F]{2,12}$|^ATRV$');
-    final entries = v.traffic.where((e) => _showPolling || !(e.dir == TrafficDir.tx && pollRe.hasMatch(e.text))).toList();
+    // Hide the live-poll chatter (requests and replies) unless asked, so typed
+    // commands stand out.
+    final entries = visibleTraffic(v.traffic, showPolling: _showPolling);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

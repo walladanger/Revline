@@ -43,6 +43,7 @@ abstract final class RevLog {
     'service',
     'codes',
     'modules',
+    'terminal',
   ];
 
   /// Length of `yyyy-MM-dd HH:mm:ss.SSS  L  area     ` before the message.
