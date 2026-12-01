@@ -40,7 +40,14 @@ class Radio extends UniversalBlePlatform {
   Future<BleConnectionState> getConnectionState(String deviceId) async =>
       connected ? BleConnectionState.connected : BleConnectionState.disconnected;
   @override
-  Future<List<BleService>> discoverServices(String deviceId, bool withDescriptors, {DiscoverServicesPlatformConfig? platformConfig}) async => services;
+  Future<List<BleService>> discoverServices(String deviceId, bool withDescriptors, {DiscoverServicesPlatformConfig? platformConfig}) async => [
+        for (final service in services)
+          BleService(service.uuid, [
+            for (final characteristic in service.characteristics)
+              BleCharacteristic.withMetaData(deviceId: deviceId, serviceId: service.uuid,
+                  uuid: characteristic.uuid, properties: characteristic.properties, descriptors: characteristic.descriptors),
+          ]),
+      ];
   @override
   Future<int> requestMtu(String deviceId, int expectedMtu) async => 23;
   @override
