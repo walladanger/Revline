@@ -848,7 +848,7 @@ class VehicleRepository extends ChangeNotifier {
     // Register active closes before yielding too: a second Disconnect/Connect
     // must not lose sight of a socket that is still closing by device id.
     _retiringConnections = Future.wait<void>([
-      _retiringConnections, closing, if (pendingFinished != null) pendingFinished,
+      _retiringConnections, closing, ?pendingFinished,
     ]).then((_) {});
     await closing;
     if (gen != _gen) return;
