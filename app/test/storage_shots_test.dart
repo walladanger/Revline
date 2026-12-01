@@ -60,6 +60,7 @@ const _choicesPhone = [
     path: '/storage/emulated/0/Android/data/com.revline.app/files/Revline',
     label: "Revline's own folder",
     freeBytes: 41 << 30,
+    note: ownFolderNote,
   ),
 ];
 const _choicesDesktop = [

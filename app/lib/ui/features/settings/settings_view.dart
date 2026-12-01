@@ -77,6 +77,15 @@ class SettingsView extends StatelessWidget {
             onChanged: s.setKeepScreenOn,
           ),
           SwitchListTile(
+            title: Text('Stop recording when the engine is off', style: TextStyle(color: t.text)),
+            subtitle: Text(
+                'After 5 minutes with the engine off and not moving, or the car not answering. '
+                'Demo car: after 10 minutes with Revline off screen.',
+                style: TextStyle(color: t.muted)),
+            value: s.autoStopRecording,
+            onChanged: s.setAutoStopRecording,
+          ),
+          SwitchListTile(
             title: Text('Track odometer from vehicle speed', style: TextStyle(color: t.text)),
             subtitle: Text('Keeps Care up to date on cars that don’t report mileage', style: TextStyle(color: t.muted)),
             value: s.autoOdometer,

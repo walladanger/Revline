@@ -14,6 +14,7 @@ import '../data/repositories/garage_repository.dart';
 import '../data/repositories/pack_repository.dart';
 import '../data/services/drives/drive_io.dart' show isDesktopPlatform;
 import '../data/services/frame_stats.dart';
+import '../data/services/storage/data_folder.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
@@ -34,6 +35,7 @@ import 'features/live/live_view.dart';
 import 'features/more/more_view.dart';
 import 'features/service/service_view.dart';
 import 'features/settings/settings_view.dart';
+import 'features/storage/storage_view.dart' show moveDataFolder;
 import 'features/terminal/terminal_view.dart';
 import 'features/vehicle/car_panel.dart' show carTitle;
 import 'features/vehicle/vehicle_view.dart';
@@ -117,6 +119,50 @@ class _ShellState extends State<Shell> {
     UsbOtg.ready().then((ok) {
       if (ok && mounted) _usbAttach = UsbOtg.attached.listen(_onUsbAttached);
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_ownFolderNotice()));
+  }
+
+  /// Android, once: the data folder is one of Revline's own folders, which
+  /// Android deletes with the app; offer the move to Documents. Waits for a
+  /// later launch while a recording is running.
+  Future<void> _ownFolderNotice() async {
+    final f = context.read<DataFolder?>();
+    if (f == null || f.ownFolderNoticeShown || !await f.rootDeletedOnUninstall()) return;
+    if (!mounted || context.read<VehicleRepository>().logging) return;
+    await f.markOwnFolderNoticeShown();
+    if (!mounted) return;
+    _ui.info('own-folder notice: ${f.root}');
+    final move = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        key: const ValueKey('ownFolderNotice'),
+        title: const Text('Your files are in Revline’s own folder'),
+        content: Text(
+          '${f.root}\n\n'
+          'Android deletes this folder if Revline is uninstalled (for example to install a build signed '
+          'with a different key), and your drives, logs and packs go with it.\n\n'
+          'Move them to Documents/Revline, where they stay? You can change this later in Settings → Storage.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep here')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Move to Documents')),
+        ],
+      ),
+    );
+    _ui.info('own-folder notice: ${move == true ? 'move to Documents' : 'keep'}');
+    if (move != true || !mounted) return;
+    final docs = await f.documentsChoice();
+    if (!mounted) return;
+    if (docs == null || !docs.writable) {
+      final why = docs?.whyNot;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text("Documents can't be used on this phone${why == null ? '' : ' ($why)'}. "
+            'Settings → Storage lists the other places.'),
+      ));
+      return;
+    }
+    await moveDataFolder(context, docs.path, move: true);
   }
 
   @override
@@ -156,6 +202,19 @@ class _ShellState extends State<Shell> {
       _wake = wantWake;
       // Fire-and-forget; some platforms (tests, Linux) have no wakelock.
       WakelockPlus.toggle(enable: wantWake).catchError((Object _) {});
+    }
+    // A recording that stopped on its own says so once.
+    if (context.select<VehicleRepository, bool>((v) => v.autoStopNote != null)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final note = context.read<VehicleRepository>().takeAutoStopNote();
+        if (note == null) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          key: const ValueKey('autoStopNote'),
+          duration: const Duration(seconds: 10),
+          content: Text('$note The drive is saved in Drives.'),
+        ));
+      });
     }
 
     final body = _page(current);

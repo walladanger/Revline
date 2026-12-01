@@ -36,6 +36,7 @@ class FolderChoiceList extends StatelessWidget {
             path: c.path,
             free: c.freeBytes,
             why: c.whyNot,
+            note: c.note,
             isDefault: c.isDefault,
             selected: c.path == selected,
             onTap: c.writable ? () => onSelect(c.path) : null,
@@ -75,12 +76,13 @@ class _ChoiceTile extends StatelessWidget {
     required this.onTap,
     this.free,
     this.why,
+    this.note,
     this.isDefault = false,
   });
 
   final String title, path;
   final int? free;
-  final String? why;
+  final String? why, note;
   final bool isDefault, selected;
   final VoidCallback? onTap;
 
@@ -123,6 +125,15 @@ class _ChoiceTile extends StatelessWidget {
                 if (why != null) ...[
                   const SizedBox(height: 4),
                   Text(why!, style: TextStyle(color: t.warn, fontSize: 12.5, height: 1.3)),
+                ] else if (note != null) ...[
+                  const SizedBox(height: 4),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1, right: 4),
+                      child: Icon(Icons.warning_amber_rounded, size: 14, color: t.warn),
+                    ),
+                    Expanded(child: Text(note!, style: TextStyle(color: t.warn, fontSize: 12.5, height: 1.3))),
+                  ]),
                 ],
               ]),
             ),

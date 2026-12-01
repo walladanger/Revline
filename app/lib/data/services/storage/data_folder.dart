@@ -36,6 +36,7 @@ class FolderChoice {
     this.writable = true,
     this.freeBytes,
     this.whyNot,
+    this.note,
   });
 
   /// The Revline folder itself (…/Revline); empty for *Choose a folder…*.
@@ -46,6 +47,10 @@ class FolderChoice {
 
   /// Why it can't be used (shown greyed out); null when [writable].
   final String? whyNot;
+
+  /// A caution shown even when the folder can be used (Android: Revline's
+  /// own folders are deleted with the app).
+  final String? note;
 
   /// Desktop *Choose a folder…*: the UI opens a directory picker and passes
   /// `rootFor(picked)` on.
@@ -58,8 +63,30 @@ class FolderChoice {
     writable: writable,
     freeBytes: freeBytes,
     whyNot: whyNot,
+    note: note,
   );
+
+  FolderChoice _maybeOwn(bool own) => own ? _withNote(ownFolderNote) : this;
+
+  FolderChoice _withNote(String n) => FolderChoice(
+    path: path,
+    label: label,
+    isDefault: isDefault,
+    writable: writable,
+    freeBytes: freeBytes,
+    whyNot: whyNot,
+    note: n,
+  );
+
+  /// One line for the log: `Documents ok, 12.3 GB free` / `Download greyed out: …`.
+  String get logLine => isPicker
+      ? 'Choose a folder…'
+      : '$label ${writable ? 'ok${freeBytes == null ? '' : ', ${(freeBytes! / (1 << 30)).toStringAsFixed(1)} GB free'}' : 'greyed out: $whyNot'}'
+          '${isDefault ? ' (default)' : ''}';
 }
+
+/// Shown on Revline's own folders on Android, in the choices and the notice.
+const ownFolderNote = 'Android deletes this folder if Revline is uninstalled';
 
 /// The one visible Revline folder holding drives/ csv/ debug/ exports/ packs/.
 /// Resolves the root (chosen, platform default, or Revline's own folder as
@@ -368,7 +395,7 @@ class DataFolder extends ChangeNotifier {
   ) async {
     const ownLabel = "Revline's own folder";
     if (info == null) {
-      return [(await _choice(own, ownLabel, trusted: true))._asDefault()];
+      return [(await _choice(own, ownLabel, trusted: true))._asDefault()._withNote(ownFolderNote)];
     }
     final documents = p.join(info.documents, _name);
     final denied =
@@ -387,7 +414,42 @@ class DataFolder extends ChangeNotifier {
         ),
     ]);
     final pick = c[0].writable ? 0 : 2;
-    return [for (final (i, x) in c.indexed) i == pick ? x._asDefault() : x];
+    final out = [
+      for (final (i, x) in c.indexed)
+        // Revline's own folders (internal, SD cards) go with the app.
+        (i == pick ? x._asDefault() : x)._maybeOwn(i >= 2),
+    ];
+    // Which folders were offered and why any was greyed out: the only trace
+    // of why a phone ended up where it did.
+    _log.info('folder choices: ${out.map((x) => x.logLine).join(' · ')}');
+    return out;
+  }
+
+  // ───────────── own folder on Android: deleted with the app ─────────────
+
+  static const prefOwnFolderNotice = 'ownFolderNoticeShown';
+
+  /// Android: true when the data folder is one of Revline's own folders
+  /// (internal or SD card), which Android deletes with the app.
+  Future<bool> rootDeletedOnUninstall() async {
+    if (kIsWeb || !_android || _root == null) return false;
+    final info = await _androidInfo();
+    final own = [?info?.appExternal, ...?info?.sdCards, ?_fallback];
+    return own.any((o) => isInside(o, root));
+  }
+
+  /// The one-time "your files are in Revline's own folder" notice was shown.
+  bool get ownFolderNoticeShown => _prefs.getBool(prefOwnFolderNotice) ?? false;
+  Future<void> markOwnFolderNoticeShown() => _prefs.setBool(prefOwnFolderNotice, true);
+
+  /// Android's shared Documents choice (writable or greyed out), or null
+  /// elsewhere.
+  Future<FolderChoice?> documentsChoice() async {
+    if (!_android) return null;
+    for (final c in await choices()) {
+      if (c.label == 'Documents') return c;
+    }
+    return null;
   }
 
   /// [trusted] folders are Revline's own and skip the write check; free
