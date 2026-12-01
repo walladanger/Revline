@@ -64,8 +64,8 @@ TransportSpec desktopPortSpec(DesktopPort p,
       force: force,
     );
 
-/// BLE adapter. The characteristic pair found by probing an unknown adapter
-/// is remembered per device, so the next connect goes straight to it.
+/// BLE adapter. A verified layout is tried first next time and saved only
+/// after the protocol handshake confirms that this adapter is working.
 TransportSpec bleSpec({
   required String deviceId,
   required String name,
@@ -89,4 +89,3 @@ TransportSpec bleSpec({
     onAdapterReady: (isCurrent) => current.confirmLayout(isCurrent: isCurrent),
   );
 }
-
