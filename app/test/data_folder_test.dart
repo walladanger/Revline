@@ -930,4 +930,65 @@ void main() {
     expect(File(to).existsSync(), isFalse);
     expect(File(from).readAsStringSync(), 'drive data');
   });
+
+  group('own folder on Android (0.1.17)', () {
+    test("Revline's own folders say they go with the app; the choices are logged", () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final f = await folder();
+      final c = await f.choices();
+      expect(c.map((x) => x.note), [null, null, ownFolderNote, ownFolderNote]);
+      final line = records
+          .where((r) => r.loggerName == 'revline.storage' && r.message.startsWith('folder choices: '))
+          .last
+          .message;
+      expect(line, contains('Documents ok, 1.0 GB free (default)'));
+      expect(line, contains("Revline's own folder ok"));
+      expect(line, contains("Revline's own folder on SD card ok"));
+    });
+
+    test('a greyed-out Documents is logged with its reason, and the own folder becomes the default', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      sdk = 29;
+      permission = false;
+      final f = await folder();
+      final c = await f.choices();
+      expect(c[0].writable, isFalse);
+      expect(c[2].isDefault, isTrue);
+      expect(c[2].note, ownFolderNote, reason: 'the default still warns');
+      final line = records.where((r) => r.message.startsWith('folder choices: ')).last.message;
+      expect(line, contains('Documents greyed out: Needs storage permission'));
+      expect(line, contains("Revline's own folder ok"));
+      expect(line, contains('(default)'));
+    });
+
+    test("only Revline's own folders count as deleted on uninstall", () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final f = await folder();
+      expect(f.root, '$sd/Documents/Revline');
+      expect(await f.rootDeletedOnUninstall(), isFalse);
+      await f.choose('$sd/Android/data/x/files/Revline');
+      expect(await f.rootDeletedOnUninstall(), isTrue);
+      await f.choose('$sd1/Android/data/x/files/Revline');
+      expect(await f.rootDeletedOnUninstall(), isTrue, reason: 'the SD card own folder goes too');
+      await f.choose('$sd/Download/Revline');
+      expect(await f.rootDeletedOnUninstall(), isFalse);
+
+      final d = await f.documentsChoice();
+      expect(d?.path, '$sd/Documents/Revline');
+      expect(d?.writable, isTrue);
+
+      expect(f.ownFolderNoticeShown, isFalse);
+      await f.markOwnFolderNoticeShown();
+      expect(f.ownFolderNoticeShown, isTrue);
+      expect((await folder()).ownFolderNoticeShown, isTrue, reason: 'kept across launches');
+    });
+
+    test('desktop: never flagged, no Documents choice to offer', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final f = await folder();
+      expect(await f.rootDeletedOnUninstall(), isFalse);
+      expect(await f.documentsChoice(), isNull);
+      expect((await f.choices()).map((x) => x.note), everyElement(isNull));
+    });
+  });
 }
