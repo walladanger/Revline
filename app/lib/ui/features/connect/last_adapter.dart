@@ -151,3 +151,15 @@ Future<(TransportSpec?, String?)> resolveLastAdapter(VehicleRepository repo, {Ob
   final spec = last.spec(repo: repo, prefs: prefs, force: force, baud: baud);
   return spec == null ? (null, 'Pick the adapter again.') : (spec, null);
 }
+
+
+/// Keep the previous working adapter until this selection answers its handshake.
+TransportSpec rememberAdapterOnSuccess(TransportSpec spec, LastAdapter adapter, SharedPreferences prefs) =>
+    TransportSpec(spec.label, spec.create,
+        forceProtocol: spec.forceProtocol,
+        isDongle: spec.isDongle,
+        onAdapterReady: (isCurrent) async {
+          if (!isCurrent()) return;
+          await spec.onAdapterReady?.call(isCurrent);
+          if (isCurrent()) await adapter.save(prefs);
+        });

@@ -1,0 +1,177 @@
+# Builds a signed Android APK on demand without running desktop builds or the
+# full test matrix unless requested.
+# Run it from GitHub -> Actions -> "Create APK" -> Run workflow.
+# Each finished run uploads the APK and SHA256SUMS.txt under "Artifacts"
+# (and optionally publishes a GitHub pre-release).
+name: Create APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag, or commit SHA to build (empty = selected branch)'
+        required: false
+        default: ''
+        type: string
+      run_tests:
+        description: 'Run Dart and Flutter tests before building'
+        required: false
+        default: false
+        type: boolean
+      publish_prerelease:
+        description: 'Publish APK as a GitHub pre-release'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || '' }}
+
+      - name: Signing mode
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.REVLINE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+        run: |
+          missing=""; present=0
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD CERT_SHA256; do
+            if [ -n "${!v}" ]; then present=$((present + 1)); else missing="$missing $v"; fi
+          done
+          if [ "$present" -eq 5 ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/revline-release.jks"
+            echo "REVLINE_KEYSTORE=$RUNNER_TEMP/revline-release.jks" >> "$GITHUB_ENV"
+            echo "REVLINE_REQUIRE_RELEASE_KEY=true" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Signing with the Revline release key."
+          elif [ "$present" -gt 0 ]; then
+            echo "::error::Release signing secrets are only partly set (missing:$missing). Run tools/make-signing-key.cmd on the PC again; it sets all five."
+            exit 1
+          else
+            echo "REVLINE_REQUIRE_RELEASE_KEY=false" >> "$GITHUB_ENV"
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            msg="No release signing secrets yet, so this APK is signed with a throwaway DEBUG key. It is fine for a test install, but it will not install over a properly signed Revline. Run tools/make-signing-key.cmd on the PC once to sign every later build."
+            echo "::warning title=Android APK signed with a debug key::$msg"
+            { echo "### Android: debug-key build"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/**/gradle-wrapper.properties
+            app/pubspec.lock
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Run package and app tests
+        if: ${{ inputs.run_tests }}
+        run: |
+          (cd packages/obd_core && dart pub get && dart test)
+          (cd packages/serial_ffi && dart pub get && dart test)
+          (cd app && flutter pub get && flutter analyze && flutter test --exclude-tags shots)
+
+      - name: Build (${{ steps.signing.outputs.mode }} key)
+        working-directory: app
+        env:
+          REVLINE_KEYSTORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
+          REVLINE_KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
+          REVLINE_KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
+        run: flutter build apk --release
+
+      - name: Check the APK's signature
+        id: apk
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-release.apk
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          got=$("$signer" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: *//p' | tr -d ': \r' | tr 'A-F' 'a-f' | sort -u)
+          if [ -z "$got" ]; then
+            echo "::error::The APK is not signed."
+            exit 1
+          fi
+          version=$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')
+          short_sha=$(git rev-parse --short HEAD)
+          mkdir -p out
+          if [ "$MODE" = "release" ]; then
+            want=$(printf '%s' "$CERT_SHA256" | tr -d ': \r\n' | tr 'A-F' 'a-f')
+            if [ "$got" != "$want" ]; then
+              echo "::error::The APK is not signed with the Revline release key."
+              exit 1
+            fi
+            apk_name="Revline-$version.apk"
+            echo "Signed with the Revline release key: $apk_name"
+          else
+            apk_name="Revline-$version-debug-key.apk"
+            echo "Signed with this runner's debug key ($got): $apk_name"
+          fi
+          cp "$apk" "out/$apk_name"
+          (cd out && sha256sum "$apk_name" > SHA256SUMS.txt)
+          apk_sha256=$(awk '{print $1}' out/SHA256SUMS.txt)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$apk_name" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Android APK ready"
+            echo
+            echo "- **File:** \`$apk_name\`"
+            echo "- **Signing:** \`$MODE\`"
+            echo "- **Commit:** \`$short_sha\`"
+            echo "- **SHA-256:** \`$apk_sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/revline-release.jks"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.signing.outputs.mode == 'release' && 'Revline-android' || 'Revline-android-debug-key' }}
+          path: |
+            out/Revline-*.apk
+            out/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub pre-release
+        if: ${{ inputs.publish_prerelease }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          SHORT_SHA: ${{ steps.apk.outputs.short_sha }}
+          APK_NAME: ${{ steps.apk.outputs.apk_name }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          TARGET_REF: ${{ inputs.ref || github.ref_name }}
+        run: |
+          clean_ver=$(printf '%s' "$VERSION" | tr '+' '-')
+          tag="apk-${clean_ver}-${SHORT_SHA}-${GITHUB_RUN_NUMBER}"
+          sha=$(git rev-parse HEAD)
+          gh release create "$tag" "out/$APK_NAME" "out/SHA256SUMS.txt" \
+            --prerelease \
+            --target "$sha" \
+            --title "Revline $VERSION ($SHORT_SHA)" \
+            --notes "On-demand Android APK built from \`$TARGET_REF\` (@ \`$SHORT_SHA\`), signing mode: \`$SIGNING_MODE\`."
+          echo "- **Pre-release:** https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"

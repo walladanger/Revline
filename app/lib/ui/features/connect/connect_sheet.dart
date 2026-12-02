@@ -201,8 +201,8 @@ class _ConnectSheetState extends State<ConnectSheet> {
   void _go(TransportSpec spec, {LastAdapter? remember}) {
     _stopScan();
     final prefs = _prefs;
-    if (remember != null && prefs != null) remember.save(prefs);
-    context.read<VehicleRepository>().connect(spec);
+    final remembered = remember != null && prefs != null ? rememberAdapterOnSuccess(spec, remember, prefs) : spec;
+    context.read<VehicleRepository>().connect(remembered);
     Navigator.of(context).pop();
   }
 
@@ -666,3 +666,4 @@ class _DeviceTile extends StatelessWidget {
 /// chosen (the adapter supports it) but Revline does not read trucks yet.
 String protocolMenuLabel(ObdProtocol p) =>
     p == ObdProtocol.j1939 ? '${p.code} · SAE J1939 trucks (not supported yet)' : '${p.code} · ${p.description}';
+
