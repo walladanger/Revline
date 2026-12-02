@@ -37,7 +37,8 @@ class BleObdTransport implements ObdTransport {
     required String name,
     this.preferredLayout,
     this.onLayoutFound,
-    this.probeTimeout = const Duration(milliseconds: 900),
+    this.isDongle = false,
+    this.probeTimeout = const Duration(milliseconds: 1500),
   }) : _name = name; // ignore: prefer_initializing_formals
 
   final String deviceId;
@@ -46,10 +47,15 @@ class BleObdTransport implements ObdTransport {
   /// "service|notify|write" that worked on this device last time, tried first.
   final String? preferredLayout;
 
-  /// Told which characteristic pair answered, so the next connect skips the probe.
-  final void Function(String layout)? onLayoutFound;
+  /// Called only after the protocol layer confirms the adapter handshake.
+  final Future<void> Function(String layout)? onLayoutFound;
 
-  /// How long one candidate pair gets to answer a bare CR with a prompt.
+  /// Binary dongles must not receive ASCII ELM probes.
+  final bool isDongle;
+  String? _selectedLayout;
+  bool _closed = false;
+
+  /// Total time one candidate pair gets for subscription, ATI and its prompt.
   final Duration probeTimeout;
 
   /// MTU the link agreed on (23 = the BLE default, 20-byte payloads).
@@ -80,6 +86,20 @@ class BleObdTransport implements ObdTransport {
 
   @override
   Future<void> connect() async {
+    if (_closed) throw StateError('This BLE connection has been closed');
+    try {
+      await _connect();
+    } catch (_) {
+      await disconnect();
+      rethrow;
+    }
+  }
+
+  void _checkOpen() {
+    if (_closed || _done.isCompleted) throw StateError('BLE connection closed');
+  }
+
+  Future<void> _connect() async {
     Object? lastError;
     // Android shows a MAC, iOS a per-phone UUID: both hidden on export.
     DebugLog.instance.redactor.note(RedactKind.adapterId, _device.deviceId,
@@ -87,12 +107,15 @@ class BleObdTransport implements ObdTransport {
     _log.fine('connect $name (${_device.deviceId})');
     // Android often fails the first attempt with GATT 133; retry once.
     for (var attempt = 0; attempt < 2; attempt++) {
+      _checkOpen();
       try {
         await _device.connect(timeout: const Duration(seconds: 15));
         lastError = null;
         break;
       } catch (e) {
         lastError = e;
+        if (_closed) rethrow;
+        try { await _device.disconnect(); } catch (_) {}
         _log.fine('$name: connect attempt ${attempt + 1} failed: $e');
         await Future<void>.delayed(const Duration(milliseconds: 600));
       }
@@ -102,77 +125,63 @@ class BleObdTransport implements ObdTransport {
       throw lastError;
     }
 
+    _checkOpen();
+    _connSub = _device.connectionStream.listen((c) {
+      if (!c) {
+        _connected = false;
+        if (!_done.isCompleted) _done.complete();
+      }
+    });
     await _tuneLink();
-
+    _checkOpen();
     final services = await _device.discoverServices();
-    BleCharacteristic? rx, tx;
-    BleCharacteristic? find(BleService svc, String uuid) =>
-        svc.characteristics.where((c) => _norm(c.uuid) == _norm(uuid)).firstOrNull;
-
-    // 1. The pair that worked on this device last time.
+    _checkOpen();
+    bool canReceive(BleCharacteristic c) => c.properties.contains(CharacteristicProperty.notify) ||
+        c.properties.contains(CharacteristicProperty.indicate);
+    bool canWrite(BleCharacteristic c) => c.properties.contains(CharacteristicProperty.write) ||
+        c.properties.contains(CharacteristicProperty.writeWithoutResponse);
+    final pairs = <(BleService, BleCharacteristic, BleCharacteristic)>[];
+    final seen = <String>{};
+    void add(BleService svc, BleCharacteristic? n, BleCharacteristic? w) {
+      if (n == null || w == null || !canReceive(n) || !canWrite(w)) return;
+      final key = '${_norm(svc.uuid)}|${_norm(n.uuid)}|${_norm(w.uuid)}';
+      if (seen.add(key)) pairs.add((svc, n, w));
+    }
+    void addLayout(List<String> ids) {
+      if (ids.length != 3) return;
+      final svc = services.where((s) => _norm(s.uuid) == _norm(ids[0])).firstOrNull;
+      if (svc == null) return;
+      BleCharacteristic? find(String id) => svc.characteristics.where((c) => _norm(c.uuid) == _norm(id)).firstOrNull;
+      add(svc, find(ids[1]), find(ids[2]));
+    }
     final pref = preferredLayout?.split('|');
-    if (pref != null && pref.length == 3) {
-      final svc = services.where((x) => _norm(x.uuid) == _norm(pref[0])).firstOrNull;
-      if (svc != null) {
-        rx = find(svc, pref[1]);
-        tx = find(svc, pref[2]);
-        if (rx != null && tx != null) layout = 'saved ${pref.join('/')}';
-      }
+    if (pref != null) addLayout(pref);
+    for (final (service, notify, write) in _layouts) {
+      addLayout([service, notify, write]);
     }
-    // 2. Known adapter layouts.
-    if (rx == null || tx == null) {
-      rx = tx = null;
-      for (final (s, n, w) in _layouts) {
-        final svc = services.where((x) => _norm(x.uuid) == _norm(s)).firstOrNull;
-        if (svc == null) continue;
-        rx = find(svc, n);
-        tx = find(svc, w);
-        if (rx != null && tx != null) {
-          layout = '$s/$n/$w';
-          break;
+    for (final svc in services.where((s) => !_isStandard(_norm(s.uuid)))) {
+      for (final n in svc.characteristics.where(canReceive)) {
+        for (final w in svc.characteristics.where(canWrite)) {
+          add(svc, n, w);
         }
       }
     }
-    // 3. Unknown adapter: every notify + write pair on a non-standard service,
-    //    and when there is more than one, the pair that answers a CR with ">".
-    if (rx == null || tx == null) {
-      final pairs = <(BleService, BleCharacteristic, BleCharacteristic)>[
-        for (final svc in services.where((s) => !_isStandard(s.uuid)))
-          for (final n in svc.characteristics.where((c) =>
-              c.properties.contains(CharacteristicProperty.notify) || c.properties.contains(CharacteristicProperty.indicate)))
-            for (final w in svc.characteristics.where((c) =>
-                c.properties.contains(CharacteristicProperty.write) ||
-                c.properties.contains(CharacteristicProperty.writeWithoutResponse)))
-              (svc, n, w),
-      ];
-      if (pairs.length == 1) {
-        rx = pairs.single.$2;
-        tx = pairs.single.$3;
-        layout = 'auto ${pairs.single.$1.uuid}';
-      } else {
-        for (final (svc, n, w) in pairs) {
-          if (await _probe(n, w)) {
-            rx = n;
-            tx = w;
-            layout = 'probed ${svc.uuid}';
-            break;
-          }
-        }
-        if ((rx == null || tx == null) && pairs.isNotEmpty) {
-          // Nothing answered (adapter asleep?): fall back to the first pair.
-          rx = pairs.first.$2;
-          tx = pairs.first.$3;
-          layout = 'auto ${pairs.first.$1.uuid}';
-        }
-      }
-      if (rx != null && tx != null) {
-        final svc = services.firstWhere((s) => s.characteristics.contains(rx));
-        onLayoutFound?.call('${svc.uuid}|${rx.uuid}|${tx.uuid}');
-      }
+    BleCharacteristic? rx, tx;
+    // Bound unusual devices exposing large numbers of writable characteristics.
+    for (final (svc, n, w) in pairs.take(8)) {
+      _checkOpen();
+      if (!isDongle && !await _probe(n, w)) continue;
+      _checkOpen();
+      rx = n;
+      tx = w;
+      layout = '${svc.uuid}/${n.uuid}/${w.uuid}';
+      _selectedLayout = '${svc.uuid}|${n.uuid}|${w.uuid}';
+      break;
     }
     if (rx == null || tx == null) {
-      await _device.disconnect();
-      throw StateError('No serial characteristic found on "$name". Is this an OBD adapter?');
+      throw StateError(pairs.isEmpty
+          ? 'No serial characteristic found on "$name". Is this an OBD adapter?'
+          : 'Bluetooth connected to "$name", but no ELM command channel answered. Try waking the adapter or selecting its other transport.');
     }
     _log.fine('$name: layout $layout, MTU $mtu');
     _rx = rx;
@@ -191,13 +200,16 @@ class BleObdTransport implements ObdTransport {
     } else {
       await rx.indications.subscribe();
     }
+    _checkOpen();
     _connected = true;
-    _connSub = _device.connectionStream.listen((c) {
-      if (!c && _connected) {
-        _connected = false;
-        if (!_done.isCompleted) _done.complete();
-      }
-    });
+  }
+
+  /// Called after ELM initialization or the native dongle acknowledgement.
+  Future<void> confirmLayout({bool Function()? isCurrent}) async {
+    if (isCurrent != null && !isCurrent()) return;
+    if (!_connected || _closed || _done.isCompleted) return;
+    final selected = _selectedLayout;
+    if (selected != null) await onLayoutFound?.call(selected);
   }
 
   /// Ask for a bigger MTU and a short connection interval. Both are hints:
@@ -217,44 +229,46 @@ class BleObdTransport implements ObdTransport {
     }
   }
 
-  /// Does this notify/write pair answer a bare CR with an ELM prompt?
+  /// Verify the UART channel with a non-resetting ELM identity request.
   Future<bool> _probe(BleCharacteristic n, BleCharacteristic w) async {
     final got = StringBuffer();
     final answered = Completer<bool>();
     StreamSubscription<Uint8List>? sub;
-    var ok = false;
+    final deadline = DateTime.now().add(probeTimeout);
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) throw TimeoutException('BLE channel probe', probeTimeout);
+      return left;
+    }
     try {
       sub = n.onValueReceived.listen((v) {
         got.write(String.fromCharCodes(v));
         if (got.toString().contains('>') && !answered.isCompleted) answered.complete(true);
       });
       if (n.properties.contains(CharacteristicProperty.notify)) {
-        await n.notifications.subscribe();
+        await n.notifications.subscribe(timeout: remaining());
       } else {
-        await n.indications.subscribe();
+        await n.indications.subscribe(timeout: remaining());
       }
       final noResponse = w.properties.contains(CharacteristicProperty.writeWithoutResponse) &&
           !w.properties.contains(CharacteristicProperty.write);
-      await w.write(Uint8List.fromList(const [0x0D]), withResponse: !noResponse);
-      ok = await answered.future.timeout(probeTimeout, onTimeout: () => false);
-      return ok;
+      await w.write(Uint8List.fromList('ATI\r'.codeUnits), withResponse: !noResponse, timeout: remaining());
+      return await answered.future.timeout(remaining(), onTimeout: () => false);
     } catch (e) {
       _log.fine('$name: probe ${n.uuid}/${w.uuid} failed: $e');
       return false;
     } finally {
       await sub?.cancel();
-      if (!ok) {
-        try {
-          await n.unsubscribe();
-        } catch (_) {}
-      }
+      try {
+        await n.unsubscribe(timeout: probeTimeout);
+      } catch (_) {}
     }
   }
 
   @override
   Future<void> write(Uint8List data) async {
     final tx = _tx;
-    if (tx == null) throw StateError('not connected');
+    if (tx == null || !_connected || _closed) throw StateError('not connected');
     _log.finest(() => 'tx ${data.length} bytes ${hexAscii(data)}');
     // Default ATT MTU is 23 → 20 byte payloads; some dongles need 19.
     for (var i = 0; i < data.length; i += _writeChunk) {
@@ -265,6 +279,7 @@ class BleObdTransport implements ObdTransport {
 
   @override
   Future<void> disconnect() async {
+    _closed = true;
     _connected = false;
     await _sub?.cancel();
     await _connSub?.cancel();
@@ -335,3 +350,4 @@ class BleScanner {
     _ctrl.close();
   }
 }
+
