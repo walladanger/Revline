@@ -1217,6 +1217,9 @@ class VehicleRepository extends ChangeNotifier {
     _log = sink;
     _rec.info('start: ${pids.length} channels → $logPath + ${sessionPath ?? '(no drive file: $sessionError)'}');
     _event('recording started: ${pids.length} channels');
+    _quietSince = null;
+    _guard?.cancel();
+    _guard = Timer.periodic(autoStopCheckEvery, (_) => _checkGuard());
     notifyListeners();
   }
 
@@ -1381,8 +1384,102 @@ class VehicleRepository extends ChangeNotifier {
     return b.toString();
   }
 
+  // ── forgotten-recording guard ──
+  // A recording left running (Warwick, 2026-12-01: "was definitely NOT meant
+  // to be left on all night") stops on its own once the drive is over.
+
+  /// Settings → Behaviour → *Stop recording when the engine is off*.
+  bool autoStopRecording = true;
+
+  /// How long the car must stay quiet: engine off and not moving, or the car
+  /// or adapter not answering.
+  Duration autoStopQuiet = const Duration(minutes: 5);
+
+  /// The demo car's engine never stops: its recordings stop after this long
+  /// with Revline off screen.
+  Duration demoOffScreenStop = const Duration(minutes: 10);
+
+  Duration autoStopCheckEvery = const Duration(seconds: 10);
+
+  Timer? _guard;
+  DateTime? _quietSince;
+  bool _onScreen = true;
+  DateTime? _offScreenSince;
+
+  /// Why the last recording stopped on its own, until the UI takes it.
+  String? autoStopNote;
+
+  /// Hands [autoStopNote] to the UI once.
+  String? takeAutoStopNote() {
+    final n = autoStopNote;
+    autoStopNote = null;
+    return n;
+  }
+
+  /// Revline came on screen or went off it (app lifecycle).
+  void setOnScreen(bool on) {
+    if (on == _onScreen) return;
+    _onScreen = on;
+    _offScreenSince = on ? null : DateTime.now();
+  }
+
+  /// Why the car counts as quiet right now, or null while it's in use.
+  String? get _quietReason {
+    if (state == ConnState.reconnecting) return 'the adapter link was lost';
+    if (state == ConnState.waitingForCar) return 'the car stopped answering';
+    if (state != ConnState.connected) return null;
+    final speed = values[0x0D];
+    if (speed != null && speed > 0.5) return null;
+    final rpm = values[0x0C];
+    if (rpm != null) return rpm < 50 ? 'the engine was off' : null;
+    // No rpm on this car: a charging alternator means the engine runs.
+    final v = voltage;
+    return v != null && v < 13.2 ? 'the engine was off (battery ${v.toStringAsFixed(1)} V)' : null;
+  }
+
+  void _checkGuard() {
+    if (!logging || !autoStopRecording) {
+      _quietSince = null;
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastKind == TransportKind.demo) {
+      final off = _offScreenSince;
+      if (!_onScreen && off != null && now.difference(off) >= demoOffScreenStop) {
+        unawaited(_autoStop('demo car, Revline off screen for ${_span(demoOffScreenStop)}', 'demo off screen'));
+      }
+      return;
+    }
+    final why = _quietReason;
+    if (why == null) {
+      _quietSince = null;
+      return;
+    }
+    final since = _quietSince ??= now;
+    if (now.difference(since) >= autoStopQuiet) {
+      unawaited(_autoStop('$why for ${_span(autoStopQuiet)}', 'car quiet'));
+    }
+  }
+
+  static String _span(Duration d) => d.inMinutes >= 1 ? '${d.inMinutes} min' : '${d.inSeconds} s';
+
+  Future<void> _autoStop(String why, String marker) async {
+    if (!logging) return;
+    _guard?.cancel();
+    _guard = null;
+    _rec.info('stopped automatically: $why');
+    _event('recording stopped automatically: $why');
+    _writeLogRow(event: 'auto stop: $marker');
+    await stopLog();
+    autoStopNote = 'Recording stopped on its own: $why.';
+    notifyListeners();
+  }
+
   /// Stop recording; returns the CSV path ([sessionPath] has the drive file).
   Future<String?> stopLog() async {
+    _guard?.cancel();
+    _guard = null;
+    _quietSince = null;
     final sink = _log;
     final t = _logSeconds;
     if (sink != null) {

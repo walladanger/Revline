@@ -91,8 +91,10 @@ Future<void> _run() async {
     };
   garage.attach(vehicle);
   vehicle.setAlarmRules(settings.alarmRules);
+  vehicle.autoStopRecording = settings.autoStopRecording;
   settings.addListener(() {
     if (!identical(vehicle.alarmRules, settings.alarmRules)) vehicle.setAlarmRules(settings.alarmRules);
+    vehicle.autoStopRecording = settings.autoStopRecording;
   });
 
   // On-device maintenance notifications (ok → due soon → overdue).
@@ -142,8 +144,14 @@ Future<void> _run() async {
 
   // Session end goes into the log; a run without it shows as "ended early".
   AppLifecycleListener(
-    onResume: () => _app.info('resumed'),
-    onPause: () => _app.info('paused'),
+    onResume: () {
+      _app.info('resumed');
+      vehicle.setOnScreen(true);
+    },
+    onPause: () {
+      _app.info('paused');
+      vehicle.setOnScreen(false);
+    },
     onDetach: () {
       _app.info('detached');
       unawaited(log.markEnded());
