@@ -40,6 +40,40 @@ extension DataKindText on DataKind {
   };
 }
 
+/// Switches the data folder to [target], moving the files with [move]: a
+/// progress dialog while it runs, the open debug log follows, and a snack bar
+/// says how it went. Used by Settings → Storage and the own-folder notice.
+Future<MigrationReport> moveDataFolder(BuildContext context, String target, {required bool move}) async {
+  final folder = context.read<DataFolder>();
+  final debug = context.read<DebugLog>();
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final progress = ValueNotifier<(int, int)>((0, 0));
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _ProgressDialog(title: move ? 'Moving files…' : 'Switching folder…', progress: progress),
+  ));
+  final current = debug.currentPath;
+  final report = await folder.changeRoot(
+    target,
+    moveFiles: move,
+    skip: {?current},
+    onProgress: (done, total) => progress.value = (done, total),
+  );
+  if (report.failed.isEmpty) await debug.moveTo(folder.dir(DataKind.debug));
+  navigator.pop();
+  progress.dispose();
+  RevLog.of('storage').info('change folder: $report');
+  messenger?.showSnackBar(SnackBar(
+    duration: const Duration(seconds: 6),
+    content: Text(report.failed.isEmpty
+        ? (move ? 'Folder changed: ${report.moved} files moved.' : 'Folder changed. Your old files stayed where they were.')
+        : "Folder not changed: couldn't use ${report.failed.first}."),
+  ));
+  return report;
+}
+
 /// Settings → Storage: where the Revline folder is, what's in it, moving it,
 /// and a full backup zip. Reads [DataFolder], [Exporter] and [DebugLog].
 class StorageView extends StatefulWidget {
@@ -50,8 +84,6 @@ class StorageView extends StatefulWidget {
 }
 
 class _StorageViewState extends State<StorageView> {
-  static final _log = RevLog.of('storage');
-
   late DataFolder _folder;
   Future<Map<DataKind, (int, int)>>? _usage;
   Future<int?>? _free;
@@ -92,31 +124,7 @@ class _StorageViewState extends State<StorageView> {
       ),
     );
     if (move == null || !mounted) return;
-    final debug = context.read<DebugLog>();
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final progress = ValueNotifier<(int, int)>((0, 0));
-    unawaited(showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ProgressDialog(title: move ? 'Moving files…' : 'Switching folder…', progress: progress),
-    ));
-    final current = debug.currentPath;
-    final report = await _folder.changeRoot(
-      target,
-      moveFiles: move,
-      skip: {?current},
-      onProgress: (done, total) => progress.value = (done, total),
-    );
-    if (report.failed.isEmpty) await debug.moveTo(_folder.dir(DataKind.debug));
-    if (mounted) Navigator.of(context, rootNavigator: true).pop();
-    progress.dispose();
-    _log.info('change folder: $report');
-    messenger?.showSnackBar(SnackBar(
-      duration: const Duration(seconds: 6),
-      content: Text(report.failed.isEmpty
-          ? (move ? 'Folder changed: ${report.moved} files moved.' : 'Folder changed. Your old files stayed where they were.')
-          : "Folder not changed: couldn't use ${report.failed.first}."),
-    ));
+    await moveDataFolder(context, target, move: move);
     if (mounted) setState(_refresh);
   }
 

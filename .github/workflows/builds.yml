@@ -7,11 +7,16 @@ name: Builds
 on:
   workflow_dispatch:
     inputs:
+      android_only:
+        description: Build only Android after tests
+        type: boolean
+        default: false
       macos:
         description: Also build macOS (macOS runners use 10x the free minutes)
         type: boolean
         default: false
   push:
+    branches: ['codex/fix-multi-pid-reconnect-loop']
     tags: ['v*']
 
 env:
@@ -20,6 +25,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -44,6 +50,7 @@ jobs:
 
   windows:
     needs: test
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -98,6 +105,7 @@ jobs:
 
   linux:
     needs: test
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -120,7 +128,7 @@ jobs:
 
   macos:
     needs: test
-    if: github.event_name == 'push' || inputs.macos
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' && inputs.macos && !inputs.android_only
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -151,6 +159,7 @@ jobs:
   android:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - name: Signing mode
@@ -231,11 +240,16 @@ jobs:
             cp "$apk" "out/Revline-$version-debug-key.apk"
             echo "Signed with this runner's debug key ($got): Revline-$version-debug-key.apk"
           fi
+      - name: APK checksum
+        run: cd out && sha256sum Revline-*.apk > SHA256SUMS.txt
       - name: Remove the key file
         if: always()
         run: rm -f "$RUNNER_TEMP/revline-release.jks"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.signing.outputs.mode == 'release' && 'Revline-android' || 'Revline-android-debug-key' }}
-          path: out/Revline-*.apk
+          path: |
+            out/Revline-*.apk
+            out/SHA256SUMS.txt
           if-no-files-found: error
+

@@ -45,3 +45,4 @@ jobs:
       - name: Full app regression suite
         working-directory: app
         run: flutter test --exclude-tags shots
+

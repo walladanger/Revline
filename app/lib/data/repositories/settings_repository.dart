@@ -60,6 +60,10 @@ class SettingsRepository extends ChangeNotifier {
   /// Page content scrolls under see-through, blurred top and bottom bars.
   bool glassBars = true;
   bool autoOdometer = true;
+
+  /// A recording stops on its own after 5 minutes with the engine off (or
+  /// the car not answering); demo-car recordings after 10 minutes off screen.
+  bool autoStopRecording = true;
   List<GaugeSlot> slots = defaultSlots;
   List<AlarmRule> alarmRules = defaultAlarmRules;
   bool alarmSound = true;
@@ -109,6 +113,7 @@ class SettingsRepository extends ChangeNotifier {
     keepScreenOn = _prefs.getBool('keepOn') ?? true;
     glassBars = _prefs.getBool('glassBars') ?? true;
     autoOdometer = _prefs.getBool('autoOdo') ?? true;
+    autoStopRecording = _prefs.getBool('autoStopRec') ?? true;
     alarmSound = _prefs.getBool('alarmSound') ?? true;
     reminders = _prefs.getBool('reminders') ?? true;
     debugLevel = DebugLevel.values.asNameMap()[_prefs.getString('debugLevel')] ?? DebugLevel.basic;
@@ -177,6 +182,13 @@ class SettingsRepository extends ChangeNotifier {
     _changed('glassBars', glassBars, v);
     glassBars = v;
     _prefs.setBool('glassBars', v);
+    notifyListeners();
+  }
+
+  void setAutoStopRecording(bool v) {
+    _changed('autoStopRec', autoStopRecording, v);
+    autoStopRecording = v;
+    _prefs.setBool('autoStopRec', v);
     notifyListeners();
   }
 

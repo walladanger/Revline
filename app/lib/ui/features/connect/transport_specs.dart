@@ -89,3 +89,4 @@ TransportSpec bleSpec({
     onAdapterReady: (isCurrent) => current.confirmLayout(isCurrent: isCurrent),
   );
 }
+

@@ -92,6 +92,9 @@ void main() {
     );
     expect(find.text('/home/u/Documents/Revline'), findsOneWidget);
     expect(find.text('Basic · view, export or clear'), findsOneWidget);
+    // Built in the scroll cache isn't on screen (the Behaviour card grew in 0.1.17).
+    await tester.ensureVisible(find.byKey(const ValueKey('settings:debugLog')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings:debugLog')));
     await tester.pumpAndSettle();
     expect(find.byType(DebugLogView), findsOneWidget);

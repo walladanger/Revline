@@ -18,8 +18,27 @@ Public regression boundaries are VehicleRepository.connect/disconnect, successfu
 - Keep capability history by stable adapter identity instead of display name.
 - Add small redacted fixtures from historical sessions and measure real-adapter behavior.
 
-## Validation
+## Native dongle capture follow-up
+
+The three captured OBDeleven 2 bring-up attempts establish a BLE link and
+receive framed bytes, but none contains the SetProtocol acknowledgement this
+client implements. Those exact fragmented replies now have replay tests.
+They produce an explicit native-protocol mismatch instead of claiming radio
+silence, and a link that closes during a write fails promptly. Unmatched
+frames are bounded in memory.
+
+Neither native SetProtocol acknowledgement nor an ELM prompt/OK alone means the car is connected.
+A complete positive Mode 01 PID 00 reply is required before live polling;
+otherwise the adapter waits for the car, with the existing reconnect owner.
+
+This does not establish OBDeleven hardware compatibility. A successful
+official-app BLE capture, including its connection setup, is still needed to
+implement the missing device-specific exchange. Captured replies are not
+reinterpreted as success and no authentication flow is guessed.
+
+## Checks
 
 PR checks use Flutter 3.50.1, matching the existing build workflow. Run obd_core tests, app analysis and app tests excluding screenshot captures. A physical Android/adapter check remains required: cold connect, Cancel during bring-up, repeated reconnect, ignition off/on, Bluetooth off/on, out-of-range recovery and background/foreground.
 
 Keep automatic reconnect owned by VehicleRepository. Do not add a second transport reconnect loop or infer hardware support from an ELM version banner.
+
