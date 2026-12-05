@@ -260,7 +260,16 @@ jobs:
       - name: Remove the key file
         if: always()
         run: rm -f "$RUNNER_TEMP/revline-release.jks"
-      - uses: actions/upload-artifact@v7
+      # The build, signature and checksum steps above are the real proof the APK is good.
+      # Uploading it to GitHub's artifact storage is best-effort: the free plan allows
+      # 500 MB of artifact storage for the WHOLE account, shared across every repo, so a
+      # quota hit (often caused by the other repos' runs) must not turn a successful,
+      # verified build red. With free quota the upload succeeds as before; when it cannot,
+      # the next step reports it loudly. A broken build still fails the job at the Build
+      # step, so this never hides a code problem.
+      - id: upload-apk
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.signing.outputs.mode == 'release' && 'Revline-android' || 'Revline-android-debug-key' }}
           path: |
@@ -268,3 +277,16 @@ jobs:
             out/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+      - name: Report the APK artifact outcome
+        if: always()
+        run: |
+          outcome="${{ steps.upload-apk.outcome }}"
+          if [ "$outcome" = "success" ]; then
+            echo "APK artifact uploaded."
+          elif [ "$outcome" = "skipped" ]; then
+            echo "APK upload skipped because an earlier step already failed the build."
+          else
+            msg="The APK was built and signature-verified, but the GitHub artifact upload failed. On the free plan the 500 MB artifact-storage quota is shared across every walladanger repo, so this is usually a quota hit, not a build problem. The build itself succeeded; free some artifact storage or lower ARTIFACT_RETENTION_DAYS to get the APK download back."
+            echo "::warning title=Android APK built & verified, not uploaded::$msg"
+            { echo "### Android APK: built & verified, NOT uploaded"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
