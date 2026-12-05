@@ -19,8 +19,19 @@ on:
     branches: ['codex/fix-multi-pid-reconnect-loop']
     tags: ['v*']
 
+# One run per branch/tag at a time: a new push cancels the previous run on the
+# same ref, so abandoned builds stop uploading artifacts and eating the storage quota.
+concurrency:
+  group: builds-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   FLUTTER_VERSION: '3.50.1'
+  # Artifact retention (days). GitHub's free plan allows 500 MB of artifact storage
+  # account-wide; short retention keeps the quota from filling and failing uploads.
+  # Test artifacts 3 d, failed-build debugging 7 d, dev builds 14 d, release candidates
+  # 30 d. Stable production releases (v* tags) are kept by the release itself, not here.
+  ARTIFACT_RETENTION_DAYS: '14'
 
 jobs:
   test:
@@ -81,6 +92,7 @@ jobs:
         with:
           name: Revline-windows-x64
           path: Revline-windows-x64.zip
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
       # Setup.exe (Inno Setup 6): per-user install with Start-menu entry and
       # uninstaller; a newer Setup installs over the old one.
       - name: Setup.exe
@@ -102,6 +114,7 @@ jobs:
         with:
           name: Revline-windows-setup
           path: installer/Revline-Setup-*.exe
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   linux:
     needs: test
@@ -125,6 +138,7 @@ jobs:
         with:
           name: Revline-linux-x64
           path: Revline-linux-x64.tar.gz
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   macos:
     needs: test
@@ -146,6 +160,7 @@ jobs:
         with:
           name: Revline-macos
           path: Revline-macos.zip
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   # Signed with the one permanent Revline key (repo secrets, set by tools/make-signing-key.ps1),
   # so every APK installs over the previous one and the phone keeps its data. When all five
@@ -252,4 +267,4 @@ jobs:
             out/Revline-*.apk
             out/SHA256SUMS.txt
           if-no-files-found: error
-
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
