@@ -725,10 +725,11 @@ class VehicleRepository extends ChangeNotifier {
       adopted = true;
       _pendingTransport = null;
       _lastKind = client.transport.kind;
-      state = ConnState.connected;
-      status = 'Connected (native dongle)';
-      _event('connected (native dongle)');
-      _conn.info('connected to the native dongle in $_connSecs s, ${client.supportedPids.length} sensors');
+      state = client.carConnected ? ConnState.connected : ConnState.waitingForCar;
+      status = client.carConnected ? 'Connected (native dongle)' : 'Adapter connected · turn the ignition on';
+      _event(client.carConnected ? 'connected (native dongle)' : 'native adapter up, car not answering');
+      _conn.info('native adapter ready in $_connSecs s, car: ${client.carConnected ? 'answering' : 'silent'}, '
+          '${client.supportedPids.length} sensors');
       if (isReconnect) {
         reconnects++;
         droppedAt = null;
@@ -736,8 +737,12 @@ class VehicleRepository extends ChangeNotifier {
       }
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
-      if (!isReconnect) unawaited(_readIdentity());
-      unawaited(_loop(gen));
+      if (client.carConnected) {
+        if (!isReconnect) unawaited(_readIdentity());
+        unawaited(_loop(gen));
+      } else {
+        unawaited(_waitForDongleCar(gen, client));
+      }
     } catch (e, st) {
       await cleanup();
       if (gen != _gen) return;
@@ -757,6 +762,38 @@ class VehicleRepository extends ChangeNotifier {
       if (identical(_pendingTransport, client.transport)) _pendingTransport = null;
       if (identical(_pendingFinished, finished.future)) _pendingFinished = null;
       finished.complete();
+    }
+  }
+
+  Future<void> _waitForDongleCar(int gen, DongleClient client) async {
+    while (gen == _gen && state == ConnState.waitingForCar && client.transport.isConnected) {
+      await Future<void>.delayed(carRetryInterval);
+      if (gen != _gen || state != ConnState.waitingForCar) return;
+      if (_hold) continue;
+      _cycleRunning = true;
+      try {
+        client.supportedPids = await client.discoverSupportedPids();
+      } on DongleException catch (e) {
+        _conn.fine('waiting for native vehicle: $e');
+      } finally {
+        _cycleRunning = false;
+      }
+      if (gen != _gen || state != ConnState.waitingForCar) return;
+      if (client.session.consecutiveTimeouts >= 3) {
+        _dropReason = 'the native dongle stopped answering while waiting for the car';
+        await client.transport.disconnect();
+        return;
+      }
+      if (client.carConnected) {
+        state = ConnState.connected;
+        status = 'Connected (native dongle)';
+        _logEvent('car answering (native dongle)');
+        unawaited(_readIdentity());
+        unawaited(_loop(gen));
+        notifyListeners();
+        return;
+      }
+      notifyListeners();
     }
   }
 
@@ -1506,4 +1543,5 @@ class VehicleRepository extends ChangeNotifier {
     super.dispose();
   }
 }
+
 

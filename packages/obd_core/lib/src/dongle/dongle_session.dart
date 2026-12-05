@@ -45,6 +45,20 @@ class DongleTimeout extends DongleException {
   String toString() => 'Dongle timeout${context.isEmpty ? '' : ' ($context)'}';
 }
 
+/// Bytes arrived over Bluetooth, but none acknowledged the native command.
+/// This is distinct from a silent radio or a vehicle that did not answer.
+class DongleProtocolMismatch extends DongleTimeout {
+  DongleProtocolMismatch(this.command, this.receivedFrames) : super(command);
+
+  final String command;
+  final List<String> receivedFrames;
+
+  @override
+  String toString() => 'Bluetooth connected, but the dongle did not acknowledge '
+      'Revline\'s native protocol ($command). Received: ${receivedFrames.join('; ')}. '
+      'Native compatibility has not been verified for this response.';
+}
+
 /// A UDS/KWP negative response (`7F <sid> <nrc>`), surfaced for the caller
 /// to inspect instead of being thrown as a generic error.
 class DongleNegativeResponse implements Exception {
@@ -84,6 +98,9 @@ class DongleSession {
   bool Function(List<int>)? _pendingAccept;
   final _rxQueue = <List<int>>[];
   Future<void> _chain = Future.value();
+  final _recentFrames = <String>[];
+  int _receivedFrames = 0;
+  bool _closed = false;
 
   /// Requests in a row that got no answer. Reset by any answer, so a
   /// dongle that stays connected over BLE but stops answering is noticed
@@ -97,6 +114,7 @@ class DongleSession {
 
   /// Attach to the transport's byte stream. Idempotent.
   void attach() {
+    if (_closed) throw StateError('Dongle session closed');
     if (_sub != null) return;
     _sub = transport.incoming.listen(_onBytes, onError: (Object e) {
       final p = _pending;
@@ -112,6 +130,9 @@ class DongleSession {
 
   void _onBytes(Uint8List bytes) {
     for (final raw in _assembler.feed(bytes)) {
+      _receivedFrames++;
+      _recentFrames.add(raw.take(16).map((b) => b.toRadixString(16).padLeft(2, '0')).join(' '));
+      if (_recentFrames.length > 4) _recentFrames.removeAt(0);
       final decoded = obdDecodeFrame(raw, verifyCrc: true);
       if (decoded == null) continue;
       if (!decoded.crcOk) {
@@ -126,6 +147,8 @@ class DongleSession {
       if (p != null && !p.isCompleted && (_pendingAccept?.call(payload) ?? true)) {
         p.complete(payload);
       } else {
+        // Unsolicited or incompatible traffic must not grow without bound.
+        if (_rxQueue.length >= 32) _rxQueue.removeAt(0);
         _rxQueue.add(payload);
       }
     }
@@ -139,6 +162,7 @@ class DongleSession {
   }
 
   Future<List<int>> _wait(bool Function(List<int>) accept, Duration timeout) async {
+    if (_closed || !transport.isConnected) throw DongleTimeout('link closed');
     // Serve a buffered matching payload first (e.g. a response that arrived
     // together with the busy NRC we just consumed).
     final idx = _rxQueue.indexWhere(accept);
@@ -166,7 +190,7 @@ class DongleSession {
   }
 
   Future<void> _write(List<int> command) {
-    if (!transport.isConnected) {
+    if (_closed || !transport.isConnected) {
       throw DongleTimeout('not connected');
     }
     return transport.write(obdFrame(command));
@@ -176,8 +200,20 @@ class DongleSession {
   /// with `[0x20][0x00]`.
   Future<void> setProtocol(DongleProtocol protocol, {Duration? timeout}) {
     return _locked(() async {
+      final before = _receivedFrames;
       await _write([0x20, int.parse(protocol.id, radix: 16)]);
-      final resp = await _wait((p) => p.length >= 2 && p[0] == 0x20, timeout ?? defaultTimeout);
+      late final List<int> resp;
+      try {
+        resp = await _wait((p) => p.length >= 2 && p[0] == 0x20, timeout ?? defaultTimeout);
+      } on DongleTimeout {
+        if (!_closed && transport.isConnected && _receivedFrames > before) {
+          final replies = List<String>.unmodifiable(_recentFrames.skip(
+              _recentFrames.length > _receivedFrames - before ? _recentFrames.length - (_receivedFrames - before) : 0));
+          _log.warning('native SetProtocol received an unrecognized reply: ${replies.join('; ')}');
+          throw DongleProtocolMismatch('SetProtocol', replies);
+        }
+        rethrow;
+      }
       final status = resp.length >= 2 ? resp[1] : -1;
       if (status != 0) throw DongleException(status, 'SetProtocol');
     });
@@ -226,9 +262,13 @@ class DongleSession {
   /// Stop listening. A request still waiting fails at once instead of
   /// running into its timeout.
   Future<void> dispose() async {
+    _closed = true;
     _failPending('session closed');
     await _sub?.cancel();
     _sub = null;
     _assembler.reset();
+    _rxQueue.clear();
+    _recentFrames.clear();
   }
 }
+

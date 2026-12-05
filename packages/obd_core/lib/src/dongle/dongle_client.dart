@@ -43,6 +43,8 @@ class DongleClient {
   late final DongleVag vag = DongleVag(session);
 
   Set<int> supportedPids = {};
+  /// True only after a complete positive Mode 01 PID 00 reply from the car.
+  bool carConnected = false;
   bool _multiPidOk = true;
 
   /// Standard OBD-II CAN ids (ISO 15765-4 functional addressing).
@@ -150,12 +152,15 @@ class DongleClient {
 
   /// Walk the 0x00/0x20/0x40… bitmask chain over the OBD-II transport.
   Future<Set<int>> discoverSupportedPids() async {
+    carConnected = false;
     await _ensureObd2();
     final out = <int>{};
     for (var base = 0; base <= 0xC0; base += 0x20) {
       if (base != 0 && !out.contains(base)) break;
       try {
         final data = await session.sendRequest([0x01, base]);
+        if (data.length < 6 || data[0] != 0x41 || data[1] != base) break;
+        if (base == 0) carConnected = true;
         final d = splitMode01(data)[base];
         if (d != null) out.addAll(decodeSupportedPids(base, d));
       } on DongleException {
@@ -270,3 +275,4 @@ class DongleClient {
     }
   }
 }
+

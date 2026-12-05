@@ -163,3 +163,4 @@ TransportSpec rememberAdapterOnSuccess(TransportSpec spec, LastAdapter adapter, 
           await spec.onAdapterReady?.call(isCurrent);
           if (isCurrent()) await adapter.save(prefs);
         });
+

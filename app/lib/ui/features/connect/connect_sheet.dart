@@ -667,3 +667,4 @@ class _DeviceTile extends StatelessWidget {
 String protocolMenuLabel(ObdProtocol p) =>
     p == ObdProtocol.j1939 ? '${p.code} · SAE J1939 trucks (not supported yet)' : '${p.code} · ${p.description}';
 
+

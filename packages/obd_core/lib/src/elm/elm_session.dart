@@ -448,9 +448,16 @@ class ElmSession {
   Future<bool> probeCar({Duration timeout = const Duration(seconds: 12)}) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        await send('0100', timeout: timeout);
+        final response = await send('0100', timeout: timeout);
         final dpn = (await send('ATDPN', checkErrors: false)).join();
-        protocol = ObdProtocol.fromDpn(dpn);
+        final detected = ObdProtocol.fromDpn(dpn);
+        final candidate = detected == ObdProtocol.auto ? protocol : detected;
+        final messages = parseMessages(response, protocol: candidate, headers: headers);
+        if (!messages.any((m) => m.data.length >= 6 && m.data[0] == 0x41 && m.data[1] == 0x00)) {
+          info = info?.copyWith(carConnected: false);
+          return false;
+        }
+        protocol = candidate;
         final dp = (await send('ATDP', checkErrors: false)).join(' ').trim();
         info = info?.copyWith(protocol: protocol, protocolText: dp, carConnected: true);
         return true;
@@ -574,3 +581,4 @@ double? parseVoltage(String s) {
   final m = RegExp(r'(\d+(?:\.\d+)?)\s*V?', caseSensitive: false).firstMatch(s);
   return m == null ? null : double.tryParse(m.group(1)!);
 }
+
