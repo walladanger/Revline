@@ -26,6 +26,14 @@ on:
 
 env:
   FLUTTER_VERSION: '3.50.1'
+  # Artifact retention (days): on-demand APK builds are test artifacts; 7 days is
+  # enough to download and install, and keeps the free-plan 500 MB quota clear.
+  ARTIFACT_RETENTION_DAYS: '7'
+
+# One APK build per ref at a time; a new dispatch cancels the previous one.
+concurrency:
+  group: create-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
@@ -155,6 +163,7 @@ jobs:
             out/Revline-*.apk
             out/SHA256SUMS.txt
           if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
       - name: Publish GitHub pre-release
         if: ${{ inputs.publish_prerelease }}
