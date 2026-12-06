@@ -1,3 +1,0 @@
-name: tmp android compile check
-on:
-  workflow_dispatch:
