@@ -38,5 +38,6 @@ export 'src/tp20/tp20_channel.dart';
 export 'src/transport.dart';
 export 'src/uds/module_scan.dart';
 export 'src/uds/service_function.dart';
+export 'src/adapters/adapter_compatibility.dart';
 export 'src/vehicle/vin.dart';
 export 'package:logging/logging.dart' show Level, Logger, LogRecord;
