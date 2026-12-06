@@ -15,6 +15,8 @@ class GarageCar {
     this.demo = false,
     this.placeholder = false,
     this.fingerprint,
+    this.recalls,
+    this.recallsCheckedAt,
     DateTime? added,
     this.lastSeen,
     CarSnapshot? snapshot,
@@ -46,6 +48,14 @@ class GarageCar {
   /// For cars that don't report a VIN: engine computer name + calibration ID,
   /// so the same car is recognised next time.
   String? fingerprint;
+
+  /// Open recalls for this VIN, filled in by a recall lookup (NHTSA or
+  /// manufacturer). Null until the first lookup; empty list means none found.
+  List<RecallInfo>? recalls;
+
+  /// When recalls were last checked for this car, so the UI can offer to
+  /// refresh after a cooldown.
+  DateTime? recallsCheckedAt;
 
   final DateTime added;
 
@@ -111,6 +121,8 @@ class GarageCar {
         if (demo) 'demo': true,
         if (placeholder) 'placeholder': true,
         if (fingerprint != null) 'fingerprint': fingerprint,
+        if (recalls != null) 'recalls': [for (final r in recalls!) r.toJson()],
+        if (recallsCheckedAt != null) 'recallsCheckedAt': recallsCheckedAt!.toIso8601String(),
         'added': added.toIso8601String(),
         if (lastSeen != null) 'lastSeen': lastSeen!.toIso8601String(),
         'snapshot': snapshot.toJson(),
@@ -128,6 +140,10 @@ class GarageCar {
         demo: j['demo'] as bool? ?? false,
         placeholder: j['placeholder'] as bool? ?? false,
         fingerprint: j['fingerprint'] as String?,
+        recalls: (j['recalls'] as List?)
+            ?.map((e) => RecallInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+        recallsCheckedAt: _date(j['recallsCheckedAt']),
         added: _date(j['added']),
         lastSeen: _date(j['lastSeen']),
         snapshot: j['snapshot'] is Map ? CarSnapshot.fromJson(Map<String, dynamic>.from(j['snapshot'] as Map)) : null,
