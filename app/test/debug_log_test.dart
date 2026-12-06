@@ -5,21 +5,29 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
+import 'package:path/path.dart' as p;
 import 'package:revline/data/services/log/debug_log.dart';
 import 'package:revline/data/services/log/error_hooks.dart';
 import 'package:revline/data/services/log/log_store.dart';
 
+import 'test_io.dart';
+
 void main() {
   late Directory tmp;
   late String dir;
+  final logs = <DebugLog>[];
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('revline_log');
-    dir = '${tmp.path}/debug';
+    dir = p.join(tmp.path, 'debug');
   });
-  tearDown(() {
+  tearDown(() async {
     Logger.root.level = Level.INFO;
-    tmp.deleteSync(recursive: true);
+    for (final l in logs) {
+      l.dispose();
+    }
+    logs.clear();
+    await removeTree(tmp);
   });
 
   final launch = DateTime(2026, 11, 27, 14, 31, 2);
@@ -30,12 +38,12 @@ void main() {
       store: store,
       rolloverBytes: rollover,
     );
-    addTearDown(log.dispose);
+    logs.add(log);
     return log;
   }
 
   List<String> names([String? d]) =>
-      Directory(d ?? dir).listSync().map((e) => e.path.split('/').last).toList()
+      Directory(d ?? dir).listSync().map((e) => p.basename(e.path)).toList()
         ..sort();
 
   int sizeOf(Iterable<String> files) =>
@@ -65,7 +73,7 @@ void main() {
     await log.attach(dir, header: ['app: 0.1.10']);
 
     // Written right after the header, without waiting for a flush.
-    expect(log.currentPath, '$dir/revline-20261127-143102.log');
+    expect(log.currentPath, p.join(dir, 'revline-20261127-143102.log'));
     final lines = File(log.currentPath!).readAsLinesSync();
     expect(lines, hasLength(4));
     expect(lines.take(2), ['# app: 0.1.10', '# previous run: none']);
@@ -248,8 +256,8 @@ void main() {
       'revline-20261127-143102-2.log',
       'revline-20261127-143102.log',
     ]);
-    expect(log.currentPath, '$dir/revline-20261127-143102-2.log');
-    final first = File('$dir/revline-20261127-143102.log');
+    expect(log.currentPath, p.join(dir, 'revline-20261127-143102-2.log'));
+    final first = File(p.join(dir, 'revline-20261127-143102.log'));
     expect(first.lengthSync(), greaterThanOrEqualTo(4096));
     expect(first.readAsLinesSync().last, endsWith('line 49 ${'x' * 80}'));
 
@@ -325,7 +333,7 @@ void main() {
       await log.flush();
     }
 
-    expect(log.currentPath, '$dir/revline-20261127-143102-16.log');
+    expect(log.currentPath, p.join(dir, 'revline-20261127-143102-16.log'));
     final left = names();
     expect(left, contains('revline-20261126-100000.log')); // previous run
     expect(left, contains('revline-20261127-143102-16.log')); // active part
@@ -354,7 +362,7 @@ void main() {
     final log = make(store: store)..start();
     try {
       await log.attach('/mem/debug', header: ['app: 0.1.10']);
-      const file = '/mem/debug/revline-20261127-143102.log';
+      final file = p.join('/mem/debug', 'revline-20261127-143102.log');
       var notes = 0;
       log.addListener(() => notes++);
       final drives = RevLog.of('drives');
@@ -405,7 +413,7 @@ void main() {
       expect(notes, 2);
       drives.warning('back');
       expect(
-        store.text('/mem/fallback/revline-20261127-143102.log'),
+        store.text(p.join('/mem/fallback', 'revline-20261127-143102.log')),
         endsWith('  W  drives   back\n'),
       );
     } finally {
@@ -416,22 +424,22 @@ void main() {
   test('same-second launch gets a suffix', () async {
     final a = make()..start();
     await a.attach(dir, header: ['n: a']);
-    expect(a.currentPath, '$dir/revline-20261127-143102.log');
+    expect(a.currentPath, p.join(dir, 'revline-20261127-143102.log'));
     a.dispose();
 
     final b = make(rollover: 4096)..start();
     await b.attach(dir, header: ['n: b']);
-    expect(b.currentPath, '$dir/revline-20261127-143102a.log');
+    expect(b.currentPath, p.join(dir, 'revline-20261127-143102a.log'));
     for (var i = 0; i < 50; i++) {
       app.info('line $i ${'x' * 80}');
     }
     await b.flush();
-    expect(b.currentPath, '$dir/revline-20261127-143102a-2.log');
+    expect(b.currentPath, p.join(dir, 'revline-20261127-143102a-2.log'));
     b.dispose();
 
     final c = make()..start();
     await c.attach(dir, header: ['n: c']);
-    expect(c.currentPath, '$dir/revline-20261127-143102b.log');
+    expect(c.currentPath, p.join(dir, 'revline-20261127-143102b.log'));
     final files = await c.files();
     expect(files.map((f) => f.name), [
       'revline-20261127-143102b.log',
@@ -556,12 +564,12 @@ void main() {
     app.info('before move');
     await log.flush();
 
-    final elsewhere = '${tmp.path}/elsewhere/debug';
+    final elsewhere = p.join(tmp.path, 'elsewhere', 'debug');
     final moving = log.moveTo(elsewhere);
     app.info('during move');
     await moving;
-    expect(log.currentPath, '$elsewhere/revline-20261127-143102.log');
-    expect(File('$dir/revline-20261127-143102.log').existsSync(), isFalse);
+    expect(log.currentPath, p.join(elsewhere, 'revline-20261127-143102.log'));
+    expect(File(p.join(dir, 'revline-20261127-143102.log')).existsSync(), isFalse);
 
     app.info('after move');
     await log.flush();
@@ -610,13 +618,13 @@ void main() {
       return '/mem/b';
     };
     await log.attach('/mem/a', header: ['app: 0.1.10']);
-    store.failOpenUnder = '/mem/a/';
+    store.failOpenUnder = '/mem/a';
     for (var i = 0; i < 50; i++) {
       app.info('line $i ${'x' * 80}');
     }
     await log.flush();
 
-    expect(log.currentPath, '/mem/b/revline-20261127-143102-2.log');
+    expect(log.currentPath, p.join('/mem/b', 'revline-20261127-143102-2.log'));
     expect(log.writeError, isNull);
     expect(asked, hasLength(1));
     expect(asked.single, isA<FileSystemException>());
@@ -630,24 +638,24 @@ void main() {
 
     app.info('after');
     await log.flush();
-    final moved = store.text('/mem/b/revline-20261127-143102-2.log');
+    final moved = store.text(p.join('/mem/b', 'revline-20261127-143102-2.log'));
     expect(moved, contains('debug log moved to fallback /mem/b'));
     expect(moved, contains('  I  app      after'));
     expect(
-      store.text('/mem/a/revline-20261127-143102.log'),
+      store.text(p.join('/mem/a', 'revline-20261127-143102.log')),
       contains('line 49'),
       reason: 'the first part stays where it was',
     );
     final files = await log.files();
-    expect(files.map((f) => f.path), ['/mem/b/revline-20261127-143102-2.log']);
+    expect(files.map((f) => f.path), [p.join('/mem/b', 'revline-20261127-143102-2.log')]);
   });
 
   test('attach that will not open goes to fallbackDir; with none, writing stops as before', () async {
-    final store = MemStore()..failOpenUnder = '/mem/a/';
+    final store = MemStore()..failOpenUnder = '/mem/a';
     final log = make(store: store)..start();
     log.fallbackDir = (_) async => '/mem/b';
     await log.attach('/mem/a', header: ['app: 0.1.10']);
-    expect(log.currentPath, '/mem/b/revline-20261127-143102.log');
+    expect(log.currentPath, p.join('/mem/b', 'revline-20261127-143102.log'));
     expect(log.writeError, isNull);
     app.info('hello');
     await log.flush();
@@ -660,7 +668,7 @@ void main() {
       ),
     );
 
-    final stuck = make(store: MemStore()..failOpenUnder = '/mem/a/')..start();
+    final stuck = make(store: MemStore()..failOpenUnder = '/mem/a')..start();
     stuck.fallbackDir = (_) async => null;
     await stuck.attach('/mem/a', header: ['app: 0.1.10']);
     expect(stuck.writeError, isA<FileSystemException>());
@@ -674,9 +682,9 @@ void main() {
       final log = make(store: store)..start();
       log.fallbackDir = (_) async => '/mem/b';
       await log.attach('/mem/a', header: ['app: 0.1.10']);
-      store.failOpenUnder = '/mem/x/';
+      store.failOpenUnder = '/mem/x';
       await log.moveTo('/mem/x');
-      expect(log.currentPath, '/mem/b/revline-20261127-143102.log');
+      expect(log.currentPath, p.join('/mem/b', 'revline-20261127-143102.log'));
       expect(log.writeError, isNull);
       final warnings = log.recent.where((l) => l.level == Level.WARNING);
       expect(warnings.map((l) => l.text), [
@@ -740,7 +748,7 @@ class MemStore implements LogStore {
   @override
   Future<List<(String, int, DateTime)>> list(String dir) async => [
     for (final e in files.entries)
-      if (e.key.startsWith('$dir/'))
+      if (p.equals(p.dirname(e.key), dir))
         (e.key, e.value.length, DateTime(2026, 11, 27)),
   ];
 

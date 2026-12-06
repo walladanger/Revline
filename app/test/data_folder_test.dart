@@ -16,6 +16,8 @@ import 'package:revline/data/services/storage/storage_ops_io.dart'
 import 'package:revline/ui/core/units.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'test_io.dart';
+
 /// Real file operations, except that [move] and [copy] fail for files named
 /// [failOn], [delete] fails for files named [failDelete], [writable] says
 /// no below any of [unwritable], and moves wait for [gate].
@@ -134,10 +136,10 @@ void main() {
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('revline_folder');
-    docs = '${tmp.path}/docs';
-    support = '${tmp.path}/support';
-    sd = '${tmp.path}/sd';
-    sd1 = '${tmp.path}/sd1';
+    docs = p.join(tmp.path, 'docs');
+    support = p.join(tmp.path, 'support');
+    sd = p.join(tmp.path, 'sd');
+    sd1 = p.join(tmp.path, 'sd1');
     sdk = 34;
     permission = false;
     free = 1 << 30;
@@ -150,7 +152,7 @@ void main() {
       (c) async => switch (c.method) {
         'getApplicationDocumentsDirectory' => docs,
         'getApplicationSupportDirectory' => support,
-        _ => '${tmp.path}/other',
+        _ => p.join(tmp.path, 'other'),
       },
     );
     messenger.setMockMethodCallHandler(PlatformStorage.channel, (c) async {
@@ -161,10 +163,10 @@ void main() {
             'sdk': sdk,
             'manufacturer': 'Google',
             'model': 'Pixel 7',
-            'documents': '$sd/Documents',
-            'download': '$sd/Download',
-            'appExternal': '$sd/Android/data/x/files',
-            'sdCards': ['$sd1/Android/data/x/files'],
+            'documents': p.join(sd, 'Documents'),
+            'download': p.join(sd, 'Download'),
+            'appExternal': p.join(sd, 'Android', 'data', 'x', 'files'),
+            'sdCards': [p.join(sd1, 'Android', 'data', 'x', 'files')],
           };
         case 'checkWritePermission':
           return permission;
@@ -183,7 +185,7 @@ void main() {
     await sub?.cancel();
     messenger.setMockMethodCallHandler(pathChannel, null);
     messenger.setMockMethodCallHandler(PlatformStorage.channel, null);
-    tmp.deleteSync(recursive: true);
+    await removeTree(tmp);
   });
 
   Future<DataFolder> folder({StorageOps? ops}) async {
@@ -208,10 +210,10 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     free = 150 << 20;
     final f = await folder();
-    expect(f.root, '$sd/Documents/Revline');
+    expect(f.root, p.join(sd, 'Documents', 'Revline'));
     expect(f.chosen, isFalse);
     expect(f.fallbackReason, isNull);
-    expect(f.dir(DataKind.csv), '$sd/Documents/Revline/csv');
+    expect(f.dir(DataKind.csv), p.join(sd, 'Documents', 'Revline', 'csv'));
     expect(
       warnings().map((r) => r.message),
       contains(contains('150 MB free')),
@@ -226,10 +228,10 @@ void main() {
       "Revline's own folder on SD card",
     ]);
     expect(c.map((x) => x.path), [
-      '$sd/Documents/Revline',
-      '$sd/Download/Revline',
-      '$sd/Android/data/x/files/Revline',
-      '$sd1/Android/data/x/files/Revline',
+      p.join(sd, 'Documents', 'Revline'),
+      p.join(sd, 'Download', 'Revline'),
+      p.join(sd, 'Android', 'data', 'x', 'files', 'Revline'),
+      p.join(sd1, 'Android', 'data', 'x', 'files', 'Revline'),
     ]);
     expect(c.map((x) => x.isDefault), [true, false, false, false]);
     expect(c.map((x) => x.writable), everyElement(isTrue));
@@ -241,20 +243,20 @@ void main() {
   test('iOS: one choice; linux: Documents + picker', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final ios = await folder();
-    expect(ios.root, '$docs/Revline');
+    expect(ios.root, p.join(docs, 'Revline'));
     final one = await ios.choices();
     expect(one, hasLength(1));
-    expect(one.single.path, '$docs/Revline');
+    expect(one.single.path, p.join(docs, 'Revline'));
     expect(one.single.isDefault, isTrue);
     expect(one.single.writable, isTrue);
     expect(one.single.freeBytes, 1 << 30);
 
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final linux = await folder();
-    expect(linux.root, '$docs/Revline');
+    expect(linux.root, p.join(docs, 'Revline'));
     final two = await linux.choices();
     expect(two.map((c) => c.label), ['Documents', 'Choose a folder…']);
-    expect(two.first.path, '$docs/Revline');
+    expect(two.first.path, p.join(docs, 'Revline'));
     expect(two.first.isDefault, isTrue);
     expect(two.first.writable, isTrue);
     expect(two.first.freeBytes, greaterThan(0));
@@ -272,7 +274,7 @@ void main() {
     );
 
     final f = await folder();
-    final mine = '${tmp.path}/nas/Revline';
+    final mine = p.join(tmp.path, 'nas', 'Revline');
     var notified = 0;
     f.addListener(() => notified++);
     await f.choose(mine);
@@ -291,14 +293,14 @@ void main() {
     expect(again.root, mine);
     expect(again.chosen, isTrue);
     expect(again.fallbackReason, isNull);
-    expect(again.dir(DataKind.packs), '$mine/packs');
-    expect(await again.ensure(DataKind.exports), '$mine/exports');
+    expect(again.dir(DataKind.packs), p.join(mine, 'packs'));
+    expect(await again.ensure(DataKind.exports), p.join(mine, 'exports'));
   });
 
   test('unreachable root at launch → fallback within 3 s, banner reason, warning logged', () async {
     // Desktop with a NAS that never answers.
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    final nas = '${tmp.path}/nas/Revline';
+    final nas = p.join(tmp.path, 'nas', 'Revline');
     SharedPreferences.setMockInitialValues({
       DataFolder.prefRoot: nas,
       DataFolder.prefChosen: true,
@@ -306,7 +308,7 @@ void main() {
     final sw = Stopwatch()..start();
     final f = await folder(ops: _HangingOps());
     expect(sw.elapsed, lessThan(const Duration(seconds: 4)));
-    expect(f.root, '$support/Revline');
+    expect(f.root, p.join(support, 'Revline'));
     expect(f.chosen, isTrue);
     expect(f.fallbackReason, contains(nas));
     expect(warnings().map((r) => r.message), contains(contains(nas)));
@@ -320,7 +322,7 @@ void main() {
 
     // Android with the SD card removed: Revline's own folder on internal storage.
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final card = '$sd1/Android/data/x/files/Revline';
+    final card = p.join(sd1, 'Android', 'data', 'x', 'files', 'Revline');
     Directory(card).createSync(recursive: true);
     SharedPreferences.setMockInitialValues({
       DataFolder.prefRoot: card,
@@ -328,7 +330,7 @@ void main() {
     });
     records.clear();
     final a = await folder(ops: _FaultyOps(unwritable: [sd1]));
-    expect(a.root, '$sd/Android/data/x/files/Revline');
+    expect(a.root, p.join(sd, 'Android', 'data', 'x', 'files', 'Revline'));
     expect(a.fallbackReason, contains(card));
     expect(warnings(), isNotEmpty);
     expect(calls, isNot(contains('requestWritePermission')));
@@ -357,11 +359,11 @@ void main() {
     final own = byLabel["Revline's own folder"]!;
     expect(own.isDefault, isTrue);
     expect(own.writable, isTrue);
-    expect(own.path, '$sd/Android/data/x/files/Revline');
+    expect(own.path, p.join(sd, 'Android', 'data', 'x', 'files', 'Revline'));
     expect(byLabel["Revline's own folder on SD card"]!.writable, isTrue);
 
     // Choosing Documents anyway asks again, and lands in the own folder.
-    await f.choose('$sd/Documents/Revline');
+    await f.choose(p.join(sd, 'Documents', 'Revline'));
     expect(f.root, own.path);
     expect(f.fallbackReason, contains('permission'));
 
@@ -375,43 +377,43 @@ void main() {
 
   test('migrateLegacy moves drives, csv, packs; same-path no-op; failing file stays; second run no-op', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final legacyDrives = '$docs/Revline/drives';
-    final legacyLogs = '$docs/Revline/logs';
-    final legacyPacks = '$support/packs';
-    put('$legacyDrives/a.revline', 'drive a');
-    put('$legacyDrives/old.csv', 'time_s,rpm\n0,800\n');
-    put('$legacyDrives/clash.revline', 'a longer drive');
-    put('$legacyDrives/same.revline', 'xx');
-    put('$legacyLogs/l1.csv', 'time_s\n');
-    put('$legacyPacks/revline-vag.pack', 'pack');
-    put('$legacyPacks/broken.pack', 'bad');
+    final legacyDrives = p.join(docs, 'Revline', 'drives');
+    final legacyLogs = p.join(docs, 'Revline', 'logs');
+    final legacyPacks = p.join(support, 'packs');
+    put(p.join(legacyDrives, 'a.revline'), 'drive a');
+    put(p.join(legacyDrives, 'old.csv'), 'time_s,rpm\n0,800\n');
+    put(p.join(legacyDrives, 'clash.revline'), 'a longer drive');
+    put(p.join(legacyDrives, 'same.revline'), 'xx');
+    put(p.join(legacyLogs, 'l1.csv'), 'time_s\n');
+    put(p.join(legacyPacks, 'revline-vag.pack'), 'pack');
+    put(p.join(legacyPacks, 'broken.pack'), 'bad');
 
     final f = await folder(ops: _FaultyOps(failOn: 'broken.pack'));
     final root = f.root;
-    expect(root, '$sd/Documents/Revline');
-    put('$root/drives/clash.revline', 'short');
-    put('$root/drives/same.revline', 'yy');
+    expect(root, p.join(sd, 'Documents', 'Revline'));
+    put(p.join(root, 'drives', 'clash.revline'), 'short');
+    put(p.join(root, 'drives', 'same.revline'), 'yy');
 
     final r = await f.migrateLegacy();
     expect(r.moved, 5);
     expect(r.skipped, 1, reason: 'same.revline: same size already there');
-    expect(r.failed, ['$legacyPacks/broken.pack']);
+    expect(r.failed, [p.join(legacyPacks, 'broken.pack')]);
 
-    expect(names('$root/drives'), [
+    expect(names(p.join(root, 'drives')), [
       'a.revline',
       'clash (2).revline',
       'clash.revline',
       'old.csv',
       'same.revline',
     ]);
-    expect(File('$root/drives/a.revline').readAsStringSync(), 'drive a');
-    expect(File('$root/drives/clash.revline').readAsStringSync(), 'short');
+    expect(File(p.join(root, 'drives', 'a.revline')).readAsStringSync(), 'drive a');
+    expect(File(p.join(root, 'drives', 'clash.revline')).readAsStringSync(), 'short');
     expect(
-      File('$root/drives/clash (2).revline').readAsStringSync(),
+      File(p.join(root, 'drives', 'clash (2).revline')).readAsStringSync(),
       'a longer drive',
     );
-    expect(names('$root/csv'), ['l1.csv']);
-    expect(names('$root/packs'), ['revline-vag.pack']);
+    expect(names(p.join(root, 'csv')), ['l1.csv']);
+    expect(names(p.join(root, 'packs')), ['revline-vag.pack']);
     expect(names(legacyDrives), ['same.revline']);
     expect(
       Directory(legacyLogs).existsSync(),
@@ -432,21 +434,21 @@ void main() {
     // Desktop: the default root is Documents/Revline, so drives/ is already
     // in place; only the CSVs move.
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    docs = '${tmp.path}/docs2';
-    support = '${tmp.path}/support2';
+    docs = p.join(tmp.path, 'docs2');
+    support = p.join(tmp.path, 'support2');
     SharedPreferences.setMockInitialValues({});
-    put('$docs/Revline/drives/keep.revline', 'kept');
-    put('$docs/Revline/logs/l2.csv', 'time_s\n');
+    put(p.join(docs, 'Revline', 'drives', 'keep.revline'), 'kept');
+    put(p.join(docs, 'Revline', 'logs', 'l2.csv'), 'time_s\n');
     final d = await folder();
-    expect(d.root, '$docs/Revline');
+    expect(d.root, p.join(docs, 'Revline'));
     final same = await d.migrateLegacy();
     expect(same.moved, 1);
     expect(same.skipped, 0);
     expect(same.failed, isEmpty);
-    expect(names('$docs/Revline/drives'), ['keep.revline']);
-    expect(names('$docs/Revline/csv'), ['l2.csv']);
-    expect(Directory('$docs/Revline/logs').existsSync(), isFalse);
-    expect(Directory('$docs/Revline').existsSync(), isTrue);
+    expect(names(p.join(docs, 'Revline', 'drives')), ['keep.revline']);
+    expect(names(p.join(docs, 'Revline', 'csv')), ['l2.csv']);
+    expect(Directory(p.join(docs, 'Revline', 'logs')).existsSync(), isFalse);
+    expect(Directory(p.join(docs, 'Revline')).existsSync(), isTrue);
   });
 
   test('migrateLegacy on android clears drivesDir', () async {
@@ -474,16 +476,16 @@ void main() {
     Logger.root.level = Level.ALL;
     final prefs = await SharedPreferences.getInstance();
     void fill(String root, {bool current = false}) {
-      put('$root/drives/d.revline', 'drive');
-      put('$root/csv/c.csv', 'csv');
-      put('$root/debug/old.log', 'old');
-      if (current) put('$root/debug/current.log', 'current');
-      put('$root/exports/e.zip', 'zip');
-      put('$root/packs/p.pack', 'pack');
+      put(p.join(root, 'drives', 'd.revline'), 'drive');
+      put(p.join(root, 'csv', 'c.csv'), 'csv');
+      put(p.join(root, 'debug', 'old.log'), 'old');
+      if (current) put(p.join(root, 'debug', 'current.log'), 'current');
+      put(p.join(root, 'exports', 'e.zip'), 'zip');
+      put(p.join(root, 'packs', 'p.pack'), 'pack');
     }
 
     Map<String, List<String>> tree(String root) => {
-      for (final k in DataKind.values) k.folder: names('$root/${k.folder}'),
+      for (final k in DataKind.values) k.folder: names(p.join(root, k.folder)),
     };
     const full = {
       'drives': ['d.revline'],
@@ -496,15 +498,15 @@ void main() {
 
     // Move, skipping the log that is being written.
     final f = await folder();
-    final a = '${tmp.path}/A/Revline';
+    final a = p.join(tmp.path, 'A', 'Revline');
     await f.choose(a);
     fill(a, current: true);
-    final b = '${tmp.path}/B/Revline';
+    final b = p.join(tmp.path, 'B', 'Revline');
     final progress = <(int, int)>[];
     final r = await f.changeRoot(
       b,
       moveFiles: true,
-      skip: {'$a/debug/current.log'},
+      skip: {p.join(a, 'debug', 'current.log')},
       onProgress: (done, total) => progress.add((done, total)),
     );
     expect(r.moved, 5);
@@ -515,7 +517,7 @@ void main() {
     expect(prefs.getString(DataFolder.prefRoot), b);
     expect(tree(b), full);
     expect(names(a), ['debug'], reason: 'emptied subfolders are removed');
-    expect(names('$a/debug'), ['current.log']);
+    expect(names(p.join(a, 'debug')), ['current.log']);
     expect(
       records
           .where(
@@ -523,8 +525,8 @@ void main() {
           )
           .map((r) => r.message),
       containsAll([
-        contains('copied $a/drives/d.revline'),
-        contains('deleted $a/drives/d.revline'),
+        contains('copied ${p.join(a, 'drives', 'd.revline')}'),
+        contains('deleted ${p.join(a, 'drives', 'd.revline')}'),
       ]),
       reason: 'each copy and delete is logged at FINE',
     );
@@ -536,14 +538,14 @@ void main() {
     // A failing copy: the copies already made are deleted, nothing switches.
     final g = await folder(ops: _FaultyOps(failOn: 'c.csv'));
     expect(g.root, b);
-    final d = '${tmp.path}/D/Revline';
+    final d = p.join(tmp.path, 'D', 'Revline');
     final failed = await g.changeRoot(
       d,
       moveFiles: true,
       onProgress: (done, total) => progress.add((done, total)),
     );
     expect(failed.moved, 0);
-    expect(failed.failed, ['$b/csv/c.csv']);
+    expect(failed.failed, [p.join(b, 'csv', 'c.csv')]);
     expect(progress.last, (
       1,
       5,
@@ -561,7 +563,7 @@ void main() {
     // All copies succeed but one original can't be deleted: still a move;
     // the orphan stays with a warning.
     final h = await folder(ops: _FaultyOps(failDelete: 'e.zip'));
-    final c = '${tmp.path}/C/Revline';
+    final c = p.join(tmp.path, 'C', 'Revline');
     records.clear();
     final orphan = await h.changeRoot(c, moveFiles: true);
     expect(orphan.moved, 5);
@@ -570,13 +572,13 @@ void main() {
     expect(prefs.getString(DataFolder.prefRoot), c);
     expect(tree(c), full);
     expect(names(b), ['exports']);
-    expect(names('$b/exports'), ['e.zip']);
+    expect(names(p.join(b, 'exports')), ['e.zip']);
     expect(warnings().map((r) => r.message), contains(contains('e.zip')));
 
     // A clean move (no faults): the old root is emptied and removed.
     final k = await folder();
     expect(k.root, c);
-    final e = '${tmp.path}/E/Revline';
+    final e = p.join(tmp.path, 'E', 'Revline');
     final clean = await k.changeRoot(e, moveFiles: true);
     expect(clean.moved, 5);
     expect(tree(e), full);
@@ -588,7 +590,7 @@ void main() {
     expect(prefs.getString(DataFolder.prefRoot), e);
 
     // Start empty: nothing moves, the new root has empty subfolders.
-    final s = '${tmp.path}/S/Revline';
+    final s = p.join(tmp.path, 'S', 'Revline');
     final empty = await k.changeRoot(s, moveFiles: false);
     expect(empty.moved, 0);
     expect(k.root, s);
@@ -600,12 +602,12 @@ void main() {
   test('usage counts bytes and files per kind', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final f = await folder();
-    final u = '${tmp.path}/U/Revline';
+    final u = p.join(tmp.path, 'U', 'Revline');
     await f.choose(u);
-    put('$u/drives/a.revline', 'abc');
-    put('$u/drives/b.revline', 'defg');
-    put('$u/csv/c.csv', '12345');
-    put('$u/packs/p.pack', '1');
+    put(p.join(u, 'drives', 'a.revline'), 'abc');
+    put(p.join(u, 'drives', 'b.revline'), 'defg');
+    put(p.join(u, 'csv', 'c.csv'), '12345');
+    put(p.join(u, 'packs', 'p.pack'), '1');
     expect(await f.usage(), {
       DataKind.drives: (7, 2),
       DataKind.csv: (5, 1),
@@ -620,26 +622,29 @@ void main() {
   test('rootFor appends Revline unless already named Revline', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final f = await folder();
-    expect(f.rootFor('/mnt/nas'), '/mnt/nas/Revline');
-    expect(f.rootFor('/mnt/nas/'), '/mnt/nas/Revline');
-    expect(f.rootFor('/mnt/nas/Revline'), '/mnt/nas/Revline');
-    expect(f.rootFor('/mnt/nas/revline/'), '/mnt/nas/revline');
-    expect(f.rootFor('/mnt/Revline backups'), '/mnt/Revline backups/Revline');
+    expect(f.rootFor('/mnt/nas'), p.normalize(p.join('/mnt/nas', 'Revline')));
+    expect(f.rootFor('/mnt/nas/'), p.normalize(p.join('/mnt/nas', 'Revline')));
+    expect(f.rootFor('/mnt/nas/Revline'), p.normalize('/mnt/nas/Revline'));
+    expect(f.rootFor('/mnt/nas/revline/'), p.normalize('/mnt/nas/revline'));
+    expect(
+      f.rootFor('/mnt/Revline backups'),
+      p.normalize(p.join('/mnt/Revline backups', 'Revline')),
+    );
   });
 
   test("a new recording file that can't be opened is reported and written under the fallback root", () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final f = await folder();
-    final root = '${tmp.path}/R/Revline';
+    final root = p.join(tmp.path, 'R', 'Revline');
     await f.choose(root);
     var notified = 0;
     f.addListener(() => notified++);
 
     // A file where a folder should be: nothing can be created inside it.
-    put('${tmp.path}/blocked', 'not a folder');
+    put(p.join(tmp.path, 'blocked'), 'not a folder');
     final v = VehicleRepository()
-      ..csvDir = (() async => '${tmp.path}/blocked/csv')
-      ..drivesDir = (() async => '${tmp.path}/blocked/drives')
+      ..csvDir = (() async => p.join(tmp.path, 'blocked', 'csv'))
+      ..drivesDir = (() async => p.join(tmp.path, 'blocked', 'drives'))
       ..onWriteFailure = f.fallbackFor;
     await v.connect(
       TransportSpec(
@@ -652,8 +657,8 @@ void main() {
     final csv = await v.stopLog();
     await v.disconnect();
 
-    expect(p.dirname(csv!), '$support/Revline/csv');
-    expect(p.dirname(v.sessionPath!), '$support/Revline/drives');
+    expect(p.dirname(csv!), p.join(support, 'Revline', 'csv'));
+    expect(p.dirname(v.sessionPath!), p.join(support, 'Revline', 'drives'));
     expect(v.sessionError, isNull);
     expect(File(csv).readAsLinesSync().length, greaterThan(2));
     expect(f.root, root, reason: 'the root itself stays');
@@ -664,10 +669,13 @@ void main() {
     expect(warnings().map((r) => r.message), contains(contains('blocked')));
 
     // ensure() falls back the same way when a subfolder can't be created.
-    Directory('$root/exports').deleteSync();
-    put('$root/exports', 'not a folder');
-    expect(await f.ensure(DataKind.exports), '$support/Revline/exports');
-    expect(Directory('$support/Revline/exports').existsSync(), isTrue);
+    Directory(p.join(root, 'exports')).deleteSync();
+    put(p.join(root, 'exports'), 'not a folder');
+    expect(
+      await f.ensure(DataKind.exports),
+      p.join(support, 'Revline', 'exports'),
+    );
+    expect(Directory(p.join(support, 'Revline', 'exports')).existsSync(), isTrue);
   });
 
   test(
@@ -675,15 +683,15 @@ void main() {
     () async {
       // A share whose mountpoint is there but nothing is mounted on it.
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      final mountpoint = '${tmp.path}/mnt/nas';
-      final share = '$mountpoint/Revline';
+      final mountpoint = p.join(tmp.path, 'mnt', 'nas');
+      final share = p.join(mountpoint, 'Revline');
       Directory(mountpoint).createSync(recursive: true);
       SharedPreferences.setMockInitialValues({
         DataFolder.prefRoot: share,
         DataFolder.prefChosen: true,
       });
       final f = await folder();
-      expect(f.root, '$support/Revline');
+      expect(f.root, p.join(support, 'Revline'));
       expect(f.fallbackReason, contains("$share isn't there"));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
@@ -704,8 +712,8 @@ void main() {
 
   test('files left in the fallback move back once the root is reachable, after init', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    final root = '${tmp.path}/R/Revline';
-    final fb = '$support/Revline';
+    final root = p.join(tmp.path, 'R', 'Revline');
+    final fb = p.join(support, 'Revline');
     SharedPreferences.setMockInitialValues({
       DataFolder.prefRoot: root,
       DataFolder.prefChosen: true,
@@ -717,42 +725,42 @@ void main() {
     final away = await folder();
     expect(away.root, fb);
     expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
-    put('${await away.ensure(DataKind.drives)}/a.revline', 'drive a');
+    put(p.join(await away.ensure(DataKind.drives), 'a.revline'), 'drive a');
     put(
-      '${await away.ensure(DataKind.drives)}/clash.revline',
+      p.join(await away.ensure(DataKind.drives), 'clash.revline'),
       'from the fallback',
     );
-    put('${await away.ensure(DataKind.csv)}/b.csv', 'csv b');
+    put(p.join(await away.ensure(DataKind.csv), 'b.csv'), 'csv b');
     put(
-      '${await away.ensure(DataKind.debug)}/revline-20261127-090000.log',
+      p.join(await away.ensure(DataKind.debug), 'revline-20261127-090000.log'),
       'log',
     );
 
     // Launch 2: the folder is back (with a different clash.revline in it).
-    put('$root/drives/clash.revline', 'already here');
+    put(p.join(root, 'drives', 'clash.revline'), 'already here');
     final gate = Completer<void>();
     final f = await folder(ops: _FaultyOps(gate: gate.future));
     expect(f.root, root);
-    expect(names('$fb/drives'), [
+    expect(names(p.join(fb, 'drives')), [
       'a.revline',
       'clash.revline',
     ], reason: 'init returned without waiting for the move');
 
     gate.complete();
     await f.settled; // only the run init started, nothing on demand
-    expect(names('$root/drives'), [
+    expect(names(p.join(root, 'drives')), [
       'a.revline',
       'clash (2).revline',
       'clash.revline',
     ]);
     expect(
-      File('$root/drives/clash.revline').readAsStringSync(),
+      File(p.join(root, 'drives', 'clash.revline')).readAsStringSync(),
       'already here',
     );
-    expect(names('$root/csv'), ['b.csv']);
-    expect(names('$root/debug'), ['revline-20261127-090000.log']);
+    expect(names(p.join(root, 'csv')), ['b.csv']);
+    expect(names(p.join(root, 'debug')), ['revline-20261127-090000.log']);
     for (final k in DataKind.values) {
-      expect(names('$fb/${k.folder}'), isEmpty, reason: k.folder);
+      expect(names(p.join(fb, k.folder)), isEmpty, reason: k.folder);
     }
     expect(
       records
@@ -773,7 +781,7 @@ void main() {
     'a reclaim with a failing file keeps the flag and retries next launch',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      final root = '${tmp.path}/R/Revline';
+      final root = p.join(tmp.path, 'R', 'Revline');
       Directory(root).createSync(recursive: true);
       SharedPreferences.setMockInitialValues({
         DataFolder.prefRoot: root,
@@ -789,22 +797,22 @@ void main() {
         DataKind.csv,
         const FileSystemException('No space left on device'),
       );
-      expect(d, '$support/Revline/csv');
+      expect(d, p.join(support, 'Revline', 'csv'));
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
-      put('$d/good.csv', 'good');
-      put('$d/bad.csv', 'bad');
+      put(p.join(d, 'good.csv'), 'good');
+      put(p.join(d, 'bad.csv'), 'bad');
 
       // Launch 2: one file won't move.
       final second = await folder(ops: _FaultyOps(failOn: 'bad.csv'));
       await second.settled;
-      expect(names('$root/csv'), ['good.csv']);
+      expect(names(p.join(root, 'csv')), ['good.csv']);
       expect(names(d), ['bad.csv']);
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
 
       // Launch 3: it moves, and the flag is cleared.
       final third = await folder();
       await third.settled;
-      expect(names('$root/csv'), ['bad.csv', 'good.csv']);
+      expect(names(p.join(root, 'csv')), ['bad.csv', 'good.csv']);
       expect(names(d), isEmpty);
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
 
@@ -815,10 +823,10 @@ void main() {
         DataKind.csv,
         const FileSystemException('No space left on device'),
       );
-      put('$again/later.csv', 'later');
+      put(p.join(again, 'later.csv'), 'later');
       final r = await fourth.reclaimFallback();
       expect(r.moved, 1);
-      expect(names('$root/csv'), ['bad.csv', 'good.csv', 'later.csv']);
+      expect(names(p.join(root, 'csv')), ['bad.csv', 'good.csv', 'later.csv']);
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
     },
   );
@@ -826,16 +834,16 @@ void main() {
   test("Start empty away from Revline's own folder leaves its files there", () async {
     // Android: Revline's own folder is the fallback path, and a normal choice.
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final own = '$sd/Android/data/x/files/Revline';
-    final documents = '$sd/Documents/Revline';
+    final own = p.join(sd, 'Android', 'data', 'x', 'files', 'Revline');
+    final documents = p.join(sd, 'Documents', 'Revline');
     final prefs = await SharedPreferences.getInstance();
     final f = await folder();
     await f.choose(own);
     expect(f.root, own);
     expect(f.fallbackReason, isNull);
     expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
-    put('$own/drives/a.revline', 'drive a');
-    put('$own/csv/a.csv', 'csv a');
+    put(p.join(own, 'drives', 'a.revline'), 'drive a');
+    put(p.join(own, 'csv', 'a.csv'), 'csv a');
 
     final r = await f.changeRoot(documents, moveFiles: false);
     expect(r.moved, 0);
@@ -844,8 +852,8 @@ void main() {
     final again = await folder();
     expect(again.root, documents);
     await again.settled;
-    expect(names('$own/drives'), ['a.revline']);
-    expect(names('$own/csv'), ['a.csv']);
+    expect(names(p.join(own, 'drives')), ['a.revline']);
+    expect(names(p.join(own, 'csv')), ['a.csv']);
     for (final k in DataKind.values) {
       expect(names(again.dir(k)), isEmpty, reason: k.folder);
     }
@@ -858,24 +866,24 @@ void main() {
     // On demand (a future "bring back files" button) it still works.
     final back = await again.reclaimFallback();
     expect(back.moved, 2);
-    expect(names('$documents/drives'), ['a.revline']);
-    expect(names('$documents/csv'), ['a.csv']);
+    expect(names(p.join(documents, 'drives')), ['a.revline']);
+    expect(names(p.join(documents, 'csv')), ['a.csv']);
   });
 
   test(
     'choose() landing on the fallback leaves the 0.1.9 move to run again',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      final nas = '${tmp.path}/nas/Revline';
-      put('$docs/Revline/logs/l.csv', 'time_s\n');
+      final nas = p.join(tmp.path, 'nas', 'Revline');
+      put(p.join(docs, 'Revline', 'logs', 'l.csv'), 'time_s\n');
       final f = await folder(ops: _FaultyOps(unwritable: [nas]));
       await f.choose(nas);
-      expect(f.root, '$support/Revline');
+      expect(f.root, p.join(support, 'Revline'));
       expect(f.fallbackReason, contains(nas));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(DataFolder.prefMigrated), isNull);
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isTrue);
-      expect(names('$support/Revline/csv'), [
+      expect(names(p.join(support, 'Revline', 'csv')), [
         'l.csv',
       ], reason: 'meanwhile it is in the folder in use');
 
@@ -886,8 +894,8 @@ void main() {
       expect(again.root, nas);
       await again.reclaimFallback();
       expect(prefs.getString(DataFolder.prefMigrated), '0.1.10');
-      expect(names('$nas/csv'), ['l.csv']);
-      expect(names('$support/Revline/csv'), isEmpty);
+      expect(names(p.join(nas, 'csv')), ['l.csv']);
+      expect(names(p.join(support, 'Revline', 'csv')), isEmpty);
       expect(prefs.getBool(DataFolder.prefFallbackUsed), isNull);
     },
   );
@@ -897,8 +905,8 @@ void main() {
     () async {
       Logger.root.level = Level.ALL;
       final ops = _OtherVolumeOps();
-      final from = '${tmp.path}/internal/a.revline';
-      final to = '${tmp.path}/card/Revline/drives/a.revline';
+      final from = p.join(tmp.path, 'internal', 'a.revline');
+      final to = p.join(tmp.path, 'card', 'Revline', 'drives', 'a.revline');
       put(from, 'drive data');
       await ops.move(from, to);
       expect(ops.renames, 1);
@@ -914,8 +922,8 @@ void main() {
 
   test('a short copy is removed and the source kept', () async {
     final ops = _OtherVolumeOps(short: true);
-    final from = '${tmp.path}/internal/a.revline';
-    final to = '${tmp.path}/card/Revline/drives/a.revline';
+    final from = p.join(tmp.path, 'internal', 'a.revline');
+    final to = p.join(tmp.path, 'card', 'Revline', 'drives', 'a.revline');
     put(from, 'drive data');
     final short = isA<FileSystemException>().having(
       (e) => e.message,
@@ -964,17 +972,17 @@ void main() {
     test("only Revline's own folders count as deleted on uninstall", () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       final f = await folder();
-      expect(f.root, '$sd/Documents/Revline');
+      expect(f.root, p.join(sd, 'Documents', 'Revline'));
       expect(await f.rootDeletedOnUninstall(), isFalse);
-      await f.choose('$sd/Android/data/x/files/Revline');
+      await f.choose(p.join(sd, 'Android', 'data', 'x', 'files', 'Revline'));
       expect(await f.rootDeletedOnUninstall(), isTrue);
-      await f.choose('$sd1/Android/data/x/files/Revline');
+      await f.choose(p.join(sd1, 'Android', 'data', 'x', 'files', 'Revline'));
       expect(await f.rootDeletedOnUninstall(), isTrue, reason: 'the SD card own folder goes too');
-      await f.choose('$sd/Download/Revline');
+      await f.choose(p.join(sd, 'Download', 'Revline'));
       expect(await f.rootDeletedOnUninstall(), isFalse);
 
       final d = await f.documentsChoice();
-      expect(d?.path, '$sd/Documents/Revline');
+      expect(d?.path, p.join(sd, 'Documents', 'Revline'));
       expect(d?.writable, isTrue);
 
       expect(f.ownFolderNoticeShown, isFalse);

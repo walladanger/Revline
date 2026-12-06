@@ -1,7 +1,7 @@
 # Revline
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.17-6c8cff?style=for-the-badge" alt="version">
+  <img src="https://img.shields.io/badge/version-0.1.18-6c8cff?style=for-the-badge" alt="version">
   <img src="https://img.shields.io/badge/flutter-3.50.1-45d1fd?style=for-the-badge&logo=flutter&logoColor=white" alt="flutter">
   <img src="https://img.shields.io/badge/dart-3-0175c2?style=for-the-badge&logo=dart&logoColor=white" alt="dart">
   <img src="https://img.shields.io/badge/platforms-Android%20·%20iOS%20·%20Windows%20·%20macOS%20·%20Linux-23272f?style=for-the-badge" alt="platforms">

@@ -187,14 +187,12 @@ Future<FoundWifiAdapter?> _probeOne(String host, int port, Duration connect, Dur
     final prompt = Completer<void>();
     final sub = s.listen((d) {
       got.addAll(d);
-      if (d.contains(0x3E) && !prompt.isCompleted) prompt.complete();
     }, onError: (Object _) {}, onDone: () {
       if (!prompt.isCompleted) prompt.complete();
     });
     s.add(ascii.encode('\rATI\r'));
     await s.flush();
     final deadline = DateTime.now().add(answer);
-    // Wait for the prompt that follows the ATI answer (the bare CR may print one first).
     while (DateTime.now().isBefore(deadline)) {
       final v = judgeProbeReply(got);
       if (v != null && v.strong) break;
