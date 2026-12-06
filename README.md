@@ -12,6 +12,29 @@
 
 ---
 
+## Production roadmap — mandatory agent workflow
+
+**All agents must read [AGENTS.md — Production operating standard and live tracker](AGENTS.md) before starting work.** Claim a task ID, follow its detailed implementation/test/verification checklist, commit and push each meaningful checkpoint, update the tracker and hand over the exact remote revision. No task is complete until verified and integrated. This visible list mirrors the canonical tracker; existing functionality is not assumed incomplete simply because its verification gate is open.
+
+<!-- PRODUCTION-ROADMAP:START -->
+- [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
+- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
+- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
+- [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
+- [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
+- [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
+- [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
+- [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
+- [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
+<!-- PRODUCTION-ROADMAP:END -->
+
+[Open detailed task records, acceptance criteria and handover instructions](AGENTS.md#5-detailed-task-records--required-format).
+
+---
+
 ## Repository
 
 | Package | What it is | Tests |
