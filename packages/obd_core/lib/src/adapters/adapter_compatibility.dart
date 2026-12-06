@@ -28,33 +28,47 @@ class AdapterCompat {
 
   /// Stable id, e.g. `kkl-409-clip`.
   final String id;
+
   /// Human name shown in Setup & adapter options.
   final String label;
+
   /// `vid:pid` USB identifiers (lower-case hex), separated by `,` when several.
   final String vidPid;
+
   /// USB/UART chip inside the cable or dongle.
   final String chip;
+
   /// USB product string the cable reports, e.g. `EOBD2`. Used as the
   /// tie-breaker when several adapters share one `vid:pid`.
   final String? usbName;
+
   /// Protocols the adapter speaks: `K-line`, `KWP2000`, `CAN/UDS`, `TP2.0`.
   final List<String> protocols;
+
   /// First baud rate to try when connecting (null = not a plain UART / probe).
   final int? defaultBaud;
+
   /// Platforms where Revline can use this transport: `Android OTG`,
   /// `desktop USB`, `desktop Bluetooth COM`.
   final List<String> platforms;
+
   /// OBD-II service modes this product class is expected to answer. This is
   /// not a test result for our units - see [verified].
   final List<String> expectedCommands;
+
   /// True once a physical unit has passed a recorded test in this repo.
   /// Everything starts false; do not flip it from a spec sheet.
   final bool verified;
+
   /// Honest notes the user should see before connecting.
   final List<String> caveats;
 
   /// The USB identifiers this adapter reports, as a list of `vid:pid` strings.
-  List<String> get ids => vidPid.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  List<String> get ids => vidPid
+      .split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
 
   /// True when [vidPid] matches one of this entry's ids.
   bool matchesVidPid(String? vidPid) {
@@ -67,7 +81,8 @@ class AdapterCompat {
   /// A null/empty [product] matches on the id alone.
   bool matches(String? vidPid, {String? product}) {
     if (!matchesVidPid(vidPid)) return false;
-    if (product == null || product.trim().isEmpty || usbName == null) return true;
+    if (product == null || product.trim().isEmpty || usbName == null)
+      return true;
     return usbName!.toLowerCase() == product.trim().toLowerCase();
   }
 }
@@ -96,7 +111,11 @@ const _catalog = <AdapterCompat>[
     protocols: const ['K-line', 'KWP2000'],
     defaultBaud: 9600,
     platforms: const ['Android OTG', 'desktop USB'],
-    expectedCommands: const ['01 (Mode 01 live data)', '03 (DTCs)', '09 02 (VIN)'],
+    expectedCommands: const [
+      '01 (Mode 01 live data)',
+      '03 (DTCs)',
+      '09 02 (VIN)',
+    ],
     caveats: const [
       'K-line only - no CAN. Works on pre-CAN VW-group cars (roughly 1996-2004).',
       'FT232R enumerates as a virtual COM port; pair it with the serial transport.',
@@ -111,7 +130,11 @@ const _catalog = <AdapterCompat>[
     protocols: const ['K-line', 'KWP2000'],
     defaultBaud: 9600,
     platforms: const ['Android OTG', 'desktop USB'],
-    expectedCommands: const ['01 (Mode 01 live data)', '03 (DTCs)', '09 02 (VIN)'],
+    expectedCommands: const [
+      '01 (Mode 01 live data)',
+      '03 (DTCs)',
+      '09 02 (VIN)',
+    ],
     caveats: const [
       'Chip not confirmed on a unit yet; check the USB descriptor first.',
       'K-line only - no CAN. Works on pre-CAN VW-group cars (roughly 1996-2004).',

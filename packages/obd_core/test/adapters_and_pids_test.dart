@@ -10,17 +10,23 @@ void main() {
   group('adapterFor', () {
     test('resolves each store cable by id and USB product string', () {
       expect(adapterFor('0403:6001').id, 'kkl-409-clip');
-      expect(adapterFor('0403:6001', product: 'FT232R USB UART').id,
-          'kkl-409-clip');
+      expect(
+        adapterFor('0403:6001', product: 'FT232R USB UART').id,
+        'kkl-409-clip',
+      );
       expect(adapterFor('0403:6001', product: 'EOBD2').id, 'galletto-1260');
-      expect(adapterFor('0403:6001', product: 'FT245R USB FIFO').id,
-          'vag-can-pro');
+      expect(
+        adapterFor('0403:6001', product: 'FT245R USB FIFO').id,
+        'vag-can-pro',
+      );
     });
 
     test('product string match is case-insensitive', () {
       expect(adapterFor('0403:6001', product: 'eobd2').id, 'galletto-1260');
-      expect(adapterFor('0403:6001', product: 'ft245r usb fifo').id,
-          'vag-can-pro');
+      expect(
+        adapterFor('0403:6001', product: 'ft245r usb fifo').id,
+        'vag-can-pro',
+      );
     });
 
     test('falls back to the unknown adapter', () {
@@ -28,8 +34,10 @@ void main() {
       expect(adapterFor('').id, 'unknown');
       expect(adapterFor('1234:5678').id, 'unknown');
       // A different FTDI product string is not one of ours, even on 0403:6001.
-      expect(adapterFor('0403:6001', product: 'Some Other Device').id,
-          'unknown');
+      expect(
+        adapterFor('0403:6001', product: 'Some Other Device').id,
+        'unknown',
+      );
     });
 
     test('nothing is claimed as verified without a unit test', () {
@@ -71,8 +79,10 @@ void main() {
       expect(o2PresentText(0x00), 'none');
       expect(o2PresentText(0x01), 'B1S1');
       expect(o2PresentText(0x11), 'B1S1, B2S1');
-      expect(o2PresentText(0xFF),
-          'B1S1, B2S1, B1S2, B2S2, B1S3, B2S3, B1S4, B2S4');
+      expect(
+        o2PresentText(0xFF),
+        'B1S1, B2S1, B1S2, B2S2, B1S3, B2S3, B1S4, B2S4',
+      );
     });
   });
 
@@ -117,8 +127,17 @@ void main() {
     });
 
     test('splitMode01 reads 0x41 as a four-byte PID', () {
-      final split = splitMode01(
-          [0x41, 0x41, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x1A, 0xF8]);
+      final split = splitMode01([
+        0x41,
+        0x41,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x0C,
+        0x1A,
+        0xF8,
+      ]);
       expect(split[0x41], [0x00, 0x00, 0x00, 0x00]);
       expect(split[0x0C], [0x1A, 0xF8]);
     });
