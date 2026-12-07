@@ -1,5 +1,13 @@
 # Revline changelog
 
+## 0.1.18-bluetooth.1 - 2026-12-07 (`fix/ble-fallback-probe-timeout`, on top of `main` `6a4fa1e`)
+**Bluetooth connects to a slow adapter again, the Wi-Fi finder works on Windows, and the BLE probe wait can be set. The app tests pass on Windows.**
+- **BLE fallback restored:** when no notify/write pair answers `ATI`, the first pair is tried, as before the probe was added. Its layout is saved only after the protocol handshake confirms it. An adapter that is asleep or slow to answer can connect now; it used to fail with "no ELM command channel answered".
+- **BLE probe wait:** the `ATI` probe waits 1500 ms by default. Set the preference `bleProbeMs` (milliseconds) to change it; `transport_specs.dart` reads it. No settings screen yet.
+- **Wi-Fi finder on Windows:** the probe no longer spins without reading the adapter's `ATI` reply, which on Windows made it miss adapters that Linux found (`io_bits_io.dart`).
+- **Tests on Windows:** expected paths use `package:path`; debug-log and exporter tests dispose their logs before removing the temp folder, with a retry for Windows file locks (`test_io.dart`). Full app suite: 225 pass, analyze clean.
+- README badge 0.1.18.
+
 ## 0.1.17 — 2026-12-01 (`feature/rec-guard-0.1.17`, on top of `main` `1799461`)
 **A forgotten recording stops on its own, Android phones on Revline's own folder are offered the move to Documents, and the build carries the `feature/diag-fixes` entry below.**
 - **Recording auto-stop** (Warwick, 2026-12-01, about the overnight demo recording: "Was definitely NOT meant to be left on all night"; he picked *Stop when engine off*): a recording stops on its own once the car has been quiet for **5 minutes**: engine off (rpm under 50, or battery under 13.2 V on a car without rpm) and not moving, or the adapter link lost (reconnecting) or the car not answering (waiting for the car). Driving, idling at a light or a short engine-off restart the count. The demo car's engine never stops, so its recordings stop after **10 minutes with Revline off screen** (`VehicleRepository.setOnScreen`, from the app lifecycle). The connection stays up; the drive file gets an `auto stop: car quiet` / `auto stop: demo off screen` marker; the debug log (`record`) and the diagnostics events say why (`recording stopped automatically: the engine was off for 5 min`); a snack bar says it once (*… The drive is saved in Drives.*). **Settings → Behaviour → Stop recording when the engine is off** (default on, prefs `autoStopRec`). Checked every 10 s while recording; nothing runs when not recording.

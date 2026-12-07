@@ -178,6 +178,15 @@ class BleObdTransport implements ObdTransport {
       _selectedLayout = '${svc.uuid}|${n.uuid}|${w.uuid}';
       break;
     }
+    if ((rx == null || tx == null) && pairs.isNotEmpty) {
+      _checkOpen();
+      final (svc, n, w) = pairs.first;
+      _log.info('$name: no pair answered ATI, trying ${svc.uuid}/${n.uuid}/${w.uuid}');
+      rx = n;
+      tx = w;
+      layout = '${svc.uuid}/${n.uuid}/${w.uuid}';
+      _selectedLayout = '${svc.uuid}|${n.uuid}|${w.uuid}';
+    }
     if (rx == null || tx == null) {
       throw StateError(pairs.isEmpty
           ? 'No serial characteristic found on "$name". Is this an OBD adapter?'

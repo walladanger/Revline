@@ -121,18 +121,18 @@ void main() {
     expect(radio.writes.last.$3, BleOutputProperty.withoutResponse);
   });
 
-  test('no answering channel fails and closes the radio without saving a layout', () async {
+  test('no answering channel falls back to the first pair; the layout is saved only once confirmed', () async {
     final radio = Radio([single()], {});
     UniversalBle.setInstance(radio);
     var saved = false;
     final t = BleObdTransport(deviceId: deviceId, name: 'OBDII', probeTimeout: const Duration(milliseconds: 30),
         onLayoutFound: (_) async { saved = true; });
     addTearDown(t.disconnect);
-    await expectLater(t.connect(), throwsStateError);
-    await t.confirmLayout();
-    expect(radio.connected, isFalse);
-    expect(t.isConnected, isFalse);
+    await t.connect();
+    expect(t.isConnected, isTrue);
     expect(saved, isFalse);
+    await t.confirmLayout();
+    expect(saved, isTrue);
   });
 
   test('a binary dongle never receives an ASCII ELM probe', () async {
