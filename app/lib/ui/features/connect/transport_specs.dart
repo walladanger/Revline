@@ -64,6 +64,10 @@ TransportSpec desktopPortSpec(DesktopPort p,
       force: force,
     );
 
+/// Preference (milliseconds) for how long each BLE channel probe waits for an
+/// answer to `ATI`. Default 1500. Slow or sleepy adapters may need more.
+const bleProbeMsKey = 'bleProbeMs';
+
 /// BLE adapter. A verified layout is tried first next time and saved only
 /// after the protocol handshake confirms that this adapter is working.
 TransportSpec bleSpec({
@@ -81,6 +85,7 @@ TransportSpec bleSpec({
       deviceId: deviceId,
       name: name,
       preferredLayout: prefs.getString(key),
+      probeTimeout: Duration(milliseconds: prefs.getInt(bleProbeMsKey) ?? 1500),
       isDongle: isDongle,
       onLayoutFound: (l) async { await prefs.setString(key, l); },
     ),
