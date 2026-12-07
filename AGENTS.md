@@ -33,6 +33,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
+  - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
@@ -163,6 +164,14 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - [ ] Build candidate artifacts in clean environment; verify hashes/signatures where required, contents and install/start behavior.
 - [ ] Test supported upgrades, preservation of user data, uninstall and rollback; verify changelog and release notes match merged changes.
 - Evidence: artifact links, hashes, install/upgrade/rollback results and candidate SHA. Acceptance: all required release artifacts verified; no release publication without authorization.
+
+### PROD-100.1 — Verify Windows installer and portable launch
+- Parent: PROD-100 · Owner: Codex · Status: IMPLEMENTING · No implementation dependencies.
+- Claim and baseline: [issue #26](https://github.com/walladanger/Revline/issues/26), base `8bbdf513`, branch `codex/prod-100-1-windows-packaging`.
+- [x] Inspect [reported run](https://github.com/walladanger/Revline/actions/runs/47940021701) and its archives. Setup and the portable executable are unsigned, the portable artifact contains a second ZIP, and the Windows job never ran either package.
+- [ ] Verify on GitHub's Windows runner that the portable bundle and a silent per-user installation each open a Revline window. A missing binary, installer failure, startup crash, or startup timeout must fail the job before artifact upload.
+- [ ] Re-download the portable and setup artifacts and verify they have one extraction layer. Independent review and integration are pending. The original PC's Windows security and startup behavior remains unverified.
+- Affected files: `.github/workflows/builds.yml`, `tools/test-windows-packages.ps1`, `README.md`. Rollback: revert the packaging workflow and documentation changes together.
 
 ### PROD-110 — Release and handover
 - Owner: unassigned · Dependencies: PROD-100 · Status: BACKLOG

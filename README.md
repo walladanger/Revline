@@ -28,6 +28,7 @@
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
+  - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
@@ -63,8 +64,14 @@ Docs: `docs/SPEC.md`, `docs/CHANGELOG.md`, `docs/session-format.md`, `docs/resea
 ## Building
 
 - **Android:** compileSdk 37, targetSdk 36, minSdk 24.
-- **CI:** GitHub → Actions → **Builds** → *Run workflow* (Windows zip, Linux tar.gz, Android APK; tick macOS for a zipped `.app`).
+- **CI:** GitHub → Actions → **Builds** → *Run workflow* (Windows installer and portable ZIP, Linux tar.gz, Android APK; tick macOS for a zipped `.app`).
 - **Local:** `flutter build windows` / `linux` / `macos` in `app/`. iOS / macOS need a Mac (or the macOS CI runner).
+
+### Windows downloads
+
+- **Install:** Download `Revline-windows-setup` from the run’s **Artifacts** section, extract the ZIP, and run `Revline-Setup-<version>.exe`. Open **Revline** from the Start menu after setup finishes.
+- **Portable:** Download `Revline-windows-x64`, extract the entire ZIP, and open `revline.exe` in the extracted folder. Keep the DLLs and `data` folder beside it. Older workflow runs wrap the portable ZIP in an additional ZIP, so extract both layers for those builds.
+- Windows workflow artifacts are unsigned. If Windows blocks the download or launch, check **Windows Security → Protection history** and record the exact message. If Setup opens and reports an installation error, rerun the installer with `/LOG` to collect the Inno Setup log.
 
 ## Android signing
 

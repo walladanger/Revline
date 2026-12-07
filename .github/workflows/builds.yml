@@ -1,5 +1,5 @@
 # Builds every Revline version from the one Flutter codebase:
-#   Windows (zip), macOS (zipped .app), Linux (tar.gz), Android (APK).
+#   Windows (installer and portable ZIP), macOS (zipped .app), Linux (tar.gz), Android (APK).
 # Run it from GitHub → Actions → "Builds" → Run workflow, or push a v* tag.
 # Each finished run has the files under "Artifacts".
 name: Builds
@@ -15,6 +15,11 @@ on:
         description: Also build macOS (macOS runners use 10x the free minutes)
         type: boolean
         default: false
+  pull_request:
+    paths:
+      - '.github/workflows/builds.yml'
+      - 'tools/test-windows-packages.ps1'
+      - 'app/windows/**'
   push:
     branches: ['codex/fix-multi-pid-reconnect-loop']
     tags: ['v*']
@@ -61,7 +66,7 @@ jobs:
 
   windows:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -85,14 +90,6 @@ jobs:
           foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
             Copy-Item (Join-Path $env:WINDIR "System32/$dll") $dest
           }
-      - name: Zip
-        shell: pwsh
-        run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath Revline-windows-x64.zip
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Revline-windows-x64
-          path: Revline-windows-x64.zip
-          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
       # Setup.exe (Inno Setup 6): per-user install with Start-menu entry and
       # uninstaller; a newer Setup installs over the old one.
       - name: Setup.exe
@@ -110,11 +107,43 @@ jobs:
             app\windows\installer\revline.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
           Get-ChildItem installer
+      - name: Verify portable launch and per-user installation
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem installer -Filter 'Revline-Setup-*.exe' -File)
+          if ($setup.Count -ne 1) { throw 'Expected exactly one Revline installer.' }
+          ./tools/test-windows-packages.ps1 `
+            -Bundle 'app/build/windows/x64/runner/Release' `
+            -Installer $setup[0].FullName `
+            -TestDirectory (Join-Path $env:RUNNER_TEMP 'Revline package test')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Revline-windows-x64
+          path: app/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
       - uses: actions/upload-artifact@v7
         with:
           name: Revline-windows-setup
           path: installer/Revline-Setup-*.exe
+          if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: Revline-windows-install-log
+          path: ${{ runner.temp }}/Revline package test/setup.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Windows download instructions
+        shell: pwsh
+        run: |
+          @'
+          ### Revline for Windows x64
+          - **Installer** — Extract `Revline-windows-setup` and run `Revline-Setup-<version>.exe`.
+          - **Portable** — Extract all of `Revline-windows-x64` and open `revline.exe` in that folder.
+          - Both packages opened a Revline window on the Windows runner. These builds are unsigned.
+          '@ >> $env:GITHUB_STEP_SUMMARY
 
   linux:
     needs: test
@@ -173,6 +202,7 @@ jobs:
   # without the key. Some secrets set but not all is a broken setup and fails too.
   android:
     needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
