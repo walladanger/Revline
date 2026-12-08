@@ -20,6 +20,12 @@ on:
       - '.github/workflows/builds.yml'
       - 'tools/test-windows-packages.ps1'
       - 'app/windows/**'
+      - 'app/lib/**'
+      - 'app/assets/**'
+      - 'app/pubspec.yaml'
+      - 'app/pubspec.lock'
+      - 'packages/obd_core/**'
+      - 'packages/serial_ffi/**'
   push:
     branches: ['codex/fix-multi-pid-reconnect-loop']
     tags: ['v*']
@@ -107,7 +113,7 @@ jobs:
             app\windows\installer\revline.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
           Get-ChildItem installer
-      - name: Verify portable launch and per-user installation
+      - name: Verify portable and Start menu launch
         shell: pwsh
         run: |
           $setup = @(Get-ChildItem installer -Filter 'Revline-Setup-*.exe' -File)
@@ -142,7 +148,7 @@ jobs:
           ### Revline for Windows x64
           - **Installer** — Extract `Revline-windows-setup` and run `Revline-Setup-<version>.exe`.
           - **Portable** — Extract all of `Revline-windows-x64` and open `revline.exe` in that folder.
-          - Both packages opened a Revline window on the Windows runner. These builds are unsigned.
+          - Both packages opened and stayed responsive on the Windows runner. The installed build was launched through its Start menu shortcut. These builds are unsigned.
           '@ >> $env:GITHUB_STEP_SUMMARY
 
   linux:

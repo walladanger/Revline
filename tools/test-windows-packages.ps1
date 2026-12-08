@@ -7,25 +7,46 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Assert-RevlineWindow {
-    param([string]$Directory, [string]$Package)
+    param(
+        [Diagnostics.Process]$Process,
+        [string]$Package,
+        [string]$ExpectedExecutable
+    )
 
-    # Launch outside the build directory, as a shortcut or Explorer can do.
-    $process = Start-Process -FilePath (Join-Path $Directory 'revline.exe') `
-        -WorkingDirectory $TestDirectory -PassThru
+    if ($null -eq $Process) {
+        throw "$Package did not start a trackable process."
+    }
+
     try {
-        $timeout = [Diagnostics.Stopwatch]::StartNew()
-        while ($timeout.Elapsed.TotalSeconds -lt 45) {
-            $process.Refresh()
-            if ($process.HasExited) {
-                throw "$Package exited before opening a window (exit code $($process.ExitCode))."
+        $startup = [Diagnostics.Stopwatch]::StartNew()
+        $responsive = $null
+        while ($startup.Elapsed.TotalSeconds -lt 45 -or $null -ne $responsive) {
+            $Process.Refresh()
+            if ($Process.HasExited) {
+                throw "$Package exited during startup verification (exit code $($Process.ExitCode))."
             }
-            if ($process.MainWindowHandle -ne [IntPtr]::Zero -and $process.MainWindowTitle -eq 'Revline') {
-                Write-Host "$Package opened the Revline window."
-                return
+
+            $hasWindow = $Process.MainWindowHandle -ne [IntPtr]::Zero -and
+                $Process.MainWindowTitle -eq 'Revline'
+            if ($null -eq $responsive -and $hasWindow -and $Process.Responding) {
+                if ($Process.Path -ne $ExpectedExecutable) {
+                    throw "$Package launched '$($Process.Path)' instead of '$ExpectedExecutable'."
+                }
+                $responsive = [Diagnostics.Stopwatch]::StartNew()
+            }
+
+            if ($null -ne $responsive) {
+                if (-not $hasWindow -or -not $Process.Responding) {
+                    throw "$Package lost its window or stopped responding during startup verification."
+                }
+                if ($responsive.Elapsed.TotalSeconds -ge 5) {
+                    Write-Host "$Package opened Revline and stayed responsive for 5 seconds."
+                    return
+                }
             }
             Start-Sleep -Milliseconds 250
         }
-        throw "$Package did not open a Revline window within 45 seconds."
+        throw "$Package did not open a responsive Revline window within 45 seconds."
     }
     finally {
         if (-not $process.HasExited) {
@@ -39,9 +60,13 @@ function Assert-RevlineWindow {
 }
 
 New-Item -ItemType Directory -Path $TestDirectory | Out-Null
+$TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
 $portable = Join-Path $TestDirectory 'Portable Revline'
 Copy-Item -LiteralPath $Bundle -Destination $portable -Recurse
-Assert-RevlineWindow -Directory $portable -Package 'Portable build'
+$portableExecutable = Join-Path $portable 'revline.exe'
+# Launch outside the bundle directory to exercise startup from an unrelated working directory.
+$process = Start-Process -FilePath $portableExecutable -WorkingDirectory $TestDirectory -PassThru
+Assert-RevlineWindow -Process $process -Package 'Portable build' -ExpectedExecutable $portableExecutable
 
 $installed = Join-Path $TestDirectory 'Installed Revline'
 $log = Join-Path $TestDirectory 'setup.log'
@@ -62,4 +87,11 @@ try {
 finally {
     $setup.Dispose()
 }
-Assert-RevlineWindow -Directory $installed -Package 'Installed build'
+$programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+$shortcut = Join-Path $programs 'Revline\Revline.lnk'
+if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+    throw "Setup did not create the per-user Start menu shortcut at '$shortcut'."
+}
+$process = Start-Process -FilePath $shortcut -PassThru
+Assert-RevlineWindow -Process $process -Package 'Start menu shortcut' `
+    -ExpectedExecutable (Join-Path $installed 'revline.exe')

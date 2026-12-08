@@ -169,8 +169,10 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Parent: PROD-100 · Owner: Codex · Status: IMPLEMENTING · No implementation dependencies.
 - Claim and baseline: [issue #26](https://github.com/walladanger/Revline/issues/26), base `8bbdf513`, branch `codex/prod-100-1-windows-packaging`.
 - [x] Inspect [reported run](https://github.com/walladanger/Revline/actions/runs/47940021701) and its archives. Setup and the portable executable are unsigned, the portable artifact contains a second ZIP, and the Windows job never ran either package.
-- [ ] Verify on GitHub's Windows runner that the portable bundle and a silent per-user installation each open a Revline window. A missing binary, installer failure, startup crash, or startup timeout must fail the job before artifact upload.
-- [ ] Re-download the portable and setup artifacts and verify they have one extraction layer. Independent review and integration are pending. The original PC's Windows security and startup behavior remains unverified.
+- [x] On `659c8f4`, [Windows CI](https://github.com/walladanger/Revline/actions/runs/47947574823) passed the original portable and installed window checks and uploaded both artifacts.
+- [ ] On the updated candidate, verify portable and Start menu launch with five seconds of responsiveness. Missing shortcut, early exit, unresponsive window and timeout must fail before upload. Verify application source, assets, dependencies and local packages are covered by the PR trigger.
+- [x] The original PR verification recorded ZIP integrity and a single extraction layer. Rerun verification on the updated candidate.
+- Independent review and integration are pending. Keep Defender triage and Windows distribution readiness tracked in issue #26.
 - Affected files: `.github/workflows/builds.yml`, `tools/test-windows-packages.ps1`, `README.md`. Rollback: revert the packaging workflow and documentation changes together.
 
 ### PROD-110 — Release and handover
