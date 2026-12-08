@@ -1,4 +1,4 @@
-/// OBD-II bus protocols as numbered by the ELM327 (`ATSPn` / `ATDPN`).
+/// ELM protocol slots and explicit secondary CAN bus profiles.
 enum ObdProtocol {
   auto('0', 'Automatic', isCan: false, headerBytes: 0),
   j1850Pwm('1', 'SAE J1850 PWM (41.6 kbaud)', isCan: false, headerBytes: 3),
@@ -12,14 +12,72 @@ enum ObdProtocol {
   can29_250('9', 'ISO 15765-4 (CAN 29/250)', isCan: true, headerBytes: 4),
   j1939('A', 'SAE J1939 (CAN 29/250)', isCan: true, headerBytes: 4),
   user1('B', 'USER1 CAN (11/125 by default)', isCan: true, headerBytes: 2),
-  user2('C', 'USER2 CAN (11/50 by default)', isCan: true, headerBytes: 2);
+  user2('C', 'USER2 CAN (11/50 by default)', isCan: true, headerBytes: 2),
+  user3(
+    'D',
+    'ELM329 USER3 CAN',
+    isCan: true,
+    headerBytes: 4,
+    busSetup: ['ATTPD'],
+  ),
+  user4(
+    'E',
+    'ELM329 USER4 CAN',
+    isCan: true,
+    headerBytes: 2,
+    busSetup: ['ATTPE'],
+  ),
+  user5(
+    'F',
+    'ELM329 USER5 CAN',
+    isCan: true,
+    headerBytes: 2,
+    busSetup: ['ATTPF'],
+  ),
+  fordMsCan(
+    'ford-ms-can',
+    'Ford MS-CAN · auto switch',
+    isCan: true,
+    headerBytes: 2,
+    busSetup: ['STP53'],
+  ),
+  fordMsCanManual(
+    'ford-ms-can-manual',
+    'Ford MS-CAN · manual switch',
+    isCan: true,
+    headerBytes: 2,
+    busSetup: ['ATPBA104', 'ATTPB'],
+  ),
+  gmSwCan(
+    'gm-sw-can',
+    'GM GMLAN · auto switch',
+    isCan: true,
+    headerBytes: 4,
+    busSetup: ['STP64'],
+  ),
+  gmSwCanManual(
+    'gm-sw-can-manual',
+    'GM GMLAN · wired SW-CAN',
+    isCan: true,
+    headerBytes: 4,
+    busSetup: ['ATPB210F', 'ATTPB'],
+  );
 
-  const ObdProtocol(this.code, this.description,
-      {required this.isCan, required this.headerBytes});
+  const ObdProtocol(
+    this.code,
+    this.description, {
+    required this.isCan,
+    required this.headerBytes,
+    this.busSetup = const [],
+  });
 
-  /// Single hex digit used by `ATSP` / reported by `ATDPN`.
+  /// ELM protocol number or the identifier of an explicit bus profile.
   final String code;
   final String description;
+
+  /// Secondary bus setup commands. These buses are exposed in Terminal.
+  final List<String> busSetup;
+  bool get terminalOnly => busSetup.isNotEmpty;
   final bool isCan;
 
   /// Size of the message header in bytes when headers are on (`ATH1`).
@@ -30,10 +88,13 @@ enum ObdProtocol {
 
   /// Parse the answer to `ATDPN`, e.g. "A6" (auto, found 6) or "6".
   static ObdProtocol fromDpn(String raw) {
-    final s = raw.trim().toUpperCase();
-    if (s.isEmpty) return ObdProtocol.auto;
-    final digit = s.length >= 2 && s.startsWith('A') ? s.substring(1, 2) : s.substring(0, 1);
-    return ObdProtocol.values.firstWhere((p) => p.code == digit,
-        orElse: () => ObdProtocol.auto);
+    final match = RegExp(
+      r'^A?([0-9A-F])$',
+    ).firstMatch(raw.trim().toUpperCase());
+    final digit = match?.group(1);
+    return ObdProtocol.values.firstWhere(
+      (p) => p.code == digit,
+      orElse: () => ObdProtocol.auto,
+    );
   }
 }

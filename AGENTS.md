@@ -27,7 +27,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
-- [ ] PROD-040.1 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — CLAIMED (Codex)
+- [ ] PROD-040.1 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — TESTING (Codex)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -123,7 +123,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
 
 ### PROD-040.1 — Ford MS-CAN, GM SW-CAN and ELM329 protocol support
-- Owner: Codex · Status: CLAIMED · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
+- Owner: Codex · Status: TESTING · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
 - Branch: codex/can-adapter-support · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Scope: explicit adapter configuration for Ford 125 kbit/s MS-CAN and GM 33.3 kbit/s single-wire GMLAN, standard HS-CAN regression checks, and ELM329 user protocol selection. Manufacturer module maps are a separate deliverable.
 - Current behavior: the protocol picker exposes standard OBD-II and ELM327 user slots only.

@@ -83,6 +83,17 @@ void main() {
       await v.disconnect();
     });
 
+    test('reconnect keeps the selected CAN profile and accepts Detect as an override', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const last = LastAdapter(kind: LastAdapterKind.wifi, label: 'OBD', host: '127.0.0.1', port: 35000);
+      final repo = VehicleRepository();
+      final spec = last.spec(repo: repo, prefs: prefs, force: ObdProtocol.fordMsCanManual)!;
+      await rememberAdapterOnSuccess(spec, last, prefs).onAdapterReady!(() => true);
+      expect((await resolveLastAdapter(repo)).$1?.forceProtocol, ObdProtocol.fordMsCanManual);
+      expect((await resolveLastAdapter(repo, force: ObdProtocol.auto)).$1?.forceProtocol, ObdProtocol.auto);
+    });
+
     test('garbage in prefs is ignored', () async {
       SharedPreferences.setMockInitialValues({LastAdapter.prefsKey: '{not json'});
       final prefs = await SharedPreferences.getInstance();

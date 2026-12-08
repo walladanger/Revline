@@ -14,6 +14,7 @@ class _ScriptedTransport implements ObdTransport {
   final _in = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
   final _line = StringBuffer();
+  final commands = <String>[];
   bool _connected = false;
 
   @override
@@ -39,6 +40,7 @@ class _ScriptedTransport implements ObdTransport {
       }
       final cmd = _line.toString();
       _line.clear();
+      commands.add(cmd);
       var at = Duration.zero;
       for (final (delay, text) in script[cmd] ?? const <(Duration, String)>[]) {
         at += delay;
@@ -62,6 +64,76 @@ const _ms = Duration(milliseconds: 1);
 
 void main() {
   setUp(ElmSession.rejectedByAdapter.clear);
+
+  group('secondary CAN profiles', () {
+    const profiles = {
+      ObdProtocol.user3: ['ATTPD'],
+      ObdProtocol.user4: ['ATTPE'],
+      ObdProtocol.user5: ['ATTPF'],
+      ObdProtocol.fordMsCan: ['STP53'],
+      ObdProtocol.fordMsCanManual: ['ATPBA104', 'ATTPB'],
+      ObdProtocol.gmSwCan: ['STP64'],
+      ObdProtocol.gmSwCanManual: ['ATPB210F', 'ATTPB'],
+    };
+
+    for (final entry in profiles.entries) {
+      test('${entry.key.name} is selected and restored without probing the car', () async {
+        final transport = _ScriptedTransport({
+          for (final command in [
+            'ATE0', 'ATD', 'ATL0', 'ATS0', 'ATH1', 'ATM0', 'ATAL',
+            'ATAT1', 'ATST64', ...entry.value,
+          ])
+            command: [(Duration.zero, 'OK\r>')],
+          'ATZ': [(Duration.zero, 'ELM329 v2.4\r>')],
+          'ATI': [(Duration.zero, 'ELM329 v2.4\r>')],
+          'AT@1': [(Duration.zero, '?\r>')],
+          'ATRV': [(Duration.zero, '12.5V\r>')],
+          '221234': [(Duration.zero, 'ELM329 v2.4\r>')],
+        });
+        await transport.connect();
+        final session = ElmSession(transport, wakeDelay: Duration.zero);
+        addTearDown(transport.disconnect);
+        addTearDown(session.dispose);
+
+        final info = await session.initialize(forceProtocol: entry.key);
+        expect(info.protocol, entry.key);
+        expect(info.isClone, isFalse);
+        expect(info.terminalOnly, isTrue);
+        expect(info.carConnected, isFalse);
+        expect(await session.probeCar(), isFalse);
+        expect(await session.request('0100'), isEmpty);
+        expect(transport.commands, containsAllInOrder(entry.value));
+
+        await session.sendRaw('221234', manual: true);
+        expect(session.silentResets, 1);
+        expect(transport.commands, containsAllInOrder(['221234', ...entry.value]));
+        expect(transport.commands.where((c) => c == '221234'), hasLength(1));
+        expect(transport.commands, isNot(contains('0100')));
+        expect(transport.commands, isNot(contains('ATSP0')));
+      });
+    }
+
+    test('rejects a secondary bus when the adapter lacks its command', () async {
+      final elm = DemoElm327();
+      final transport = DemoTransport(elm: elm, latency: _ms);
+      await transport.connect();
+      final session = ElmSession(transport, wakeDelay: const Duration(milliseconds: 30));
+      addTearDown(transport.disconnect);
+      addTearDown(session.dispose);
+      await expectLater(
+        session.initialize(forceProtocol: ObdProtocol.gmSwCan),
+        throwsA(isA<Exception>().having((e) => e.toString(), 'message', contains('STP64'))),
+      );
+      expect(session.info, isNull);
+    });
+
+    test('recognises ELM329 protocol slots and rejects non-protocol replies', () {
+      expect(ObdProtocol.fromDpn('D'), ObdProtocol.user3);
+      expect(ObdProtocol.fromDpn('AE'), ObdProtocol.user4);
+      expect(ObdProtocol.fromDpn('F'), ObdProtocol.user5);
+      expect(ObdProtocol.fromDpn('ERROR'), ObdProtocol.auto);
+    });
+  });
 
   group('parser: both spacing styles', () {
     List<ObdMessage> parse(List<String> lines, ObdProtocol p) => parseMessages(lines, protocol: p, headers: true);

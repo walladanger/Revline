@@ -23,6 +23,7 @@ class LastAdapter {
     this.isDongle = false,
     this.rememberKey,
     this.bluetoothPort = false,
+    this.protocol,
   });
 
   final LastAdapterKind kind;
@@ -39,6 +40,7 @@ class LastAdapter {
 
   /// Desktop serial port that is really a Bluetooth link (COM port).
   final bool bluetoothPort;
+  final ObdProtocol? protocol;
 
   static const prefsKey = 'lastAdapter';
 
@@ -66,6 +68,7 @@ class LastAdapter {
         if (isDongle) 'dongle': true,
         if (rememberKey != null) 'remember': rememberKey,
         if (bluetoothPort) 'btPort': true,
+        if (protocol != null) 'protocol': protocol!.name,
       };
 
   static LastAdapter? fromJson(Map<String, Object?> j) {
@@ -81,6 +84,7 @@ class LastAdapter {
       isDongle: j['dongle'] == true,
       rememberKey: j['remember'] as String?,
       bluetoothPort: j['btPort'] == true,
+      protocol: ObdProtocol.values.asNameMap()[j['protocol']],
     );
   }
 
@@ -95,7 +99,11 @@ class LastAdapter {
     }
   }
 
-  Future<void> save(SharedPreferences prefs) => prefs.setString(prefsKey, jsonEncode(toJson()));
+  Future<void> save(SharedPreferences prefs, {ObdProtocol? selectedProtocol}) =>
+      prefs.setString(prefsKey, jsonEncode({
+        ...toJson(),
+        if (selectedProtocol != null) 'protocol': selectedProtocol.name,
+      }));
 
   static Future<void> forget(SharedPreferences prefs) => prefs.remove(prefsKey);
 
@@ -138,6 +146,7 @@ Future<(TransportSpec?, String?)> resolveLastAdapter(VehicleRepository repo, {Ob
   if (last == null) return (null, 'No adapter remembered yet.');
   final b = prefs.getInt('baudChoice');
   final baud = baudChoices.contains(b) ? b : null;
+  force ??= last.protocol;
   if (last.kind == LastAdapterKind.otg) {
     if (!UsbOtg.available) return (null, 'USB adapters only work on Android.');
     final list = await UsbOtg.list();
@@ -146,10 +155,10 @@ Future<(TransportSpec?, String?)> resolveLastAdapter(VehicleRepository repo, {Ob
     if (!d.permitted && !await UsbOtg.requestPermission(d.id).catchError((Object _) => false)) {
       return (null, 'USB access was not allowed. Tap again and choose Allow.');
     }
-    return (otgSpec(d, repo: repo, prefs: prefs, baud: baud, force: force), null);
+    return (rememberAdapterOnSuccess(otgSpec(d, repo: repo, prefs: prefs, baud: baud, force: force), last, prefs), null);
   }
   final spec = last.spec(repo: repo, prefs: prefs, force: force, baud: baud);
-  return spec == null ? (null, 'Pick the adapter again.') : (spec, null);
+  return spec == null ? (null, 'Pick the adapter again.') : (rememberAdapterOnSuccess(spec, last, prefs), null);
 }
 
 
@@ -161,6 +170,6 @@ TransportSpec rememberAdapterOnSuccess(TransportSpec spec, LastAdapter adapter, 
         onAdapterReady: (isCurrent) async {
           if (!isCurrent()) return;
           await spec.onAdapterReady?.call(isCurrent);
-          if (isCurrent()) await adapter.save(prefs);
+          if (isCurrent()) await adapter.save(prefs, selectedProtocol: spec.forceProtocol ?? ObdProtocol.auto);
         });
 
