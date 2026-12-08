@@ -22,10 +22,10 @@
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
-- [ ] PROD-030.1 — Recover ELM prompt after timeout — CLAIMED (Codex)
-- [ ] PROD-030.2 — Validate complete ISO-TP responses — CLAIMED (Codex)
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
-- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — CLAIMED (Codex)
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
 - [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
@@ -65,6 +65,10 @@ Docs: `docs/SPEC.md`, `docs/CHANGELOG.md`, `docs/session-format.md`, `docs/resea
 - **Service functions** — oil/inspection reset, EPB, battery registration, throttle adaptation (gated, verified packs only).
 - **Data packs** — per-make databases installed by link or file, picked from the VIN.
 - **Debug log** — on from launch, with Settings → Data → Debug log and redacted export.
+
+## KW1281 Live Measurements pilot
+
+After a K-line cable scan, expand the engine module (address 01) if it reports part 030-906-032E. **Live Measurements** reopens that cable and reads group 002. Closing the dialog releases the cable. The app shows unknown formats as raw bytes and missing data as unavailable. The pilot has simulated coverage and awaits physical comparison with a reference scanner.
 
 ## Recorded drives
 

@@ -27,10 +27,10 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
-- [ ] PROD-030.1 — Recover ELM prompt after timeout — CLAIMED (Codex)
-- [ ] PROD-030.2 — Validate complete ISO-TP responses — CLAIMED (Codex)
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
-- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — CLAIMED (Codex)
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
 - [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
@@ -132,19 +132,19 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
 
 ### PROD-030.1 — Recover ELM prompt after timeout
-- Owner: Codex · Status: CLAIMED
+- Owner: Codex · Status: REVIEW
 - Acceptance and dependencies: ELM session and handshake tests. Reproduce late RPM reply reaching speed request; wait one second for prompt or close link. Preserve initial reset retry. Verify split reply, queued requests, missing prompt and disconnect.
 - Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
 
 ### PROD-030.2 — Validate complete ISO-TP responses
-- Owner: Codex · Status: CLAIMED
+- Owner: Codex · Status: REVIEW
 - Acceptance and dependencies: ELM response parser and handshake tests. Reject incomplete or out-of-order payloads by ECU and validate numbered CAN responses. Preserve valid peers, raw traffic and legacy framing.
 - Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
 
 ### PROD-040.10 — Read live KW1281 measuring blocks over KKL
-- Owner: Codex · Status: CLAIMED
+- Owner: Codex · Status: BLOCKED
 - Acceptance and dependencies: K-line session and module screen. Reopen the selected ECU, verify 030-906-032E, decode group 002 at 1 Hz, release the port. Validate published values in fixtures and match a physical ECU before claiming hardware support.
 - Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.

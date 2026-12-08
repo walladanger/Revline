@@ -140,6 +140,11 @@ class _ModuleTileState extends State<_ModuleTile> {
           else
             kv('CAN ids', '${r.module.txHex} â†’ ${r.module.rxHex}'),
           kv('Long coding', r.codingHex),
+          if (context.watch<VehicleRepository>().canReadKLineMeasurements(r))
+            OutlinedButton(
+              onPressed: () => _showKLineMeasurements(context, r),
+              child: const Text('Live Measurements'),
+            ),
           if (r.note != null) Text(r.note!, style: TextStyle(color: t.muted, fontSize: 12.5)),
           for (final d in r.dtcs)
             Container(
@@ -163,6 +168,45 @@ class _ModuleTileState extends State<_ModuleTile> {
       ]),
     );
   }
+}
+
+Future<void> _showKLineMeasurements(BuildContext context, ModuleResult module) async {
+  final readings = context.read<VehicleRepository>().readKLineMeasurements(module);
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Live Measurements'),
+      content: StreamBuilder<List<Kw1281Measurement>>(
+        stream: readings,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return Text('Unavailable · ${snapshot.error}');
+          if (snapshot.connectionState == ConnectionState.done) return const Text('Unavailable');
+          final fields = snapshot.data;
+          if (fields == null) return const Text('Opening the K-line module…');
+          if (fields.isEmpty) return const Text('Unavailable');
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Group 002'),
+              for (final field in fields)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    field.value == null
+                        ? '${field.label} · Raw ${bytesToHex([field.raw.$1, field.raw.$2, field.raw.$3])}'
+                        : '${field.label} · ${field.value!.toStringAsFixed(field.value == field.value!.roundToDouble() ? 0 : 2)} ${field.unit}',
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+      ],
+    ),
+  );
 }
 
 /// A K-line scan needs a serial port Revline opens itself: desktop USB, or
@@ -210,7 +254,7 @@ Future<void> showKLinePortPicker(BuildContext context) async {
               subtitle: Text(p.$2),
               onTap: () {
                 Navigator.pop(ctx);
-                repo.scanModulesKLine(p.$3());
+                repo.scanModulesKLine(p.$3(), reopen: p.$3);
               },
             ),
         ]),

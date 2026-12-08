@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:obd_core/obd_core.dart';
 import 'package:test/test.dart';
 
-/// The captured OBDII adapter answers single PIDs but silently ignores batches.
+/// The captured OBDII adapter answers single PIDs but delays or rejects combined requests.
 class _BatchTransport implements ObdTransport {
   _BatchTransport(this.batchReply, {this.singleReply, this.dropOnBatch = false});
 
@@ -55,6 +55,11 @@ class _BatchTransport implements ObdTransport {
             '0144' => '7E80441448000',
             _ => 'NO DATA',
           };
+    if (batch && reply == null) {
+      Future<void>.delayed(const Duration(milliseconds: 4200), () {
+        if (_connected) _incoming.add(Uint8List.fromList([0x3E]));
+      });
+    }
     if (reply != null) _incoming.add(Uint8List.fromList(ascii.encode('$reply\r>')));
   }
 }
