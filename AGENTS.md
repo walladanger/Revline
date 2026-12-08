@@ -27,7 +27,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
-- [ ] PROD-040.1 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — TESTING (Codex)
+- [ ] PROD-040.1 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -123,7 +123,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
 
 ### PROD-040.1 — Ford MS-CAN, GM SW-CAN and ELM329 protocol support
-- Owner: Codex · Status: TESTING · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
+- Owner: Codex · Status: BLOCKED · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
 - Branch: codex/can-adapter-support · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Scope: explicit adapter configuration for Ford 125 kbit/s MS-CAN and GM 33.3 kbit/s single-wire GMLAN, standard HS-CAN regression checks, and ELM329 user protocol selection. Manufacturer module maps are a separate deliverable.
 - Current behavior: the protocol picker exposes standard OBD-II and ELM327 user slots only.
@@ -131,7 +131,8 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Code paths: obd_core ELM session and protocol model, app connection picker and vehicle repository.
 - Checks: dart test and dart analyze in packages/obd_core, Flutter analysis and tests in app, then hardware checks and independent review.
 - Rollback: revert the feature branch changes. No vehicle or adapter firmware updates.
-- Next: implement on the dedicated branch, test, and record hardware verification status.
+- Evidence (2026-12-08 UTC, Windows, code revision `6ac2b91`): `dart analyze` and `flutter analyze --no-pub` passed. `dart test` passed 448 tests. `flutter test --no-pub --exclude-tags shots` passed 226 tests with 3 skipped. `git diff --check` passed. `flutter build windows --no-pub` stopped because Flutter requires symlink support.
+- Handover: [draft PR #29](https://github.com/walladanger/Revline/pull/29). Bench or vehicle checks for both secondary buses and representative ELM327/ELM329 hardware, plus independent review, remain pending.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
