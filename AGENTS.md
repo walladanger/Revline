@@ -26,7 +26,10 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
-- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
+- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
+- [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
+- [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
+- [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -114,12 +117,93 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: architecture notes, contract tests and failure-path evidence. Acceptance: approved interfaces and resilience requirements verified with no unresolved blocking defect.
 
 ### PROD-040 — Functional implementation
-- Owner: unassigned · Dependencies: PROD-010, PROD-020, PROD-030 · Status: BACKLOG
+- Owner: agent (feature/native-dongle session) · Dependencies: PROD-010, PROD-020, PROD-030 · Status: IMPLEMENTING
 - [ ] Expand each outstanding approved requirement into its own child task with actual code locations and exact acceptance cases.
 - [ ] Claim children independently; reproduce failures, add tests, implement small slices and push each verified checkpoint.
 - [ ] Verify positive, negative, boundary and regression behavior; update user-facing docs and compatibility notes.
 - [ ] Independently review each child, resolve findings and integrate through PR.
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
+
+### PROD-040.1 — Brand-agnostic UDS module scan
+- Parent / requirement / issue: PROD-040; "any dongle or cable, like Car Scanner" (README promise, `REVLINE_JustWorks_Plan.md`); `docs/SPEC.md` P2 multi-module scan.
+- Priority / owner / status / dependencies: P1 / agent (feature/native-dongle session) / REVIEW / PROD-030.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / not pushed yet / PR not opened.
+- Scope: read-only UDS probe of the eight standard `7E0–7E7` pairs, optional functional `7DF` tester-present probe, standard identification DIDs, and a fault-memory fallback chain. Non-goals: non-`7Ex` ids (Toyota `7Ax`, BMW `6xx`), 29-bit CAN, session change, security access, any write.
+- Current behavior and reproduction: `scanUdsModules` only probes the VAG table in `module_scan.dart`, so a non-VAG car returns nothing.
+- Expected behavior and measurable acceptance: on the demo car the generic scan finds `7E0` and `7E1` with part number, software version and system name, reports `7E2–7E7` as absent, and restores `7DF` so Mode 01 polling still works afterwards.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/uds/generic_scan.dart` (new), `module_scan.dart` (`ModuleResult` VIN/serial/supplier fields), `obd_core.dart` export, `test/generic_scan_test.dart` (new).
+- Implementation:
+  - [x] Inspected `module_scan.dart`, `elm_session.dart` and the demo ELM.
+  - [x] Regression test written first for the generic scan (`generic_scan_test.dart`).
+  - [x] Implemented `GenericUdsTarget`, `GenericScanOptions`, `parseGenericDtcs`, `scanGenericUdsModules`.
+  - [x] Exported from `obd_core.dart`.
+  - [x] Committed/pushed: pending first push of this checkpoint.
+- Test plan:
+  - [x] `dart analyze` → No issues found.
+  - [x] `dart test` (whole package) → 464 passing, including 6 in `generic_scan_test.dart`.
+  - [ ] Real adapter + real vehicle — not run; hardware evidence cannot come from the simulator.
+- Acceptance:
+  - [x] Criterion 1: no make-specific address table is consulted; demo scan passes (evidence below).
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Evidence: 2026-12-07 local Windows; `C:\Users\Warwick\dart-sdk\dart-sdk\bin\dart.exe`; `dart analyze` "No issues found!"; `dart test` "+464: All tests passed!"; code base SHA `3a1a5c5`.
+- Risks / rollback: an absent module costs one `presenceTimeout`; default 800 ms × 8 ≈ 6.4 s on a car that ignores the probe. Rollback: delete the new file and its export.
+- Blockers / open defects: none. Real-car verification outstanding.
+- Handover: next action — open the PR for this branch, then author clean-room brand packs on `UdsProfile` (PROD-040.2).
+
+### PROD-040.2 — Pack-driven brand UDS profile
+- Parent / requirement / issue: PROD-040; `docs/SPEC.md` P2 brand packs; decision that brand support is data, not per-make Dart.
+- Priority / owner / status / dependencies: P1 / agent (feature/native-dongle session) / REVIEW / PROD-040.1.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / not pushed yet / PR not opened.
+- Scope: a pack schema section (`uds` + existing `modules` rows) that supplies probe targets, DTC read chain, identification DIDs and read-only manufacturer live DIDs with scaling. Non-goals: security access, coding, adaptation writes, DTC text databases copied from a third party.
+- Current behavior and reproduction: `DataPack` parsed DTC/models/adaptation/etc. but no scan profile, so every make needed code.
+- Expected behavior and measurable acceptance: a synthetic pack declaring `modules` rows and `uds` values yields a `UdsProfile` whose targets default `rx = tx + 8`, whose chain/DIDs parse from hex strings, whose live values scale, and whose empty fields fall back to the generic defaults; a pack with neither section yields `uds == null`.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/uds/brand_pack.dart` (new), `lib/src/packs/data_pack.dart` (`DataPack.uds`), `lib/obd_core.dart`, `test/brand_pack_test.dart` (new).
+- Implementation:
+  - [x] Inspected `DataPack` and the existing `modules` row format.
+  - [x] Regression test written first (`brand_pack_test.dart`).
+  - [x] Implemented `BrandLivePid`, `UdsProfile.parse`, `UdsProfile.scanOptions`, `DataPack.uds`.
+  - [x] Hex-string ids (`"7E0"`, `"F190"`) accepted as documented.
+  - [x] Committed/pushed: pending first push of this checkpoint.
+- Test plan:
+  - [x] `dart analyze` → No issues found.
+  - [x] `dart test test/brand_pack_test.dart test/generic_scan_test.dart` → all passing; full suite 464.
+  - [ ] Authoring the first real brand packs against real vehicles — not started (see PROD-040.2.a backlog).
+- Acceptance:
+  - [x] Criterion 1: pack values drive `GenericScanOptions`; missing values fall back (evidence below).
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Evidence: 2026-12-07 local; `dart test` → "+464: All tests passed!"; `dart analyze` clean; base SHA `3a1a5c5`.
+- Risks / rollback: a pack with a wrong `tx` only wastes a probe (read-only). Rollback: drop the `uds` key from packs; parser returns null.
+- Blockers / open defects: no clean-room content yet for any specific make — pack content must be derived from public standards or own measurements, never from Car Scanner/CaRPM tables.
+- Handover: next action — author 3–4 packs (e.g. VAG, Toyota, Ford, Hyundai/Kia) from public address ranges, marking confidence per row.
+
+### PROD-040.3 — Mode 06 and Mode 05 read-only support
+- Parent / requirement / issue: PROD-040; gap found in the protocol audit (no Mode 05/06 in `obd_client.dart`).
+- Priority / owner / status / dependencies: P2 / agent (feature/native-dongle session) / REVIEW / PROD-040.1.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / not pushed yet / PR not opened.
+- Scope: decode and read Service `$06` on both CAN and non-CAN, decode and read Service `$05` on non-CAN only, and expose passive reads through `ObdClient`. Non-goals: Service `$08` actuation, any `$2E`/`$31` write, Mode 05 on CAN (not defined by J1979).
+- Current behavior and reproduction: `ObdClient` handled modes 01/02/03/04/07/09/0A; `$05`/`$06` requests would fall through as unknown commands.
+- Expected behavior and measurable acceptance: CAN `46 MID [TID UAS V V MIN MIN MAX MAX]` parses to 16-bit values/limits with the appendix-E scaling applied only where verified; non-CAN `46 TID [CID V V LIMIT LIMIT]` parses with the CID bit-7 limit type; `45 TID sensor V [MIN MAX]` parses with limits optional for constant TIDs `$01–$04`; `$05` refuses to run on CAN.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/monitors/service_06.dart`, `service_05.dart`, `uas.dart` (all new), `obd_client.dart` (`discoverMode06Monitors`, `readMode06Records`, `readMode05Tids`, `readMode05Results`), `lib/obd_core.dart`, `test/mode_05_06_test.dart` (new).
+- Implementation:
+  - [x] Transcribed the message tables from a public copy of SAE J1979 APR2002 (§5.5/§5.6 and §6.6, tables 55–71 and 153–164), then wrote the decoders from those tables.
+  - [x] Regression tests written first for both layouts and the UAS ladder.
+  - [x] Implemented parsers, readers and client wrappers.
+  - [x] Verified each UAS scale against the standard's printed maximum (scale × 65535); unknown/signed ids stay raw.
+  - [x] Committed/pushed: pending first push of this checkpoint.
+- Test plan:
+  - [x] `dart test test/mode_05_06_test.dart` → 15 passing.
+  - [x] `dart test` (whole package) → 464 passing; `dart analyze` clean.
+  - [ ] Real car: a CAN car answering `$06` and a K-line car answering `$05` — not run.
+- Acceptance:
+  - [x] Criterion 1: byte layouts match the standard's tables; CAN widths are fixed 16-bit, not length-derived (evidence below).
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Evidence: 2026-12-07 local; `dart analyze` clean; `dart test` "+464: All tests passed!"; standard source: `gov.law.sae.j1979.2002` full text, §§5.5, 5.6, 6.6 and Appendix E (public archive copy).
+- Risks / rollback: an ECU that pads with a non-zero byte could confuse the record splitter; padding is trimmed only for `00`/`AA`. Rollback: remove the four client methods and the new directory.
+- Blockers / open defects: UAS ids `$0A` and above and the whole signed range are reported raw until transcribed and checked; Mode 05 per-TID units (Appendix C) are not encoded yet.
+- Handover: next action — transcribe Appendix E `$0A–$2F` with the same max-value check, then wire a monitor screen.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG

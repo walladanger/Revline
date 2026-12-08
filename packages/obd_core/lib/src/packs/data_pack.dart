@@ -7,6 +7,7 @@ library;
 import 'dart:convert';
 
 import '../care/service_schedule.dart';
+import '../uds/brand_pack.dart';
 import '../uds/service_function.dart';
 import 'pack_screen.dart';
 
@@ -154,6 +155,7 @@ class DataPack {
         _formulas = [for (final r in (j['formulas'] as List? ?? const [])) r as List],
         _specs = [for (final r in (j['specs'] as List? ?? const [])) r as List],
         modules = [for (final r in (j['modules'] as List? ?? const [])) r as List],
+        uds = UdsProfile.parse(j['uds'] ?? j, modules: j['modules']),
         basicSettings = [for (final r in (j['basic_settings'] as List? ?? const [])) r as List],
         screens = _screenMap(j['screens']),
         services = [
@@ -197,6 +199,10 @@ class DataPack {
 
   /// Control-module rows `[jxxx, name, diagAddress, canTx, canRx, confidence]`.
   final List<List> modules;
+
+  /// UDS read profile: probe targets, fault-memory chain, identification DIDs
+  /// and manufacturer live DIDs, when the pack declares them.
+  final UdsProfile? uds;
 
   /// Basic-setting routine rows `[uNameId, displayName]`.
   final List<List> basicSettings;

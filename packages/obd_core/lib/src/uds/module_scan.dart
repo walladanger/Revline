@@ -249,10 +249,13 @@ class ModuleResult {
   /// TP2.0 channel ids, "740 → 300" (tester sends → module sends).
   String? channel;
   bool present = false;
+  String? vin; // F190
   String? partNumber; // F187
   String? softwareVersion; // F189
   String? hardwareNumber; // F191
   String? systemName; // F197
+  String? serialNumber; // F18C
+  String? supplierSoftware; // F194
   String? codingHex; // 0600 (VW long coding)
   final dtcs = <UdsDtc>[];
   String? note;
