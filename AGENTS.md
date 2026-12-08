@@ -136,18 +136,27 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Acceptance and dependencies: ELM session and handshake tests. Reproduce late RPM reply reaching speed request; wait one second for prompt or close link. Preserve initial reset retry. Verify split reply, queued requests, missing prompt and disconnect.
 - Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): Red-first: a late RPM reply reached the queued speed request. The corrected test proves the queued request receives its own reply and a missing prompt closes the link. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
 
 ### PROD-030.2 — Validate complete ISO-TP responses
 - Owner: Codex · Status: REVIEW
 - Acceptance and dependencies: ELM response parser and handshake tests. Reject incomplete or out-of-order payloads by ECU and validate numbered CAN responses. Preserve valid peers, raw traffic and legacy framing.
 - Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): Red-first: both headered and numbered headerless regressions emitted invalid data. Both pass after the fix. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
 
 ### PROD-040.10 — Read live KW1281 measuring blocks over KKL
 - Owner: Codex · Status: BLOCKED
 - Acceptance and dependencies: K-line session and module screen. Reopen the selected ECU, verify 030-906-032E, decode group 002 at 1 Hz, release the port. Validate published values in fixtures and match a physical ECU before claiming hardware support.
 - Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
 - Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): The published values, reopen and wrong-module paths pass with the K-line simulator. An authorized matching ECU and reference-scanner comparison are pending. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
 
 ### PROD-040.11 — Identify one Ford MS-CAN module
 - Owner: unassigned · Status: BLOCKED
