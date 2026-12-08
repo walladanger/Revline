@@ -30,6 +30,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
+- [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -127,7 +128,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.1 — Brand-agnostic UDS module scan
 - Parent / requirement / issue: PROD-040; "any dongle or cable, like Car Scanner" (README promise, `REVLINE_JustWorks_Plan.md`); `docs/SPEC.md` P2 multi-module scan.
 - Priority / owner / status / dependencies: P1 / agent (feature/native-dongle session) / REVIEW / PROD-030.
-- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / not pushed yet / PR not opened.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / `dce8f29` / draft PR #32.
 - Scope: read-only UDS probe of the eight standard `7E0–7E7` pairs, optional functional `7DF` tester-present probe, standard identification DIDs, and a fault-memory fallback chain. Non-goals: non-`7Ex` ids (Toyota `7Ax`, BMW `6xx`), 29-bit CAN, session change, security access, any write.
 - Current behavior and reproduction: `scanUdsModules` only probes the VAG table in `module_scan.dart`, so a non-VAG car returns nothing.
 - Expected behavior and measurable acceptance: on the demo car the generic scan finds `7E0` and `7E1` with part number, software version and system name, reports `7E2–7E7` as absent, and restores `7DF` so Mode 01 polling still works afterwards.
@@ -154,7 +155,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.2 — Pack-driven brand UDS profile
 - Parent / requirement / issue: PROD-040; `docs/SPEC.md` P2 brand packs; decision that brand support is data, not per-make Dart.
 - Priority / owner / status / dependencies: P1 / agent (feature/native-dongle session) / REVIEW / PROD-040.1.
-- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / not pushed yet / PR not opened.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / `dce8f29` / draft PR #32.
 - Scope: a pack schema section (`uds` + existing `modules` rows) that supplies probe targets, DTC read chain, identification DIDs and read-only manufacturer live DIDs with scaling. Non-goals: security access, coding, adaptation writes, DTC text databases copied from a third party.
 - Current behavior and reproduction: `DataPack` parsed DTC/models/adaptation/etc. but no scan profile, so every make needed code.
 - Expected behavior and measurable acceptance: a synthetic pack declaring `modules` rows and `uds` values yields a `UdsProfile` whose targets default `rx = tx + 8`, whose chain/DIDs parse from hex strings, whose live values scale, and whose empty fields fall back to the generic defaults; a pack with neither section yields `uds == null`.
@@ -181,7 +182,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.3 — Mode 06 and Mode 05 read-only support
 - Parent / requirement / issue: PROD-040; gap found in the protocol audit (no Mode 05/06 in `obd_client.dart`).
 - Priority / owner / status / dependencies: P2 / agent (feature/native-dongle session) / REVIEW / PROD-040.1.
-- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / not pushed yet / PR not opened.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / `dce8f29` / draft PR #32.
 - Scope: decode and read Service `$06` on both CAN and non-CAN, decode and read Service `$05` on non-CAN only, and expose passive reads through `ObdClient`. Non-goals: Service `$08` actuation, any `$2E`/`$31` write, Mode 05 on CAN (not defined by J1979).
 - Current behavior and reproduction: `ObdClient` handled modes 01/02/03/04/07/09/0A; `$05`/`$06` requests would fall through as unknown commands.
 - Expected behavior and measurable acceptance: CAN `46 MID [TID UAS V V MIN MIN MAX MAX]` parses to 16-bit values/limits with the appendix-E scaling applied only where verified; non-CAN `46 TID [CID V V LIMIT LIMIT]` parses with the CID bit-7 limit type; `45 TID sensor V [MIN MAX]` parses with limits optional for constant TIDs `$01–$04`; `$05` refuses to run on CAN.
@@ -204,6 +205,31 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: an ECU that pads with a non-zero byte could confuse the record splitter; padding is trimmed only for `00`/`AA`. Rollback: remove the four client methods and the new directory.
 - Blockers / open defects: UAS ids `$0A` and above and the whole signed range are reported raw until transcribed and checked; Mode 05 per-TID units (Appendix C) are not encoded yet.
 - Handover: next action — transcribe Appendix E `$0A–$2F` with the same max-value check, then wire a monitor screen.
+
+### PROD-040.4 — K-line fast init in the module scan
+- Parent / requirement / issue: PROD-040; gap from the protocol audit — many ISO 14230-4 / late KWP2000 ECUs only accept fast init, and the K-line scan only did the 5-baud wake.
+- Priority / owner / status / dependencies: P2 / agent (feature/native-dongle session) / REVIEW / PROD-040.1.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/native-dongle` / `3a1a5c5` / `dce8f29` / draft PR #32.
+- Scope: ISO 14230-2 fast init (TIdle ≥ 300 ms, TiniL 25 ms low, first StartCommunication bit at TWuP = 50 ms), wiring it into `scanKLineModules` ahead of the 5-baud wake with a fallback, and refusing to throw when nothing answers. Non-goals: AccessTimingParameter negotiation, K-line OBD Mode 01–0A over KWP, any write or security access.
+- Current behavior and reproduction: `KLinePort.fastInit` existed but returned `(kb1, kb2)` only and was never called by the scan, so a fast-init-only ECU was reported absent after a 2.7 s 5-baud attempt.
+- Expected behavior and measurable acceptance: a fast-init-only KWP2000 module is found with `channel = '0x01, fast init'` in under one second (5-baud costs ≥ 2 s per absent address); a KW1281 module still falls back to the 5-baud wake; `fastInit: false` keeps the old path; the inverted-key-byte exchange is **not** sent after fast init (it belongs to the 5-baud sequence only).
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/kline/kline_port.dart` (`fastInit` now returns `KLineInit?`, flush before the pulse), `lib/src/kline/kline_scan.dart` (`fastInit` option, fast-first order, channel text), `test/kline_test.dart`.
+- Implementation:
+  - [x] Verified the sequence and timing against a public copy of ISO 14230-2 / SSF 14230-2 (§5.1.2.2, table 5: TiniL 25 ± 1 ms, TWuP 50 ± 1 ms) and the OBD Clearinghouse K-line description.
+  - [x] Regression tests written first for fast-init-only and 5-baud-only cases.
+  - [x] Implemented the return type, timing tidy-up and scan integration.
+- Test plan:
+  - [x] `dart test test/kline_test.dart` → 15 passing.
+  - [x] `dart test` (whole package) → 467 passing; `dart analyze` clean.
+  - [ ] Real KKL cable on a fast-init ECU — not run.
+- Acceptance:
+  - [x] Criterion 1: fast init used first, fallback intact, no throw on silence (evidence below).
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Evidence: 2026-12-07 local; `dart analyze` clean; `dart test` "+467: All tests passed!"; base SHA `3a1a5c5`, checkpoint `dce8f29`.
+- Risks / rollback: a cable that cannot hold a 25 ms break (some USB-serial bridges) will fail fast init and fall back to 5-baud, costing ~0.5 s per address. Rollback: pass `fastInit: false`, or revert the scan call.
+- Blockers / open defects: bit-banged break timing over USB-serial is probabilistic on real hardware; retries are not implemented.
+- Handover: next action — real-cable timing check, then the monitor/scan UI wiring.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
