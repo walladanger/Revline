@@ -57,5 +57,41 @@ void main() {
       }));
       expect(p.uds, isNull);
     });
+
+    test('a real scan seeds a pack profile and it round-trips through JSON', () async {
+      final client = ObdClient(DemoTransport(latency: const Duration(milliseconds: 1)));
+      await client.connect();
+      final scan = await scanGenericUdsModules(
+        client.session,
+        options: const GenericScanOptions(
+          presenceTimeout: Duration(milliseconds: 100),
+          identTimeout: Duration(milliseconds: 150),
+          dtcTimeout: Duration(milliseconds: 200),
+        ),
+      );
+      final prof = UdsProfile.fromScan(scan)!;
+      expect(prof.targets.map((t) => t.txHex), ['7E0', '7E1']);
+      expect(prof.identDids, containsAll([0xF187, 0xF189, 0xF197]));
+      expect(prof.identDids, isNot(contains(0xF190)), reason: 'the demo modules have no VIN');
+
+      final back = UdsProfile.parse(prof.toJson())!;
+      expect(back.targets.map((t) => '${t.txHex}>${t.rxHex}'), ['7E0>7E8', '7E1>7E9']);
+      expect(back.identDids, prof.identDids);
+      await client.disconnect();
+    });
+
+    test('absent modules and K-line results are left out of a seeded profile', () {
+      final prof = UdsProfile.fromScan([
+        ModuleResult(UdsModule('01', 'Engine', 0x7E0, 0x7E8))
+          ..present = true
+          ..partNumber = 'X',
+        ModuleResult(UdsModule('02', 'Absent', 0x7E1, 0x7E9)),
+        ModuleResult(UdsModule('17', 'Cluster', 0, 0))
+          ..present = true
+          ..partNumber = 'Y',
+      ])!;
+      expect(prof.targets.map((t) => t.txHex), ['7E0']);
+      expect(prof.identDids, [0xF187]);
+    });
   });
 }

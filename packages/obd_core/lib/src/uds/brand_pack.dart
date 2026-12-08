@@ -7,6 +7,7 @@
 library;
 
 import 'generic_scan.dart';
+import 'module_scan.dart';
 
 /// Integers in packs are numbers, or strings read as hex (CAN ids and DIDs are
 /// conventionally written hex: `"7E0"`, `"F190"`).
@@ -158,6 +159,62 @@ class UdsProfile {
     if (targets.isEmpty && dtcChain.isEmpty && identDids.isEmpty && livePids.isEmpty) return null;
     return UdsProfile(targets: targets, dtcChain: dtcChain, identDids: identDids, livePids: livePids);
   }
+
+  /// Build a profile from a completed scan of a real car, so a pack can be
+  /// produced from the owner's own measurement instead of a copied table.
+  ///
+  /// Only modules that answered are kept, and only CAN pairs: K-line results
+  /// have `tx == 0` and belong to the K-line address list, not to UDS targets.
+  /// The identification DIDs are exactly the ones that returned a value.
+  static UdsProfile? fromScan(
+    Iterable<ModuleResult> results, {
+    List<String> dtcChain = const [],
+    List<BrandLivePid> livePids = const [],
+  }) {
+    final targets = <GenericUdsTarget>[];
+    final dids = <int>{};
+    for (final r in results) {
+      if (!r.present || r.module.tx == 0) continue;
+      targets.add(GenericUdsTarget(r.module.tx, r.module.rx, r.module.name));
+      if (r.vin != null) dids.add(0xF190);
+      if (r.partNumber != null) dids.add(0xF187);
+      if (r.softwareVersion != null) dids.add(0xF189);
+      if (r.hardwareNumber != null) dids.add(0xF191);
+      if (r.systemName != null) dids.add(0xF197);
+      if (r.serialNumber != null) dids.add(0xF18C);
+      if (r.supplierSoftware != null) dids.add(0xF194);
+    }
+    if (targets.isEmpty && dids.isEmpty && livePids.isEmpty) return null;
+    return UdsProfile(
+      targets: targets,
+      dtcChain: dtcChain,
+      identDids: dids.toList()..sort(),
+      livePids: livePids,
+    );
+  }
+
+  /// The `uds` object to write into a pack; [parse] reads it back.
+  Map<String, Object?> toJson() => {
+        if (dtcChain.isNotEmpty) 'dtc_read_chain': dtcChain,
+        if (identDids.isNotEmpty)
+          'ident_dids': [for (final d in identDids) d.toRadixString(16).toUpperCase().padLeft(4, '0')],
+        if (livePids.isNotEmpty)
+          'live': [
+            for (final p in livePids)
+              {
+                'did': p.did.toRadixString(16).toUpperCase().padLeft(4, '0'),
+                'name': p.name,
+                'unit': p.unit,
+                'bytes': p.bytes,
+                'scale': p.scale,
+                'offset': p.offset,
+              },
+          ],
+        if (targets.isNotEmpty)
+          'targets': [
+            for (final t in targets) [t.txHex, t.rxHex, t.name],
+          ],
+      };
 
   static String _id3(int id) => id.toRadixString(16).toUpperCase().padLeft(3, '0');
 }

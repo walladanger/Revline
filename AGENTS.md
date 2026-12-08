@@ -165,7 +165,8 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
   - [x] Regression test written first (`brand_pack_test.dart`).
   - [x] Implemented `BrandLivePid`, `UdsProfile.parse`, `UdsProfile.scanOptions`, `DataPack.uds`.
   - [x] Hex-string ids (`"7E0"`, `"F190"`) accepted as documented.
-  - [x] Committed/pushed: pending first push of this checkpoint.
+  - [x] Added `UdsProfile.fromScan` / `toJson` so a pack is generated from the owner's own scan rather than a copied address table (only answered CAN pairs, only the identification DIDs that returned a value).
+  - [x] Committed/pushed: `1a3f846` plus the seed-profile commit on draft PR #32.
 - Test plan:
   - [x] `dart analyze` → No issues found.
   - [x] `dart test test/brand_pack_test.dart test/generic_scan_test.dart` → all passing; full suite 464.
@@ -178,6 +179,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: a pack with a wrong `tx` only wastes a probe (read-only). Rollback: drop the `uds` key from packs; parser returns null.
 - Blockers / open defects: no clean-room content yet for any specific make — pack content must be derived from public standards or own measurements, never from Car Scanner/CaRPM tables.
 - Handover: next action — author 3–4 packs (e.g. VAG, Toyota, Ford, Hyundai/Kia) from public address ranges, marking confidence per row.
+- Update 2026-12-07: seed-from-scan added (`fromScan`/`toJson`), so the pack content comes from a measured car. Full suite now 469 passing. Authoring the first real packs still needs a scan of each car; no addresses were invented.
 
 ### PROD-040.3 — Mode 06 and Mode 05 read-only support
 - Parent / requirement / issue: PROD-040; gap found in the protocol audit (no Mode 05/06 in `obd_client.dart`).
