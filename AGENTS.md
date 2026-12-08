@@ -296,3 +296,5 @@ This is a mandatory operating policy, not a CI enforcement mechanism by itself. 
 ## 9. Installation record
 
 - 2026-12-06 — Initial documentation-only production standard and README roadmap introduced. Existing application tasks have not been audited or marked done. Application code and CI configuration are unchanged. Installation PR is the evidence for publication; production baseline audit is the first ready task.
+
+2026-12-08 UTC | PROD-040.10 | CI app analysis rejected the module card due to four non-UTF-8 bytes. Normalized the source to UTF-8 and local Flutter analysis passed. Tracking the retry in PR #33.

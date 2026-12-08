@@ -179,10 +179,10 @@ Future<void> _showKLineMeasurements(BuildContext context, ModuleResult module) a
       content: StreamBuilder<List<Kw1281Measurement>>(
         stream: readings,
         builder: (context, snapshot) {
-          if (snapshot.hasError) return Text('Unavailable · ${snapshot.error}');
+          if (snapshot.hasError) return Text('Unavailable Â· ${snapshot.error}');
           if (snapshot.connectionState == ConnectionState.done) return const Text('Unavailable');
           final fields = snapshot.data;
-          if (fields == null) return const Text('Opening the K-line module…');
+          if (fields == null) return const Text('Opening the K-line moduleâ€¦');
           if (fields.isEmpty) return const Text('Unavailable');
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -194,8 +194,8 @@ Future<void> _showKLineMeasurements(BuildContext context, ModuleResult module) a
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     field.value == null
-                        ? '${field.label} · Raw ${bytesToHex([field.raw.$1, field.raw.$2, field.raw.$3])}'
-                        : '${field.label} · ${field.value!.toStringAsFixed(field.value == field.value!.roundToDouble() ? 0 : 2)} ${field.unit}',
+                        ? '${field.label} Â· Raw ${bytesToHex([field.raw.$1, field.raw.$2, field.raw.$3])}'
+                        : '${field.label} Â· ${field.value!.toStringAsFixed(field.value == field.value!.roundToDouble() ? 0 : 2)} ${field.unit}',
                   ),
                 ),
             ],
