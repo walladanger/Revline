@@ -24,9 +24,19 @@ The README's visible checklist is a short mirror of this section, not a second s
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — CLAIMED (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — CLAIMED (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — CLAIMED (Codex)
+- [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
+- [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -120,6 +130,52 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - [ ] Verify positive, negative, boundary and regression behavior; update user-facing docs and compatibility notes.
 - [ ] Independently review each child, resolve findings and integrate through PR.
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
+
+### PROD-030.1 — Recover ELM prompt after timeout
+- Owner: Codex · Status: CLAIMED
+- Acceptance and dependencies: ELM session and handshake tests. Reproduce late RPM reply reaching speed request; wait one second for prompt or close link. Preserve initial reset retry. Verify split reply, queued requests, missing prompt and disconnect.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+
+### PROD-030.2 — Validate complete ISO-TP responses
+- Owner: Codex · Status: CLAIMED
+- Acceptance and dependencies: ELM response parser and handshake tests. Reject incomplete or out-of-order payloads by ECU and validate numbered CAN responses. Preserve valid peers, raw traffic and legacy framing.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+
+### PROD-040.10 — Read live KW1281 measuring blocks over KKL
+- Owner: Codex · Status: CLAIMED
+- Acceptance and dependencies: K-line session and module screen. Reopen the selected ECU, verify 030-906-032E, decode group 002 at 1 Hz, release the port. Validate published values in fixtures and match a physical ECU before claiming hardware support.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+
+### PROD-040.11 — Identify one Ford MS-CAN module
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on PR #29 hardware evidence and core fixes. Need a verified module and redacted identity response from an authorized vehicle.
+
+### PROD-040.12 — Identify one GM SW-CAN module
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on PR #29 hardware evidence and core fixes. Need a verified module and redacted identity response from an authorized vehicle.
+
+### PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need an exact legacy adapter and Windows driver with authorized KW1281 bench access.
+
+### PROD-040.14 — Verify VasyaDiagnost wake-up
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on assisted wake-up interface and a verified Vasya device/driver pair.
+
+### PROD-040.15 — Pilot read-only BMW and MINI diagnostics
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need one authorized chassis with verified transport and ECU identity, stored fault and live measurement evidence.
+
+### PROD-040.16 — Pilot preOBD custom telemetry
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need an exact board and firmware with verified encodings and reuse permission if importing upstream material.
+
+### PROD-010.1 — Track remaining diagnostic research opportunities
+- Owner: unassigned · Status: BACKLOG
+- Acceptance and dependencies: MIB2 read-only inventory, ODIS/VCP dataset rights and use case, offline replay, and driver-ID trip-level validation.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG

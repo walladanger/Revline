@@ -19,9 +19,19 @@
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — CLAIMED (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — CLAIMED (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — CLAIMED (Codex)
+- [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
+- [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
