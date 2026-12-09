@@ -58,7 +58,7 @@ jobs:
       - name: Generate version
         run: |
           python3 -m unittest discover -s .ci-version/tools -p test_build_version.py
-          python3 .ci-version/tools/build_version.py emit --lane 1 --ref refs/heads/on-demand
+          python3 .ci-version/tools/build_version.py emit --ref refs/heads/on-demand
         id: version
       - name: Export generated version
         run: |

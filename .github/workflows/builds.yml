@@ -68,7 +68,7 @@ jobs:
         run: python3 -m unittest discover -s tools -p test_build_version.py
       - name: Generate version
         id: version
-        run: python3 tools/build_version.py emit --lane 0
+        run: python3 tools/build_version.py emit
       - name: Identify versioning changes
         if: github.event_name == 'pull_request'
         id: scope

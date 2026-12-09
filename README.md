@@ -72,7 +72,7 @@ Docs: `docs/SPEC.md`, `docs/CHANGELOG.md`, `docs/session-format.md`, `docs/resea
 
 The version core in `app/pubspec.yaml` is the release version. Update it when preparing the next stable release and use a matching `vMAJOR.MINOR.PATCH` tag. CI keeps the source version intact and labels downloads `MAJOR.MINOR.PATCH+BUILD.gh.RUN_ID.ATTEMPT`. The GitHub run ID and attempt identify the build when reporting a package or Defender issue. Use **Re-run all jobs** for a fresh attempt across platforms.
 
-Builds checks the version in each package before uploading it. Android stores the build number as its version code. macOS encodes that number in its three-part bundle version. Windows shows the complete label in the EXE properties and stores the build number modulo 65,536 in the fixed numeric version field. Linux stores the complete label in the ELF `.revline.version` section.
+Builds checks the version in each package before uploading it. Android stores the build number as its version code. Builds and Create APK share a time-based sequence so a later signed APK can upgrade an earlier one. Builds within the same ten-second interval can share that number and still have distinct artifact labels. macOS encodes that number in its three-part bundle version. Windows shows the complete label in the EXE properties and stores the build number modulo 65,536 in the fixed numeric version field. Linux stores the complete label in the ELF `.revline.version` section.
 
 ### Windows downloads
 
