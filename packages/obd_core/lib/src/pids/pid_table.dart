@@ -100,10 +100,22 @@ const pidTable = <PidDef>[
       short: 'O2 B1S1', max: 1.275, decimals: 3, category: PidCategory.emissions),
   PidDef(0x15, 'O2 sensor B1S2 voltage', 'V', 2, _o2v,
       short: 'O2 B1S2', max: 1.275, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x17, 'O2 sensor B1S4 voltage', 'V', 2, _o2v,
+      short: 'O2 B1S4', max: 1.275, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x18, 'O2 sensor B2S1 voltage', 'V', 2, _o2v,
+      short: 'O2 B2S1', max: 1.275, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x19, 'O2 sensor B2S2 voltage', 'V', 2, _o2v,
+      short: 'O2 B2S2', max: 1.275, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x1A, 'O2 sensor B2S3 voltage', 'V', 2, _o2v,
+      short: 'O2 B2S3', max: 1.275, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x1B, 'O2 sensor B2S4 voltage', 'V', 2, _o2v,
+      short: 'O2 B2S4', max: 1.275, decimals: 3, category: PidCategory.emissions),
   /// OBD standard the ECU conforms to (J1979 code list). Use
   /// [obdStandardText] for the label; only the first match is meaningful.
   PidDef(0x1C, 'OBD standard', '', 1, _obdStandard,
       short: 'OBD std', category: PidCategory.status),
+  PidDef(0x1D, 'Oxygen sensors present (4 banks)', '', 1, _a,
+      short: 'O2 sensors', max: 255, category: PidCategory.emissions),
   /// Auxiliary input status: A0 = Power Take Off (PTO) active. A1-A7 reserved.
   PidDef(0x1E, 'Auxiliary input status (PTO)', '', 1, _auxInput,
       short: 'Aux input', category: PidCategory.status),
@@ -117,8 +129,24 @@ const pidTable = <PidDef>[
       short: 'Rail pressure', max: 655350, category: PidCategory.fuel),
   PidDef(0x24, 'O2 sensor 1 equivalence ratio', 'λ', 4, _lambda,
       short: 'Lambda S1', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x25, 'O2 sensor 2 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S2', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x26, 'O2 sensor 3 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S3', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x27, 'O2 sensor 4 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S4', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x28, 'O2 sensor 5 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S5', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x29, 'O2 sensor 6 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S6', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x2A, 'O2 sensor 7 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S7', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x2B, 'O2 sensor 8 equivalence ratio', 'λ', 4, _lambda,
+      short: 'Lambda S8', max: 2, decimals: 3, category: PidCategory.emissions),
   PidDef(0x2C, 'Commanded EGR', '%', 1, _pct,
       short: 'EGR cmd', decimals: 1, category: PidCategory.emissions),
+  PidDef(0x2D, 'EGR error', '%', 1, _trim,
+      short: 'EGR error', min: -100, max: 100, decimals: 1, category: PidCategory.emissions),
   PidDef(0x2E, 'Commanded evaporative purge', '%', 1, _pct,
       short: 'EVAP purge', decimals: 1, category: PidCategory.emissions),
   PidDef(0x2F, 'Fuel tank level input', '%', 1, _pct,
@@ -127,14 +155,38 @@ const pidTable = <PidDef>[
       short: 'Warm-ups', max: 255, category: PidCategory.status),
   PidDef(0x31, 'Distance since codes cleared', 'km', 2, _u16d,
       short: 'Dist. since clear', max: 65535, category: PidCategory.distance),
+  PidDef(0x32, 'Evaporative system vapour pressure', 'kPa', 2, _evap16,
+      short: 'Evap pressure', min: -8000, max: 8376, decimals: 2, category: PidCategory.emissions),
   PidDef(0x33, 'Absolute barometric pressure', 'kPa', 1, _a,
       short: 'Baro', max: 255, category: PidCategory.air),
+  PidDef(0x34, 'O2 sensor 1: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S1', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x35, 'O2 sensor 2: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S2', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x36, 'O2 sensor 3: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S3', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x37, 'O2 sensor 4: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S4', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x38, 'O2 sensor 5: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S5', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x39, 'O2 sensor 6: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S6', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x3A, 'O2 sensor 7: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S7', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x3B, 'O2 sensor 8: equivalence ratio & current', 'λ', 4, _lambda,
+      short: 'Lambda S8', max: 2, decimals: 3, category: PidCategory.emissions),
+  PidDef(0x3C, 'Catalyst temperature B1S1', '°C', 2, _cat,
+      short: 'Cat temp B1', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
+  PidDef(0x3D, 'Catalyst temperature B2S1', '°C', 2, _cat,
+      short: 'Cat temp B2', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
+  PidDef(0x3E, 'Catalyst temperature B1S2', '°C', 2, _cat,
+      short: 'Cat temp B1S2', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
+  PidDef(0x3F, 'Catalyst temperature B2S2', '°C', 2, _cat,
+      short: 'Cat temp B2S2', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
   /// Monitor status this drive cycle: A0-A7 = monitor availability, B/C/D =
   /// test values (same 4-byte shape as PID 0x01). Use [monitorDriveText].
   PidDef(0x41, 'Monitor status this drive cycle', '', 4, _monitorDrive,
       short: 'Monitor drive', category: PidCategory.emissions),
-  PidDef(0x3C, 'Catalyst temperature B1S1', '°C', 2, _cat,
-      short: 'Cat temp B1', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
   PidDef(0x42, 'Control module voltage', 'V', 2, _cmv,
       short: 'Module volts', max: 16, decimals: 2, category: PidCategory.electrical),
   PidDef(0x43, 'Absolute load value', '%', 2, _absLoad,
@@ -147,18 +199,28 @@ const pidTable = <PidDef>[
       short: 'Ambient', min: -40, max: 60, category: PidCategory.temperature),
   PidDef(0x47, 'Absolute throttle position B', '%', 1, _pct,
       short: 'Throttle B', decimals: 1, category: PidCategory.engine),
+  PidDef(0x48, 'Absolute throttle position C', '%', 1, _pct,
+      short: 'Throttle C', decimals: 1, category: PidCategory.engine),
   PidDef(0x49, 'Accelerator pedal position D', '%', 1, _pct,
       short: 'Pedal D', decimals: 1, category: PidCategory.engine),
   PidDef(0x4A, 'Accelerator pedal position E', '%', 1, _pct,
       short: 'Pedal E', decimals: 1, category: PidCategory.engine),
+  PidDef(0x4B, 'Accelerator pedal position F', '%', 1, _pct,
+      short: 'Pedal F', decimals: 1, category: PidCategory.engine),
   PidDef(0x4C, 'Commanded throttle actuator', '%', 1, _pct,
       short: 'Throttle cmd', decimals: 1, category: PidCategory.engine),
   PidDef(0x4D, 'Time run with MIL on', 'min', 2, _u16d,
       short: 'Time MIL on', max: 65535, category: PidCategory.status),
   PidDef(0x4E, 'Time since trouble codes cleared', 'min', 2, _u16d,
       short: 'Time since clear', max: 65535, category: PidCategory.status),
+  PidDef(0x51, 'Fuel type', '', 1, _a,
+      short: 'Fuel type', max: 255, category: PidCategory.fuel),
   PidDef(0x52, 'Ethanol fuel percentage', '%', 1, _pct,
       short: 'Ethanol', decimals: 1, category: PidCategory.fuel),
+  PidDef(0x53, 'Absolute evaporative system vapour pressure', 'kPa', 2, _evapAbs,
+      short: 'Evap abs.', max: 327, decimals: 2, category: PidCategory.emissions),
+  PidDef(0x54, 'Evaporative system vapour pressure (gauge)', 'kPa', 2, _evapGauge,
+      short: 'Evap gauge', min: -8192, max: 8192, decimals: 2, category: PidCategory.emissions),
   PidDef(0x59, 'Fuel rail absolute pressure', 'kPa', 2, _frpGauge,
       short: 'Rail abs.', max: 655350, category: PidCategory.fuel),
   PidDef(0x5A, 'Relative accelerator pedal position', '%', 1, _pct,
@@ -312,6 +374,47 @@ String monitorDriveText(int b) {
   if (b & 0x80 != 0) parts.add('A/C refrigerant');
   return parts.isEmpty ? 'none' : parts.join(' + ');
 }
+
+/// Evap vapour pressure (PID 32): signed quarter-kPa.
+double _evap16(List<int> d) => _s16(d) / 4;
+
+/// Absolute evap pressure (PID 53): (A·256+B)/200 kPa.
+double _evapAbs(List<int> d) => _u16(d) / 200;
+
+/// Gauge evap pressure (PID 54): ((A·256+B) − 32767)/200 kPa.
+double _evapGauge(List<int> d) => (_u16(d) - 32767) / 200;
+
+/// Mode 01 PID 0x1C — which OBD-II standard the vehicle conforms to (ISO 15031).
+String obdComplianceText(int a) => switch (a) {
+      0x01 => 'OBD II (CARB)',
+      0x02 => 'OBD (USA)',
+      0x03 => 'OBD II (EU diesel)',
+      0x04 => 'OBD II (EU petrol)',
+      0x05 => 'JOBD (Japan diesel)',
+      0x06 => 'JOBD (Japan petrol/gasoline)',
+      0x07 => 'EOBD (Euro II)',
+      0x08 => 'In-use supplement for heavy-duty engines',
+      0x09 => 'OBD II (Canada)',
+      0x0A => 'Heavy-duty OBD (HD-OBD)',
+      0x0B => 'Manufacturer-specific',
+      0x0F => 'Light-duty EU',
+      _ => 'Unknown (0x${a.toRadixString(16).toUpperCase().padLeft(2, '0')})',
+    };
+
+/// Mode 01 PID 0x51 — fuel type (SAE J1979 table).
+String fuelTypeText(int a) => switch (a) {
+      0x01 => 'Gasoline',
+      0x02 => 'Diesel',
+      0x03 => 'Gas (E85)',
+      0x04 => 'Hydrogen',
+      0x05 => 'Propane LP',
+      0x06 => 'CNG',
+      0x07 => 'LNG',
+      0x08 => 'Electric',
+      0x09 => 'Bio-diesel',
+      0x0A => 'Methane',
+      _ => 'Other/unknown (0x${a.toRadixString(16).toUpperCase().padLeft(2, '0')})',
+    };
 
 /// Evap system vapour pressure (signed) — exported for completeness.
 double evapPressure(List<int> d) => _s16(d) / 4;

@@ -14,6 +14,8 @@ import 'package:revline/data/services/storage/platform_storage.dart';
 import 'package:revline/version.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'test_io.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -49,16 +51,16 @@ void main() {
       await folder.ensure(k);
     }
     log = DebugLog(now: () => clock);
-    addTearDown(log.dispose);
     log.start();
     await log.attach(folder.dir(DataKind.debug), header: ['app: test']);
   });
 
-  tearDown(() {
+  tearDown(() async {
     Logger.root.level = Level.INFO;
     messenger.setMockMethodCallHandler(pathChannel, null);
     messenger.setMockMethodCallHandler(PlatformStorage.channel, null);
-    tmp.deleteSync(recursive: true);
+    log.dispose();
+    await removeTree(tmp);
   });
 
   Exporter make() =>

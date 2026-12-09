@@ -6,6 +6,8 @@ import 'elm/elm_response.dart';
 import 'elm/elm_session.dart';
 import 'elm/protocols.dart';
 import 'log/rev_log.dart';
+import 'monitors/service_05.dart';
+import 'monitors/service_06.dart';
 import 'pids/pid_table.dart';
 import 'transport.dart';
 
@@ -311,5 +313,28 @@ class ObdClient {
     }
     return FreezeFrame(trigger, values);
   }
+
+  /// Mode 06: which monitors (CAN) or test ids (K-line/J1850) the car reports.
+  Future<Set<int>> discoverMode06Monitors({Duration timeout = const Duration(milliseconds: 700)}) =>
+      readSupportedMonitors(session, timeout: timeout);
+
+  /// Mode 06: every test record for one monitor id, both wire layouts.
+  Future<List<Mode06TestResult>> readMode06Records(
+    int monitorId, {
+    Duration timeout = const Duration(seconds: 2),
+  }) =>
+      readMode06Raw(session, monitorId, timeout: timeout);
+
+  /// Mode 05: the supported test ids for one oxygen sensor (non-CAN only).
+  Future<Set<int>> readMode05Tids(int sensor, {Duration timeout = const Duration(seconds: 2)}) =>
+      readMode05SupportedTids(session, sensor, timeout: timeout);
+
+  /// Mode 05: one oxygen-sensor test result (non-CAN only).
+  Future<List<Mode05Record>> readMode05Results(
+    int testId,
+    int sensor, {
+    Duration timeout = const Duration(seconds: 2),
+  }) =>
+      readMode05(session, testId, sensor, timeout: timeout);
 }
 

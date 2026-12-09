@@ -1,7 +1,7 @@
 # Revline
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.17-6c8cff?style=for-the-badge" alt="version">
+  <img src="https://img.shields.io/badge/version-0.1.18-6c8cff?style=for-the-badge" alt="version">
   <img src="https://img.shields.io/badge/flutter-3.50.1-45d1fd?style=for-the-badge&logo=flutter&logoColor=white" alt="flutter">
   <img src="https://img.shields.io/badge/dart-3-0175c2?style=for-the-badge&logo=dart&logoColor=white" alt="dart">
   <img src="https://img.shields.io/badge/platforms-Android%20·%20iOS%20·%20Windows%20·%20macOS%20·%20Linux-23272f?style=for-the-badge" alt="platforms">
@@ -9,6 +9,33 @@
 </p>
 
 > **OBD super app.** Local-first OBD-II scanner for Android, iOS and desktop (Windows / macOS / Linux), built with Flutter. Clean-room code: formulas from SAE J1979, protocol from the ELM327 datasheet.
+
+---
+
+## Production roadmap — mandatory agent workflow
+
+**All agents must read [AGENTS.md — Production operating standard and live tracker](AGENTS.md) before starting work.** Claim a task ID, follow its detailed implementation/test/verification checklist, commit and push each meaningful checkpoint, update the tracker and hand over the exact remote revision. No task is complete until verified and integrated. This visible list mirrors the canonical tracker; existing functionality is not assumed incomplete simply because its verification gate is open.
+
+<!-- PRODUCTION-ROADMAP:START -->
+- [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
+- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
+- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
+- [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
+- [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
+- [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
+- [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
+- [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
+- [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
+- [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
+- [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
+- [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
+- [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
+<!-- PRODUCTION-ROADMAP:END -->
+
+[Open detailed task records, acceptance criteria and handover instructions](AGENTS.md#5-detailed-task-records--required-format).
 
 ---
 
