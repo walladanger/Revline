@@ -48,10 +48,17 @@ jobs:
         with:
           ref: ${{ inputs.ref || '' }}
 
+      - name: Checkout version tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .ci-version
+          persist-credentials: false
+
       - name: Generate version
         run: |
-          python3 -m unittest discover -s tools -p test_build_version.py
-          python3 tools/build_version.py emit --lane 1 --ref refs/heads/on-demand
+          python3 -m unittest discover -s .ci-version/tools -p test_build_version.py
+          python3 .ci-version/tools/build_version.py emit --lane 1 --ref refs/heads/on-demand
         id: version
       - name: Export generated version
         run: |
@@ -124,7 +131,7 @@ jobs:
         run: |
           apk=app/build/app/outputs/flutter-apk/app-release.apk
           aapt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt"
-          python3 tools/build_version.py verify-apk "$aapt" "$apk" "$REVLINE_BUILD_NAME" "$REVLINE_BUILD_NUMBER"
+          python3 .ci-version/tools/build_version.py verify-apk "$aapt" "$apk" "$REVLINE_BUILD_NAME" "$REVLINE_BUILD_NUMBER"
 
       - name: Check the APK's signature
         id: apk

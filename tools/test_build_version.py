@@ -1,6 +1,8 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from build_version import resolve
+from build_version import resolve, verify_apk
 
 
 class BuildVersionTest(unittest.TestCase):
@@ -22,6 +24,15 @@ class BuildVersionTest(unittest.TestCase):
             resolve("0.01.18", "refs/heads/main", 1234, 33, 1, 0)
         with self.assertRaisesRegex(ValueError, "attempt"):
             resolve("0.1.18+18", "refs/heads/main", 1234, 33, 100, 0)
+
+    def test_apk_verification_rejects_metadata_mismatch(self):
+        args = SimpleNamespace(aapt="aapt", apk="revline.apk", name="0.1.18", number="7601")
+        with patch("build_version.subprocess.check_output") as read_package:
+            read_package.return_value = "package: name='com.revline.revline' versionCode='7601' versionName='0.1.18'"
+            verify_apk(args)
+            read_package.return_value = read_package.return_value.replace("7601", "7600")
+            with self.assertRaisesRegex(ValueError, "Expected APK version"):
+                verify_apk(args)
 
     def test_sequences_differ_across_workflows(self):
         builds = resolve("0.1.18+18", "refs/heads/main", 1234, 33, 1, 0)

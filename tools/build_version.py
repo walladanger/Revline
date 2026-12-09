@@ -25,12 +25,13 @@ def resolve(source, ref, run_id, run_number, attempt, lane):
         raise ValueError("Expected positive GitHub run IDs and an attempt from 1 to 99")
     # Separate the two workflow sequences while giving reruns distinct codes.
     number = 1000 + (2 * run_number + lane) * 100 + attempt
-    if number > 2_100_000_000 or number <= int(match["legacy"] or 0):
-        raise ValueError("CI build number is outside the Android upgrade range")
+    if number >= 99_990_000 or number <= int(match["legacy"] or 0):
+        raise ValueError("CI build number is outside the supported platform range")
     return {
         "attempt": attempt,
         "name": core,
         "number": number,
+        "macos_number": f"{number // 10000 + 1}.{number // 100 % 100}.{number % 100}",
         "windows_number": f"{core}.{number % 65536}",
         "label": f"{core}+{number}.gh.{run_id}.{attempt}",
     }

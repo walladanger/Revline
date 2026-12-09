@@ -56,6 +56,7 @@ jobs:
       name: ${{ steps.version.outputs.name }}
       number: ${{ steps.version.outputs.number }}
       windows_number: ${{ steps.version.outputs.windows_number }}
+      macos_number: ${{ steps.version.outputs.macos_number }}
       label: ${{ steps.version.outputs.label }}
       attempt: ${{ steps.version.outputs.attempt }}
       full_pr: ${{ steps.scope.outputs.full_pr }}
@@ -106,7 +107,7 @@ jobs:
     runs-on: windows-latest
     env:
       REVLINE_BUILD_NAME: ${{ needs.version.outputs.name }}
-      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.number }}
+      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.macos_number }}
       REVLINE_BUILD_LABEL: ${{ needs.version.outputs.label }}
       VERSION_ATTEMPT: ${{ needs.version.outputs.attempt }}
       REVLINE_WINDOWS_NUMBER: ${{ needs.version.outputs.windows_number }}
