@@ -24,7 +24,11 @@
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
 - [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
-- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
+- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
+- [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
+- [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
+- [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
+- [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
 - [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
 - [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)

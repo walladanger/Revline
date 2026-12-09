@@ -222,23 +222,31 @@ class KLinePort {
     return null;
   }
 
-  /// ISO 14230 fast init: line low 25 ms, high 25 ms, then StartCommunication.
-  /// Returns the keywords, or null when nothing answers.
-  Future<(int, int)?> fastInit(int address) async {
+  /// ISO 14230-2 fast init (also used by ISO 14230-4 OBD): TIdle ≥ 300 ms with
+  /// the line high, TiniL 25 ms low, then the StartCommunication request with
+  /// its first bit at TWuP = 50 ms after the falling edge. The module answers
+  /// `C1 KB1 KB2` and communication starts — unlike the 5-baud sequence there
+  /// is no inverted-key-byte exchange afterwards (that step is 5-baud only).
+  ///
+  /// Returns null when nothing answers, so a scan can fall back to [wake].
+  Future<KLineInit?> fastInit(int address) async {
     await setBaud(10400);
-    await clock.sleep(const Duration(milliseconds: 300));
+    await clock.sleep(const Duration(milliseconds: 300)); // TIdle
+    await flush(); // stale bytes go before the pulse, so the first bit stays inside TWuP
     await link.setBreak(true);
-    await clock.sleep(const Duration(milliseconds: 25));
+    await clock.sleep(const Duration(milliseconds: 25)); // TiniL
     await link.setBreak(false);
-    await clock.sleep(const Duration(milliseconds: 25));
-    await flush();
-    final req = kwpKLineFrame(address, const [0x81]);
-    await send(req);
+    await clock.sleep(const Duration(milliseconds: 25)); // high half of TWuP
     try {
+      await send(kwpKLineFrame(address, const [0x81]));
       final reply = await readKwpKLineFrame(this, timeout: const Duration(milliseconds: 100));
-      if (reply.data.length >= 3 && reply.data[0] == 0xC1) return (reply.data[1], reply.data[2]);
-    } on KLineException {
-      return null;
+      if (reply.data.length >= 3 && reply.data[0] == 0xC1) {
+        _log.fine('K-line 0x${_h(address)}: fast init, keywords ${_h(reply.data[1])} ${_h(reply.data[2])}');
+        return KLineInit(address, 10400, reply.data[1], reply.data[2]);
+      }
+      _log.fine('K-line 0x${_h(address)}: fast init answered without C1: ${reply.data}');
+    } on KLineException catch (e) {
+      _log.fine('K-line 0x${_h(address)}: no fast init answer (${e.message})');
     }
     return null;
   }
