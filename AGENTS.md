@@ -34,6 +34,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
   - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
+  - [ ] PROD-100.2 — Centralize Revline CI build versioning — TESTING (Codex)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
@@ -174,6 +175,14 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - [x] The original PR verification recorded ZIP integrity and a single extraction layer. Rerun verification on the updated candidate.
 - Independent review and integration are pending. Keep Defender triage and Windows distribution readiness tracked in issue #26.
 - Affected files: `.github/workflows/builds.yml`, `tools/test-windows-packages.ps1`, `README.md`. Rollback: revert the packaging workflow and documentation changes together.
+
+### PROD-100.2 — Centralize Revline CI build versioning
+- Parent: PROD-100 · Owner: Codex · Status: TESTING · Depends on PR #27 for integration.
+- Claim: [issue #34](https://github.com/walladanger/Revline/issues/34). Branch `codex/prod-100-2-build-versioning` from `45f0cecf8e24d0da6410b6a8584f537dd9f786bf`.
+- Scope: Resolve CI identity once per run from the committed app version and GitHub run/attempt. Apply it to Windows, Linux, macOS and Android packages, including Create APK. Retain Windows launch checks and Android signing controls.
+- Acceptance: Rebuilds keep the stable version and receive new artifact labels. A stable tag must match the application's version core. Version mismatches fail before upload. Verify the package checks and versioned artifacts on every platform in Builds.
+- Checks: `python3 -m unittest discover -s tools -p test_build_version.py`, Builds platform jobs and Create APK. Independent review and integration pending.
+- Rollback: revert the versioning PR. Preserve the Windows launch and Defender investigation in #26 and #27.
 
 ### PROD-110 — Release and handover
 - Owner: unassigned · Dependencies: PROD-100 · Status: BACKLOG

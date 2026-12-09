@@ -29,6 +29,7 @@
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
   - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
+  - [ ] PROD-100.2 — Centralize Revline CI build versioning — TESTING (Codex)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
@@ -67,10 +68,16 @@ Docs: `docs/SPEC.md`, `docs/CHANGELOG.md`, `docs/session-format.md`, `docs/resea
 - **CI:** GitHub → Actions → **Builds** → *Run workflow* (Windows installer and portable ZIP, Linux tar.gz, Android APK; tick macOS for a zipped `.app`).
 - **Local:** `flutter build windows` / `linux` / `macos` in `app/`. iOS / macOS need a Mac (or the macOS CI runner).
 
+### CI build versions
+
+The version core in `app/pubspec.yaml` is the release version. Update it when preparing the next stable release and use a matching `vMAJOR.MINOR.PATCH` tag. CI keeps the source version intact and labels downloads `MAJOR.MINOR.PATCH+BUILD.gh.RUN_ID.ATTEMPT`. The GitHub run ID and attempt identify the build when reporting a package or Defender issue. Use **Re-run all jobs** for a fresh attempt across platforms.
+
+Builds checks the version in each package before uploading it. Android and macOS store the build number in their native metadata. Windows shows the complete label in the EXE properties and stores the build number modulo 65,536 in the fixed numeric version field. Linux stores the complete label in the ELF `.revline.version` section.
+
 ### Windows downloads
 
-- **Install:** Download `Revline-windows-setup` from the run’s **Artifacts** section, extract the ZIP, and run `Revline-Setup-<version>.exe`. Open **Revline** from the Start menu after setup finishes.
-- **Portable:** Download `Revline-windows-x64`, extract the entire ZIP, and open `revline.exe` in the extracted folder. Keep the DLLs and `data` folder beside it. Older workflow runs wrap the portable ZIP in an additional ZIP, so extract both layers for those builds.
+- **Install:** Download `Revline-windows-setup-<build>` from the run’s **Artifacts** section, extract the ZIP, and run `Revline-Setup-<version>.exe`. Open **Revline** from the Start menu after setup finishes.
+- **Portable:** Download `Revline-windows-x64-<build>`, extract the entire ZIP, and open `revline.exe` in the extracted folder. Keep the DLLs and `data` folder beside it. Older workflow runs wrap the portable ZIP in an additional ZIP, so extract both layers for those builds.
 - Windows workflow artifacts are unsigned. If Windows blocks the download or launch, check **Windows Security → Protection history** and record the exact message. If Setup opens and reports an installation error, rerun the installer with `/LOG` to collect the Inno Setup log.
 
 ## Android signing
