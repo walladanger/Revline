@@ -165,10 +165,13 @@ jobs:
           foreach ($package in $packages) {
             $version = (Get-Item -LiteralPath $package).VersionInfo
             $fixed = "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart).$($version.FilePrivatePart)"
-            if ($fixed -ne $env:REVLINE_WINDOWS_NUMBER -or $version.ProductVersion -ne $env:REVLINE_BUILD_LABEL) {
-              throw "$package has version $($version.ProductVersion) ($fixed), expected $env:REVLINE_BUILD_LABEL ($env:REVLINE_WINDOWS_NUMBER)."
+            # Inno Setup writes its version strings into fixed-width resource
+            # slots and pads them, so drop trailing padding before comparing.
+            $product = "$($version.ProductVersion)" -replace '[\s\x00]+$', ''
+            if ($fixed -ne $env:REVLINE_WINDOWS_NUMBER -or $product -ne $env:REVLINE_BUILD_LABEL) {
+              throw "$package has version '$product' ($fixed), expected $env:REVLINE_BUILD_LABEL ($env:REVLINE_WINDOWS_NUMBER)."
             }
-            Write-Host "Verified $package version $($version.ProductVersion) ($fixed)."
+            Write-Host "Verified $package version $product ($fixed)."
           }
       - name: Verify portable and Start menu launch
         shell: pwsh
