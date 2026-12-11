@@ -107,7 +107,10 @@ jobs:
     runs-on: windows-latest
     env:
       REVLINE_BUILD_NAME: ${{ needs.version.outputs.name }}
-      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.macos_number }}
+      # Flutter only maps a plain integer build number into the Windows fixed
+      # version; a dotted number (the macOS form) becomes 0 there. The runner's
+      # CMake then stores this number modulo 65,536, matching windows_number.
+      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.number }}
       REVLINE_BUILD_LABEL: ${{ needs.version.outputs.label }}
       VERSION_ATTEMPT: ${{ needs.version.outputs.attempt }}
       REVLINE_WINDOWS_NUMBER: ${{ needs.version.outputs.windows_number }}
