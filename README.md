@@ -21,8 +21,12 @@
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
-- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — BACKLOG
-- [ ] PROD-040.1 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
+- [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
+- [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
+- [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
+- [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
+- [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
+- [ ] PROD-040.5 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG

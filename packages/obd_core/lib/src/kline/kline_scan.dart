@@ -23,14 +23,17 @@ String _nameOf(String address) {
   return vagTp20Module(address)?.name ?? _extraNames[address] ?? 'Module $address';
 }
 
-/// Read-only module scan through a K-line (KKL 409.1) cable: every address
-/// woken at 5 baud; KW1281 modules give their identification and fault list
-/// (07), KWP2000 ones `1A 9B` and `18`. Nothing is written or cleared.
-/// An absent module costs about 2.7 s (the 5-baud address alone takes 2 s).
+/// Read-only module scan through a K-line (KKL 409.1) cable. Each address is
+/// tried with ISO 14230 fast init first (≈0.5 s, and the only init newer
+/// KWP2000 ECUs accept), then with the 5-baud wake-up for KW1281 and older
+/// KWP2000 modules (≈2.7 s). KW1281 modules give their identification and
+/// fault list (07), KWP2000 ones `1A 9B` and `18`. Nothing is written or
+/// cleared.
 Future<List<ModuleResult>> scanKLineModules(
   KLinePort port, {
   List<String>? addresses,
   List<int> bauds = const [10400, 9600, 4800],
+  bool fastInit = true,
   void Function(int done, int total, ModuleResult latest)? onProgress,
 }) async {
   final list = addresses ?? klineScanAddresses();
@@ -39,11 +42,17 @@ Future<List<ModuleResult>> scanKLineModules(
     final r = ModuleResult(UdsModule(a, _nameOf(a), 0, 0));
     final address = int.parse(a, radix: 16);
     try {
-      final init = await port.wake(address, bauds: bauds);
+      var fast = false;
+      var init = fastInit ? await port.fastInit(address) : null;
+      if (init != null) {
+        fast = true;
+      } else {
+        init = await port.wake(address, bauds: bauds);
+      }
       if (init != null) {
         r
           ..present = true
-          ..channel = '0x$a at ${init.baud} baud';
+          ..channel = fast ? '0x$a, fast init' : '0x$a at ${init.baud} baud';
         if (init.isKw1281) {
           r.transport = 'K-line KW1281';
           final s = Kw1281Session(port);

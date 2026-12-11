@@ -112,11 +112,20 @@ void main() {
     test('fast init: 25 ms low, 25 ms high, StartCommunication → C1 EF 8F', () async {
       final m = engine();
       final (p, link) = await port([m]);
-      final kb = await p.fastInit(0x01);
-      expect(kb, (0xEF, 0x8F));
+      final init = await p.fastInit(0x01);
+      expect(init, isNotNull);
+      expect((init!.kb1, init.kb2), (0xEF, 0x8F));
+      expect(init.isKwp2000, isTrue);
+      expect(init.baud, 10400);
       expect(m.fastInitUsed, isTrue);
       final low = link.breakLog[1].$1 - link.breakLog[0].$1;
       expect(low, const Duration(milliseconds: 25));
+    });
+
+    test('fast init against a 5-baud-only module returns null instead of throwing', () async {
+      final (p, link) = await port([cluster()]);
+      expect(await p.fastInit(0x17), isNull);
+      expect(link.breakLog, hasLength(2), reason: 'one 25 ms pulse, no address byte');
     });
 
     test('a module that ignores its 5-baud address in the header gets the address-less form, once', () async {
@@ -193,6 +202,30 @@ void main() {
     final c = back.firstWhere((r) => r.module.address == '17');
     expect([c.transport, c.channel, c.dtcs[1].kw1281, c.dtcs[1].statusText],
         ['K-line KW1281', '0x17 at 10400 baud', isTrue, 'Intermittent · elaboration 0xA3']);
+  });
+
+  test('scan reaches a fast-init-only module in well under a second', () async {
+    final m = engine();
+    final (p, _) = await port([m]);
+    clock.now = Duration.zero;
+    final res = await scanKLineModules(p, addresses: ['01']);
+    expect(res.single.present, isTrue);
+    expect(res.single.transport, 'K-line KWP2000');
+    expect(res.single.channel, '0x01, fast init');
+    expect(res.single.partNumber, '06A906032HN');
+    expect(res.single.dtcs.single.code, 'P0130');
+    expect(m.fastInitUsed, isTrue);
+    expect(clock.now, lessThan(const Duration(seconds: 1)),
+        reason: '33 addresses at ~0.5 s beats 33 at ~2.7 s, but the point is the 5-baud never ran');
+  });
+
+  test('fast init can be turned off for a 5-baud-only car', () async {
+    final (p, link) = await port([engine()]);
+    final res = await scanKLineModules(p, addresses: ['01'], fastInit: false);
+    expect(res.single.present, isTrue);
+    expect(res.single.channel, '0x01 at 10400 baud');
+    // 5-baud wake: 300 ms idle + ten 200 ms bits.
+    expect(link.breakLog.first.$1, greaterThanOrEqualTo(const Duration(milliseconds: 300)));
   });
 }
 
