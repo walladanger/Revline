@@ -100,7 +100,7 @@ On spell start:
 
 On spell end: event row `quality recovered`.
 
-**Summary** at stop: fresh share, number of low spells, total low seconds, worst sensor. Saved in the end line; shown as a badge in the drive list and drive viewer (green ≥ 95 % fresh, amber ≥ 80 %, red below). *Claude's call on the badge bands.*
+**Summary** at stop: fresh share, number of low spells, total low seconds, worst sensor. Saved in the end line; shown as a badge in the drive list and drive viewer (green ≥ 90 % fresh, amber ≥ 80 %, red below). *Warwick: 95 % is a sports-car bar; most cars don't need it. The green line is a setting in Settings → Quality (default 90 %) for a car that does.*
 
 ### 5.4 Benchmark
 
@@ -140,7 +140,7 @@ Replaces the "Debug log" row in Settings → Data with **Data logging & diagnost
 
 Tabs:
 1. **Recording** — default record set (Gauges / Fast / Every supported / My saved set); My saved set sensor picker; slow sensors read per cycle (1 / 3 / 6, default 3); voltage every (1 / 5 / 15 s, default 5); include system data by default; CSV quality columns on/off; auto-stop (moved here from Behaviour, same setting).
-2. **Quality** — stale-after; low-quality thresholds (fresh share, timeouts in 10 s); warning pop-up on/off.
+2. **Quality** — stale-after; low-quality thresholds (fresh share, timeouts in 10 s); green badge from (default 90 %); warning pop-up on/off.
 3. **Benchmark** — run full benchmark (5.4); saved results per adapter.
 4. **Debug log** — everything the current Debug log page has, restyled: level (Basic / Detailed / Verbose with the existing blurbs), size limit, this run's file, live view, files, export. Warnings (write error, ended early) stay as highlighted cards.
 
