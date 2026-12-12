@@ -1340,6 +1340,12 @@ class VehicleRepository extends ChangeNotifier {
     if (logging || _starting) return;
     _starting = true;
     try {
+      if (benchmarking) {
+        _benchCancel = true;
+        while (benchmarking) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      }
       await _startLog(pids, u, system);
     } finally {
       _starting = false;
@@ -1672,6 +1678,81 @@ class VehicleRepository extends ChangeNotifier {
     _linkCycles = _linkTimeouts = _linkSlowestMs = 0;
   }
 
+  // ── adapter benchmark (PROD-040.18) ──
+  bool benchmarking = false;
+  bool _benchCancel = false;
+
+  /// "benchmark stopped", "Stop recording first" … for the UI.
+  String? benchmarkNote;
+
+  /// Benchmarks are kept per adapter (never per VIN).
+  String get currentAdapterKey => adapterKey(
+        name: adapterName,
+        kind: transportKind?.name ?? '',
+        version: _dongleClient != null ? 'native' : info?.version ?? '',
+      );
+
+  /// Hold live data and measure how fast this adapter reads 1, 4, 16 …
+  /// sensors. Read-only (Mode 01). Null when it can't run or was stopped.
+  Future<BenchResult?> runBench({required List<int> counts, required Duration perStep, required bool quick}) async {
+    if (logging) {
+      benchmarkNote = 'Stop recording first';
+      notifyListeners();
+      return null;
+    }
+    final elm = _client;
+    final dongle = _dongleClient;
+    if (benchmarking || (elm == null && dongle == null) || state != ConnState.connected || terminalBus) {
+      benchmarkNote = 'Connect to the car first';
+      notifyListeners();
+      return null;
+    }
+    final gen = _gen;
+    final sup = supported;
+    final order = [...fastPids.where(sup.contains), ...sup.where((p) => !fastPids.contains(p)).toList()..sort()];
+    final pids = [for (final id in order) ?pidById[id]];
+    final key = currentAdapterKey;
+    final car = () {
+      final info = decodeVin(vin ?? '');
+      return [
+        if (info.manufacturer.isNotEmpty && info.manufacturer != 'Unknown') info.manufacturer,
+        if (info.modelYear != null) '${info.modelYear}',
+      ].join(' ');
+    }();
+    bool stopped() => _benchCancel || gen != _gen || !_pollLinkUp;
+    benchmarking = true;
+    _benchCancel = false;
+    benchmarkNote = null;
+    notifyListeners();
+    BenchResult? r;
+    try {
+      r = await _held(() => runBenchmark(
+            read: (ps) {
+              if (stopped()) throw const _BenchStopped();
+              return dongle != null ? dongle.readPids(ps) : elm!.readPids(ps);
+            },
+            supportedFast: pids,
+            counts: counts,
+            perStep: perStep,
+            adapterKey: key,
+            car: car,
+            quick: quick,
+            demo: isDemo,
+            cancelled: stopped,
+          ));
+    } catch (e) {
+      r = null;
+      if (!stopped()) _conn.warning('benchmark failed: $e');
+    } finally {
+      benchmarking = false;
+      _benchCancel = false;
+    }
+    benchmarkNote = r == null ? 'benchmark stopped' : null;
+    if (r != null) _conn.info('benchmark: ${r.line}');
+    notifyListeners();
+    return r;
+  }
+
   // ── forgotten-recording guard ──
   // A recording left running (Warwick, 2026-12-01: "was definitely NOT meant
   // to be left on all night") stops on its own once the drive is over.
@@ -1800,3 +1881,7 @@ class VehicleRepository extends ChangeNotifier {
 }
 
 
+
+class _BenchStopped implements Exception {
+  const _BenchStopped();
+}
