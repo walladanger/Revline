@@ -35,6 +35,7 @@ export 'src/pids/pid_table.dart';
 export 'src/serial/demo_serial_link.dart';
 export 'src/serial/serial_link.dart';
 export 'src/session/drive_session.dart';
+export 'src/session/quality.dart';
 export 'src/tp20/can_port.dart';
 export 'src/tp20/elm_can_port.dart';
 export 'src/tp20/kwp2000.dart';
