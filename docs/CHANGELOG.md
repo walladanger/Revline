@@ -1,5 +1,18 @@
 # Revline changelog
 
+## 0.1.19-recording.1 - 2026-12-12 (`feature/PROD-040.18-recording-quality`, on top of `main` `54ffb31`)
+**Recordings say how trustworthy every value is, the adapter benchmark shows what your adapter keeps up with, and one record button works the same on every style.**
+- **One record pill everywhere:** the Studio split pill ("● Record | ⌄") on every preset, greyed until an adapter is connected. Tap records the default set; recording shows "Stop · m:ss", amber "· low" while data quality is low. On phones the top bar drops the battery pill (it's in the details panel) to make room.
+- **Quick menu (chevron):** Gauges on screen · Fast set · Every supported · My saved set, each with the expected rate on this adapter ("≈ 9 Hz", or "slow on this adapter"), Include system data, and a one-tap Quick benchmark (~15 s: 1, 4 and 16 sensors).
+- **Quality marks:** every recorded value is fresh, stale (older than 2 s by default), timed out or no data. Values that aren't fresh are written blank, not repeated; the CSV has a quality column after each sensor (setting).
+- **Low-quality warning:** under 80 % fresh or 3+ timeouts in 10 s → a pop-up once per spell (Keep recording / Stop / Open settings, or mute for this recording), an event row in the drive, and "quality recovered" when it clears.
+- **Drive badges:** each drive saves a quality summary; Drives and the viewer show "92 % fresh" in green (from 90 %, adjustable), amber (from 80 %) or red.
+- **System data:** adds the adapter traffic and 10-second link stats to the drive, on the same clock as the data; the viewer has a System tab (tap a line to see that moment on the chart). Sharing such a drive warns that it includes raw traffic and your VIN. Native dongles record link stats only.
+- **Adapter benchmark:** read-only (normal Mode 01 requests); results saved per adapter, never per VIN. The full benchmark adds per-sensor reply times, p95 cycle time and the slowest sensors.
+- **Settings → Data logging & diagnostics:** Recording, Quality, Benchmark and Debug log tabs in the app's own cards and pill tabs; the old Debug log page and its Material look are gone; "Stop recording when the engine is off" moved here.
+- **Drive file format 2:** quality marks, traffic lines, link snapshots and the summary are additions; older Revline opens these drives (without the marks).
+- Tests: obd_core 518 pass; app 278 pass, 8 skipped; analyze clean. Not yet run on a real car.
+
 ## 0.1.18-bluetooth.1 - 2026-12-07 (`fix/ble-fallback-probe-timeout`, on top of `main` `6a4fa1e`)
 **Bluetooth connects to a slow adapter again, the Wi-Fi finder works on Windows, and the BLE probe wait can be set. The app tests pass on Windows.**
 - **BLE fallback restored:** when no notify/write pair answers `ATI`, the first pair is tried, as before the probe was added. Its layout is saved only after the protocol handshake confirms it. An adapter that is asleep or slow to answer can connect now; it used to fail with "no ELM command channel answered".

@@ -42,6 +42,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
 - [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
 - [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
+- [ ] PROD-040.18 — Recording quality, adapter benchmark and Data logging & diagnostics page — REVIEW (Claude)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -392,6 +393,32 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects:
 - Handover: last verified action, exact next action, owner, branch, SHA, PR.
 ```
+
+### PROD-040.18 — Recording quality, adapter benchmark and Data logging & diagnostics page
+- Parent / requirement / issue: PROD-040; Warwick 2026-12-12: "I don't want to record 50 lines if all the data is wrong"; spec `docs/superpowers/specs/2026-12-12-recording-quality-design.md`; plan `docs/superpowers/plans/2026-12-12-recording-quality.md`.
+- Priority / owner / status / dependencies: P1 / Claude (claude.ai session) / REVIEW / none.
+- Branch / base SHA / latest remote checkpoint / PR: `feature/PROD-040.18-recording-quality` / `54ffb31` / not pushed from the session (delivered as a git bundle; Warwick pushes) / PR to open after push.
+- Scope: one record pill on every preset with a quick menu (record sets, System data, Quick benchmark); per-value quality marks (fresh / stale / timeout / no data) in the CSV and drive file; low-quality pop-up, event rows and a saved quality summary with drive badges (green from 90 %, setting); System data recordings (adapter traffic + link stats, drive viewer System tab, warning before sharing); read-only adapter benchmark (quick and full, saved per adapter); Settings → Data logging & diagnostics (Recording, Quality, Benchmark, Debug log) replacing the Debug log page. Drive file format 2, additions only. Non-goals: multi-PID strategy changes, auto-start recording, any write to the car.
+- Current behavior and reproduction: (before) two record buttons (Studio split pill, REC pill elsewhere); slow sensors repeated their last value with no age; adapter traffic only in the Verbose debug log; Debug log page in its own Material look.
+- Expected behavior and measurable acceptance: spec §3 goals; each pinned by tests in `recording_quality_test`, `benchmark_repo_test`, `record_pill_test`, `quality_ui_test`, `logging_view_test`, `recording_settings_test`, `session_test` (format 2), `quality_test`, `benchmark_test`.
+- Affected code paths/interfaces/data: `obd_core` `session/drive_session.dart` (format 2), `session/quality.dart`, `session/benchmark.dart`; app `vehicle_repository.dart`, `settings_repository.dart`, `models/record_set.dart`, `ui/features/record/*`, `ui/features/drives/*` (badge, share warning, System tab), `ui/features/logging/*`, `ui/core/widgets/pill_tabs.dart`, `settings_view.dart`, `debug_log_view.dart`, `shell.dart`.
+- Implementation:
+  - [x] Tests written first for every task (ledger in the session; rulings listed in the handover).
+  - [x] Committed on the task branch.
+  - [ ] Pushed: pending (Warwick runs the push script).
+- Test plan:
+  - [x] `dart analyze` / `flutter analyze` → No issues found.
+  - [x] `dart test` (packages/obd_core) → 518 passing.
+  - [x] `flutter test` (app) → 278 passing, 8 skipped (screenshot goldens, run with `--run-skipped --tags shots`).
+  - [ ] Real adapter + real car — not run.
+- Acceptance:
+  - [x] Spec goals covered by the tests above on the demo car and a simulated native dongle.
+  - [ ] Independent review — a fresh-context review of the whole branch runs before hand-over; CI and merge pending.
+  - [x] Tracker and README mirror updated in this change.
+- Evidence: 2026-12-12, Linux session, Flutter 3.50.1 / Dart 3.14; commands above; base `54ffb31`.
+- Risks / rollback: older Revline opens format-2 drives without the marks (checked against `DriveSession.parse`); stale cells are now blank, not repeated, so CSVs read differently. Rollback: revert the branch.
+- Blockers / open defects: none known. Not proven on a real car or adapter.
+- Handover: push the branch, open the PR, record one drive on the A5 with System data on and run a quick benchmark on each adapter.
 
 ## 6. Evidence and change history
 
