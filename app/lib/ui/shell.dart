@@ -237,7 +237,9 @@ class _ShellState extends State<Shell> {
           context,
           low,
           v.lastQualityWorst,
-          onStop: () => stopLogAndOffer(context, v),
+          onStop: () {
+            if (v.logging) stopLogAndOffer(context, v);
+          },
           onSettings: () => openLoggingView(context, tab: 1),
           onMute: () => _warnings.mute(started),
         );

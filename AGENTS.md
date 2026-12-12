@@ -408,12 +408,12 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
   - [ ] Pushed: pending (Warwick runs the push script).
 - Test plan:
   - [x] `dart analyze` / `flutter analyze` → No issues found.
-  - [x] `dart test` (packages/obd_core) → 518 passing.
-  - [x] `flutter test` (app) → 278 passing, 8 skipped (screenshot goldens, run with `--run-skipped --tags shots`).
+  - [x] `dart test` (packages/obd_core) → 519 passing.
+  - [x] `flutter test` (app) → 281 passing, 8 skipped (screenshot goldens, run with `--run-skipped --tags shots`).
   - [ ] Real adapter + real car — not run.
 - Acceptance:
   - [x] Spec goals covered by the tests above on the demo car and a simulated native dongle.
-  - [ ] Independent review — a fresh-context review of the whole branch runs before hand-over; CI and merge pending.
+  - [x] Independent review — fresh-context review of the whole branch (2026-12-12): 0 critical, 4 important (fixed, test-first), 13 minor (deferred, listed in the handover). CI and merge pending.
   - [x] Tracker and README mirror updated in this change.
 - Evidence: 2026-12-12, Linux session, Flutter 3.50.1 / Dart 3.14; commands above; base `54ffb31`.
 - Risks / rollback: older Revline opens format-2 drives without the marks (checked against `DriveSession.parse`); stale cells are now blank, not repeated, so CSVs read differently. Rollback: revert the branch.

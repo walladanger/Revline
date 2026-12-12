@@ -187,6 +187,7 @@ void main() {
     });
     test('system data file growth per hour', () {
       expect(systemMbPerHour(hz: 10, sensors: 10), 29);
+      expect(systemMbPerHour(hz: 10, sensors: perCycle(fast: 4, slow: 30, slowPerCycle: 3)), 20);
     });
   });
 }

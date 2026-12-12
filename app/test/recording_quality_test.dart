@@ -186,4 +186,45 @@ void main() {
     })();
     expect(File(path0!).readAsLinesSync().first, 'time_s,RPM (rpm),Speed (km/h),voltage (V),event');
   });
+
+  test('changing CSV columns or stale-after mid-recording keeps the CSV in line', () async {
+    final v = await demo();
+    await v.startLog([pidById[0x0C]!, pidById[0x0D]!], metric);
+    await waitFor(() => v.logRows > 3);
+    v
+      ..csvQualityCols = false
+      ..staleAfter = const Duration(milliseconds: 1);
+    final before = v.logRows;
+    await waitFor(() => v.logRows > before + 5);
+    final path = await v.stopLog();
+    final lines = File(path!).readAsLinesSync();
+    final n = lines.first.split(',').length;
+    for (final l in lines.skip(1)) {
+      expect(l.split(',').length, n, reason: l);
+    }
+    expect(drive(v).header.staleAfterMs, 2000);
+    expect(drive(v).quality, isNull, reason: 'marks follow the stale-after the drive was started with');
+  });
+
+  test('a second stop keeps what the last recording was', () async {
+    final v = await demo();
+    await v.startLog([pidById[0x0C]!], metric, system: true);
+    await waitFor(() => v.logRows > 3);
+    final first = await v.stopLog();
+    final summary = v.lastSummary;
+    expect(v.lastWasSystem, isTrue);
+    final again = await v.stopLog();
+    expect(again, first);
+    expect(v.lastWasSystem, isTrue, reason: 'still warn before sharing this System drive');
+    expect(v.lastSummary, same(summary));
+  });
+
+  test('the poll shape counts what each cycle really reads', () async {
+    final v = await demo();
+    v.setWatched({0x05, 0x0F});
+    final fast = [pidById[0x0C]!, pidById[0x0D]!];
+    final (f, slow) = v.pollShapeFor(fast);
+    expect(f, greaterThanOrEqualTo(2));
+    expect(slow, greaterThanOrEqualTo(2), reason: 'watched gauges are read in turn too');
+  });
 }

@@ -23,13 +23,17 @@ String estimateLabel({
   required Duration staleAfter,
 }) {
   if (bench == null || bench.steps.isEmpty) return 'run a benchmark';
-  final perCycle = fast + (slow < slowPerCycle ? slow : slowPerCycle);
-  final hz = estimateHz(bench.steps, perCycle < 1 ? 1 : perCycle);
+  final n = perCycle(fast: fast, slow: slow, slowPerCycle: slowPerCycle);
+  final hz = estimateHz(bench.steps, n < 1 ? 1 : n);
   if (hz == null) return 'run a benchmark';
   final stale = estimateStaleSeconds(slowCount: slow, slowPerCycle: slowPerCycle, hz: hz);
   if (isSlow(hz: hz, staleSeconds: stale, staleAfter: staleAfter)) return 'slow on this adapter';
   return '≈ ${hzText(hz)} Hz${bench.demo ? ' · demo' : ''}';
 }
+
+/// Sensors one poll cycle reads: every fast one plus a few slow ones in turn.
+int perCycle({required int fast, required int slow, required int slowPerCycle}) =>
+    fast + (slow < slowPerCycle ? slow : slowPerCycle);
 
 String hzText(double hz) => hz >= 10 ? hz.toStringAsFixed(0) : hz.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
 
@@ -70,9 +74,8 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
   List<PidDef> pids(RecordSet set) =>
       pidsForSet(set, supported: v.supported, gaugePids: gaugePids, savedPids: s.savedPids);
   String est(List<PidDef> ps) {
-    final fast = ps.where((p) => fastPids.contains(p.pid)).length;
-    return estimateLabel(
-        bench: bench, fast: fast, slow: ps.length - fast, slowPerCycle: s.slowPerCycle, staleAfter: staleAfter);
+    final (fast, slow) = v.pollShapeFor(ps);
+    return estimateLabel(bench: bench, fast: fast, slow: slow, slowPerCycle: s.slowPerCycle, staleAfter: staleAfter);
   }
 
   PopupMenuItem<String> row(String value, String label, String note) => PopupMenuItem<String>(
@@ -90,7 +93,9 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
 
   final gauges = pids(RecordSet.gauges), fast = pids(RecordSet.fast), all = pids(RecordSet.all), saved = pids(RecordSet.saved);
   final def = pids(s.recordDefault);
-  final mbHz = bench == null ? null : estimateHz(bench.steps, def.isEmpty ? 1 : def.length);
+  final (defFast, defSlow) = v.pollShapeFor(def);
+  final defCycle = perCycle(fast: defFast, slow: defSlow, slowPerCycle: s.slowPerCycle);
+  final mbHz = bench == null ? null : estimateHz(bench.steps, defCycle < 1 ? 1 : defCycle);
   final box = context.findRenderObject() as RenderBox?;
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
   final pos = box == null || overlay == null
@@ -119,7 +124,7 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
         child: Row(children: [
           const Expanded(child: Text('Include system data')),
           if (mbHz != null)
-            Text('~${systemMbPerHour(hz: mbHz, sensors: def.length)} MB/h', style: TextStyle(color: t.muted, fontSize: 12)),
+            Text('~${systemMbPerHour(hz: mbHz, sensors: defCycle)} MB/h', style: TextStyle(color: t.muted, fontSize: 12)),
         ]),
       ),
       const PopupMenuDivider(),

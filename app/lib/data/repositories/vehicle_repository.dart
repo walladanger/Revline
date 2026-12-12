@@ -1011,6 +1011,20 @@ class VehicleRepository extends ChangeNotifier {
 
   static const _fast = fastPids;
 
+  /// (fast, slow) PIDs a poll cycle works through if [logPids] were being
+  /// recorded: the gauges watched, alarms, trip inputs and so on count too.
+  (int, int) pollShapeFor(List<PidDef> logPids) {
+    final keep = _logPids;
+    _logPids = [...keep, ...logPids];
+    try {
+      final set = _pollSet().where((p) => p.pid <= 0xFF).toList();
+      final fast = set.where((p) => _fast.contains(p.pid)).length;
+      return (fast, set.length - fast);
+    } finally {
+      _logPids = keep;
+    }
+  }
+
   List<PidDef> _pollSet() {
     final sup = supported;
     final ids = <int>{
@@ -1356,6 +1370,8 @@ class VehicleRepository extends ChangeNotifier {
     units = u;
     _logPids = pids;
     _system = system;
+    _recCsvQ = csvQualityCols;
+    _recStale = staleAfter;
     _lastTx = null;
     _lastLinkSnap = null;
     _linkCycles = _linkTimeouts = _linkSlowestMs = 0;
@@ -1367,7 +1383,7 @@ class VehicleRepository extends ChangeNotifier {
     final base = sessionBaseName(ts);
     final header = [
       'time_s',
-      for (final p in pids) ...['${p.label} (${u.unit(p)})', if (csvQualityCols) '${p.label} q'],
+      for (final p in pids) ...['${p.label} (${u.unit(p)})', if (_recCsvQ) '${p.label} q'],
       'voltage (V)',
       'event',
     ];
@@ -1420,7 +1436,7 @@ class VehicleRepository extends ChangeNotifier {
           ),
           demo: isDemo,
           channels: [for (final p in pids) SessionChannel.forPid(p), SessionChannel.voltage],
-          staleAfterMs: staleAfter.inMilliseconds,
+          staleAfterMs: _recStale.inMilliseconds,
           system: _system,
         ),
       );
@@ -1466,7 +1482,7 @@ class VehicleRepository extends ChangeNotifier {
             for (final p in _logPids)
               values[p.pid] == null
                   ? CellQuality.noData
-                  : cellQuality(lastOk: lastOkAt[p.pid], last: lastOutcome[p.pid], now: now, staleAfter: staleAfter),
+                  : cellQuality(lastOk: lastOkAt[p.pid], last: lastOutcome[p.pid], now: now, staleAfter: _recStale),
           ];
     String cell(int i) {
       final p = _logPids[i];
@@ -1476,7 +1492,7 @@ class VehicleRepository extends ChangeNotifier {
 
     sink.row([
       t.toStringAsFixed(3),
-      for (var i = 0; i < _logPids.length; i++) ...[cell(i), if (csvQualityCols) blank ? '' : q[i].csv],
+      for (var i = 0; i < _logPids.length; i++) ...[cell(i), if (_recCsvQ) blank ? '' : q[i].csv],
       blank ? '' : voltage?.toStringAsFixed(2) ?? '',
       event,
     ]);
@@ -1625,6 +1641,11 @@ class VehicleRepository extends ChangeNotifier {
   QualitySummary? lastSummary;
 
   bool _system = false;
+
+  // Fixed for the recording when it starts: the CSV header and the drive's
+  // staleAfterMs must match every row, whatever Settings does meanwhile.
+  bool _recCsvQ = true;
+  Duration _recStale = const Duration(seconds: 2);
   DateTime? _lastTx, _lastLinkSnap;
   var _linkCycles = 0, _linkTimeouts = 0, _linkSlowestMs = 0, _cycleTimeouts = 0;
 
@@ -1853,6 +1874,9 @@ class VehicleRepository extends ChangeNotifier {
 
   /// Stop recording; returns the CSV path ([sessionPath] has the drive file).
   Future<String?> stopLog() async {
+    // Nothing recording (a second Stop): keep what the last drive was, so
+    // sharing it still warns when it holds System data.
+    if (_log == null && _session == null) return logPath;
     _guard?.cancel();
     _guard = null;
     _quietSince = null;

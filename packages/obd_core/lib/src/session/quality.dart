@@ -114,7 +114,10 @@ class QualityTracker {
       }
       return null;
     }
-    final rowOk = (row.isEmpty || fresh / row.length >= thresholds.recoverFresh) && timeouts == 0;
+    // A clear level under the warn level would end a spell only for the
+    // next row to start another: clear at the higher of the two.
+    final clear = thresholds.recoverFresh < thresholds.lowFresh ? thresholds.lowFresh : thresholds.recoverFresh;
+    final rowOk = (row.isEmpty || fresh / row.length >= clear) && timeouts == 0;
     if (!rowOk) {
       _goodSince = null;
       return null;

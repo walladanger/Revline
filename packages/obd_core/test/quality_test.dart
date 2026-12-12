@@ -98,4 +98,15 @@ void main() {
       expect(sum.worst, isNull);
     });
   });
+
+  test('a clear level below the warn level does not re-warn every 10 s', () {
+    final q = QualityTracker(const QualityThresholds(lowFresh: .90, recoverFresh: .85));
+    var lows = 0;
+    for (var s = 0; s < 60; s++) {
+      final c = q.add(s.toDouble(), row(87, 100));
+      if (c is QualityLow) lows++;
+    }
+    expect(lows, 1);
+    expect(q.low, isTrue);
+  });
 }
