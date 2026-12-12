@@ -31,6 +31,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
+- [ ] PROD-040.5 — ISO-TP sequence checks and per-ECU PID reads (ported from obd2_kit) — IMPLEMENTING
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -232,6 +233,30 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: a cable that cannot hold a 25 ms break (some USB-serial bridges) will fail fast init and fall back to 5-baud, costing ~0.5 s per address. Rollback: pass `fastInit: false`, or revert the scan call.
 - Blockers / open defects: bit-banged break timing over USB-serial is probabilistic on real hardware; retries are not implemented.
 - Handover: next action — real-cable timing check, then the monitor/scan UI wiring.
+
+### PROD-040.5 — ISO-TP sequence checks and per-ECU PID reads
+- Parent / requirement / issue: PROD-040; owner request (2026-12-12) to bring the useful parts of `obd2_kit` (github.com/AbdeldjalilChougui/obd2_kit @ `24a3016f3cf88ea394b43182b71733ea91be7908`, v0.1.0) into Revline. Owner chose porting the gains into `obd_core` over adding the package, because `obd_core` already has the multi-transport layer and runs UDS / K-line / TP20 that `obd2_kit` (J1979-only) cannot.
+- Priority / owner / status / dependencies: P2 / agent (obd2_kit-gains session) / IMPLEMENTING / none.
+- Branch / base SHA / latest remote checkpoint / PR: `feat/prod-040.5-obd2-kit-gains` / `c4a001a` / see PR / draft PR (this change).
+- Scope: (1) reject ISO 15765-2 consecutive frames whose sequence number is wrong (gap, repeat, reorder; F→0 wrap allowed) and the ELM headerless `0:`/`1:` segment-index equivalent; (2) `ObdClient.readPidAll(PidDef)` returning one reading per ECU, engine ECU first, plus an optional `PidReading.ecu`. Non-goals: adding `obd2_kit` as a dependency, changing `readPids` (still first answer per PID), UI changes, any transport change.
+- Current behavior and reproduction: `_reassembleIsoTp` appended every consecutive frame regardless of its sequence nibble, so a lost or repeated frame produced a full-length but corrupt message (e.g. a wrong VIN). `readPids` keeps only the first ECU's answer, so a second module's value for the same PID was unreachable.
+- Expected behavior and measurable acceptance: a broken sequence drops that ECU's message only (logged at WARNING on `revline.elm`), other ECUs in the same reply are unaffected, a later first frame starts clean, the F→0 wrap reassembles, in-order-but-incomplete messages are still emitted as before; `readPidAll` returns `{ecu: reading}` sorted 11-bit before 29-bit then by id, `{}` on `NO DATA`, skips malformed ECUs, throws non-benign `ElmException`, refuses computed PIDs without sending anything.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/elm/elm_response.dart`, `packages/obd_core/lib/src/obd_client.dart` (additive: `PidReading.ecu`, `compareEcuIds`, `readPidAll`), `test/isotp_sequence_test.dart`, `test/read_pid_all_test.dart`, `docs/obd2_kit-comparison.md`.
+- Implementation:
+  - [x] Verified `obd2_kit`'s frame parser behaviour and API at the pinned commit.
+  - [x] Sequence tests written first: 6 of 12 failed on `c4a001a` for the intended reason (corrupt message returned).
+  - [x] Implemented sequence checks (headered and headerless) and `readPidAll`.
+- Test plan:
+  - [x] `dart test` in `packages/obd_core` → 491 passing; `dart analyze` clean.
+  - [ ] `flutter analyze` and `flutter test --exclude-tags shots` in `app/` — see PR.
+  - [ ] Real adapter on a multi-ECU CAN car — not run (no hardware available to this agent).
+- Acceptance:
+  - [x] Sequence and per-ECU criteria covered by unit tests.
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Risks / rollback: an adapter that reorders or duplicates frames on the wire will now lose that message instead of returning garbage; callers already handle a missing reply. Rollback: revert the two `elm_response.dart` hunks.
+- Blockers / open defects: none known.
+- Handover: next action — owner review; hardware check on a car with more than one emissions ECU.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
