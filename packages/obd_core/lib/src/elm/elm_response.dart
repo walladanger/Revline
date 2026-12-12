@@ -186,26 +186,27 @@ List<ObdMessage> _reassembleIsoTp(List<ObdFrame> frames) {
     switch (pci) {
       case 0: // single frame
         final len = f.data[0] & 0x0F;
-        final end = (1 + len).clamp(1, f.data.length);
+        pending.remove(f.ecu);
+        if (len == 0 || len >= f.data.length) continue;
+        final end = 1 + len;
         out.add(ObdMessage(f.ecu, Uint8List.fromList(f.data.sublist(1, end))));
       case 1: // first frame
-        if (f.data.length < 2) continue;
+        pending.remove(f.ecu);
+        if (f.data.length < 3) continue;
         final len = ((f.data[0] & 0x0F) << 8) | f.data[1];
+        if (len <= 7 || len <= f.data.length - 2) continue;
         pending[f.ecu] = _IsoTpBuf(len)..bytes.addAll(f.data.sublist(2));
       case 2: // consecutive frame
         final buf = pending[f.ecu];
         if (buf == null) continue;
-        // Sequence numbers run 1..F then wrap to 0. A gap, repeat or reorder
-        // means a frame was lost; stitching the rest together would hand the
-        // caller corrupt data, so the whole message from this ECU is dropped.
         final seq = f.data[0] & 0x0F;
-        if (seq != buf.nextSeq) {
-          _log.warning('ISO-TP from ${f.ecu}: expected sequence ${buf.nextSeq}, got $seq; '
+        if (f.data.length < 2 || seq != buf.nextSequence) {
+          _log.warning('ISO-TP from ${f.ecu}: expected sequence ${buf.nextSequence}, got $seq; '
               'dropping ${buf.length}-byte message');
           pending.remove(f.ecu);
           continue;
         }
-        buf.nextSeq = (buf.nextSeq + 1) & 0x0F;
+        buf.nextSequence = (buf.nextSequence + 1) & 0x0F;
         buf.bytes.addAll(f.data.sublist(1));
         if (buf.bytes.length >= buf.length) {
           out.add(ObdMessage(f.ecu, Uint8List.fromList(buf.bytes.sublist(0, buf.length))));
@@ -215,64 +216,66 @@ List<ObdMessage> _reassembleIsoTp(List<ObdFrame> frames) {
         break;
     }
   }
-  // Emit truncated messages rather than silently dropping them.
-  for (final e in pending.entries) {
-    out.add(ObdMessage(e.key, Uint8List.fromList(e.value.bytes)));
-  }
   return out;
 }
 
 class _IsoTpBuf {
   _IsoTpBuf(this.length);
   final int length;
+  int nextSequence = 1;
   final bytes = <int>[];
-
-  /// Sequence number the next consecutive frame must carry.
-  int nextSeq = 1;
 }
 
 List<ObdMessage> _parseHeaderless(List<String> lines, ObdProtocol protocol) {
   final out = <ObdMessage>[];
   List<int>? multi;
   int? multiLen;
-  var nextSeg = 0;
-  var segBroken = false;
+  var nextRow = 0;
+  final can = protocol.isCan || protocol == ObdProtocol.auto;
+
+  void finishRows() {
+    final bytes = multi;
+    final length = multiLen;
+    if (bytes != null && bytes.isNotEmpty &&
+        (!can || (length != null && length > 0 && bytes.length >= length))) {
+      final data = length != null && bytes.length > length ? bytes.sublist(0, length) : bytes;
+      out.add(ObdMessage('ECU', Uint8List.fromList(data)));
+    }
+    multi = null;
+    multiLen = null;
+    nextRow = 0;
+  }
+
   for (final raw in lines) {
     final line = raw.toUpperCase().trim();
     final seg = RegExp(r'^([0-9A-F]):\s*(.*)$').firstMatch(line);
     if (seg != null) {
       final hex = seg.group(2)!.replaceAll(RegExp(r'\s+'), '');
-      if (!_isHex(hex) || hex.length.isOdd) continue;
-      // Segment indexes run 0..F and wrap. A gap or repeat means a frame was
-      // lost, so the reassembled message would be corrupt: drop it.
       final index = int.parse(seg.group(1)!, radix: 16);
-      if (index != nextSeg) {
-        if (!segBroken) {
-          _log.warning('multi-frame reply: expected segment $nextSeg, got $index; dropping message');
+      if (can && (multi == null || index != nextRow || !_isHex(hex) || hex.length.isOdd)) {
+        if (multi != null && index != nextRow) {
+          _log.warning('multi-frame reply: expected segment $nextRow, got $index; dropping message');
         }
-        segBroken = true;
+        multi = null;
+        continue;
       }
-      nextSeg = (index + 1) & 0x0F;
+      if (!_isHex(hex) || hex.length.isOdd) continue;
       (multi ??= <int>[]).addAll(_hexToBytes(hex));
+      nextRow = (nextRow + 1) & 0x0F;
       continue;
     }
     final hex = line.replaceAll(RegExp(r'\s+'), '');
     if (!_isHex(hex)) continue;
-    if (hex.length == 3 && protocol != ObdProtocol.auto && protocol.isCan ||
-        (hex.length == 3 && multi == null)) {
-      // CAN auto-format length line, e.g. "014" = 20 bytes follow.
+    if (hex.length == 3 && can) {
+      finishRows();
       multiLen = int.parse(hex, radix: 16);
       multi = <int>[];
-      nextSeg = 0;
-      segBroken = false;
       continue;
     }
     if (hex.length.isOdd) continue;
+    finishRows();
     out.add(ObdMessage('ECU', _hexToBytes(hex)));
   }
-  if (multi != null && multi.isNotEmpty && !segBroken) {
-    final data = multiLen != null && multi.length > multiLen ? multi.sublist(0, multiLen) : multi;
-    out.add(ObdMessage('ECU', Uint8List.fromList(data)));
-  }
+  finishRows();
   return out;
 }

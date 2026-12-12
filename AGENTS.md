@@ -24,14 +24,25 @@ The README's visible checklist is a short mirror of this section, not a second s
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
 - [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
-- [ ] PROD-040.5 — ISO-TP sequence checks and per-ECU PID reads (ported from obd2_kit) — IMPLEMENTING
+- [ ] PROD-040.5 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
+- [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
+- [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
+- [ ] PROD-040.17 — ISO-TP sequence checks and per-ECU PID reads (ported from obd2_kit) — IMPLEMENTING
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -125,6 +136,61 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - [ ] Verify positive, negative, boundary and regression behavior; update user-facing docs and compatibility notes.
 - [ ] Independently review each child, resolve findings and integrate through PR.
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
+
+### PROD-030.1 — Recover ELM prompt after timeout
+- Owner: Codex · Status: REVIEW
+- Acceptance and dependencies: ELM session and handshake tests. Reproduce late RPM reply reaching speed request; wait one second for prompt or close link. Preserve initial reset retry. Verify split reply, queued requests, missing prompt and disconnect.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): Red-first: a late RPM reply reached the queued speed request. The corrected test proves the queued request receives its own reply and a missing prompt closes the link. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
+
+### PROD-030.2 — Validate complete ISO-TP responses
+- Owner: Codex · Status: REVIEW
+- Acceptance and dependencies: ELM response parser and handshake tests. Reject incomplete or out-of-order payloads by ECU and validate numbered CAN responses. Preserve valid peers, raw traffic and legacy framing.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): Red-first: both headered and numbered headerless regressions emitted invalid data. Both pass after the fix. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
+
+### PROD-040.10 — Read live KW1281 measuring blocks over KKL
+- Owner: Codex · Status: BLOCKED
+- Acceptance and dependencies: K-line session and module screen. Reopen the selected ECU, verify 030-906-032E, decode group 002 at 1 Hz, release the port. Validate published values in fixtures and match a physical ECU before claiming hardware support.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): The published values, reopen and wrong-module paths pass with the K-line simulator. An authorized matching ECU and reference-scanner comparison are pending. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
+
+### PROD-040.11 — Identify one Ford MS-CAN module
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on PR #29 hardware evidence and core fixes. Need a verified module and redacted identity response from an authorized vehicle.
+
+### PROD-040.12 — Identify one GM SW-CAN module
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on PR #29 hardware evidence and core fixes. Need a verified module and redacted identity response from an authorized vehicle.
+
+### PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need an exact legacy adapter and Windows driver with authorized KW1281 bench access.
+
+### PROD-040.14 — Verify VasyaDiagnost wake-up
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on assisted wake-up interface and a verified Vasya device/driver pair.
+
+### PROD-040.15 — Pilot read-only BMW and MINI diagnostics
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need one authorized chassis with verified transport and ECU identity, stored fault and live measurement evidence.
+
+### PROD-040.16 — Pilot preOBD custom telemetry
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need an exact board and firmware with verified encodings and reuse permission if importing upstream material.
+
+### PROD-010.1 — Track remaining diagnostic research opportunities
+- Owner: unassigned · Status: BACKLOG
+- Acceptance and dependencies: MIB2 read-only inventory, ODIS/VCP dataset rights and use case, offline replay, and driver-ID trip-level validation.
 
 ### PROD-040.1 — Brand-agnostic UDS module scan
 - Parent / requirement / issue: PROD-040; "any dongle or cable, like Car Scanner" (README promise, `REVLINE_JustWorks_Plan.md`); `docs/SPEC.md` P2 multi-module scan.
@@ -234,13 +300,14 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: bit-banged break timing over USB-serial is probabilistic on real hardware; retries are not implemented.
 - Handover: next action — real-cable timing check, then the monitor/scan UI wiring.
 
-### PROD-040.5 — ISO-TP sequence checks and per-ECU PID reads
+### PROD-040.17 — ISO-TP sequence checks and per-ECU PID reads
+- ID note (2026-12-12): renumbered from PROD-040.5 after main assigned that ID to Ford MS-CAN, GM SW-CAN and ELM329 support.
 - Parent / requirement / issue: PROD-040; owner request (2026-12-12) to bring the useful parts of `obd2_kit` (github.com/AbdeldjalilChougui/obd2_kit @ `24a3016f3cf88ea394b43182b71733ea91be7908`, v0.1.0) into Revline. Owner chose porting the gains into `obd_core` over adding the package, because `obd_core` already has the multi-transport layer and runs UDS / K-line / TP20 that `obd2_kit` (J1979-only) cannot.
 - Priority / owner / status / dependencies: P2 / agent (obd2_kit-gains session) / IMPLEMENTING / none.
 - Branch / base SHA / latest remote checkpoint / PR: `feat/prod-040.5-obd2-kit-gains` / `c4a001a` / see PR / draft PR (this change).
 - Scope: (1) reject ISO 15765-2 consecutive frames whose sequence number is wrong (gap, repeat, reorder; F→0 wrap allowed) and the ELM headerless `0:`/`1:` segment-index equivalent; (2) `ObdClient.readPidAll(PidDef)` returning one reading per ECU, engine ECU first, plus an optional `PidReading.ecu`. Non-goals: adding `obd2_kit` as a dependency, changing `readPids` (still first answer per PID), UI changes, any transport change.
 - Current behavior and reproduction: `_reassembleIsoTp` appended every consecutive frame regardless of its sequence nibble, so a lost or repeated frame produced a full-length but corrupt message (e.g. a wrong VIN). `readPids` keeps only the first ECU's answer, so a second module's value for the same PID was unreachable.
-- Expected behavior and measurable acceptance: a broken sequence drops that ECU's message only (logged at WARNING on `revline.elm`), other ECUs in the same reply are unaffected, a later first frame starts clean, the F→0 wrap reassembles, in-order-but-incomplete messages are still emitted as before; `readPidAll` returns `{ecu: reading}` sorted 11-bit before 29-bit then by id, `{}` on `NO DATA`, skips malformed ECUs, throws non-benign `ElmException`, refuses computed PIDs without sending anything.
+- Expected behavior and measurable acceptance: a broken sequence drops that ECU's message only (logged at WARNING on `revline.elm`), other ECUs in the same reply are unaffected, a later first frame starts clean, the F→0 wrap reassembles; incomplete CAN messages are dropped as on main; `readPidAll` returns `{ecu: reading}` sorted 11-bit before 29-bit then by id, `{}` on `NO DATA`, skips malformed ECUs, throws non-benign `ElmException`, refuses computed PIDs without sending anything.
 - Affected code paths/interfaces/data: `packages/obd_core/lib/src/elm/elm_response.dart`, `packages/obd_core/lib/src/obd_client.dart` (additive: `PidReading.ecu`, `compareEcuIds`, `readPidAll`), `test/isotp_sequence_test.dart`, `test/read_pid_all_test.dart`, `docs/obd2_kit-comparison.md`.
 - Implementation:
   - [x] Verified `obd2_kit`'s frame parser behaviour and API at the pinned commit.
@@ -257,6 +324,20 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: an adapter that reorders or duplicates frames on the wire will now lose that message instead of returning garbage; callers already handle a missing reply. Rollback: revert the two `elm_response.dart` hunks.
 - Blockers / open defects: none known.
 - Handover: next action — owner review; hardware check on a car with more than one emissions ECU.
+- Merge checkpoint (2026-12-12 UTC): reconciled with main `54ffb31`; main's rejection of incomplete CAN messages is retained. Targeted `dart test test/isotp_sequence_test.dart test/read_pid_all_test.dart test/handshake_test.dart`, `dart analyze`, and app `flutter analyze` could not run (SDKs unavailable, exit 127); CI and independent review remain pending.
+
+### PROD-040.5 — Ford MS-CAN, GM SW-CAN and ELM329 protocol support
+- Owner: Codex · Status: BLOCKED · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
+- Branch: codex/can-adapter-support · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- ID note (2026-12-11): renumbered from PROD-040.1, which main assigned to the brand-agnostic UDS scan when PR #32 merged. Both records are kept.
+- Scope: explicit adapter configuration for Ford 125 kbit/s MS-CAN and GM 33.3 kbit/s single-wire GMLAN, standard HS-CAN regression checks, and ELM329 user protocol selection. Manufacturer module maps are a separate deliverable.
+- Current behavior: the protocol picker exposes standard OBD-II and ELM327 user slots only.
+- Acceptance: verify ordered configuration and reset recovery, reject unsupported commands, keep secondary-bus sessions usable in Terminal without Mode 01 traffic, and preserve standard automatic OBD-II behavior. Verify on representative hardware before declaring compatibility.
+- Code paths: obd_core ELM session and protocol model, app connection picker and vehicle repository.
+- Checks: dart test and dart analyze in packages/obd_core, Flutter analysis and tests in app, then hardware checks and independent review.
+- Rollback: revert the feature branch changes. No vehicle or adapter firmware updates.
+- Evidence (2026-12-08 UTC, Windows, code revision `6ac2b91`): `dart analyze` and `flutter analyze --no-pub` passed. `dart test` passed 448 tests. `flutter test --no-pub --exclude-tags shots` passed 226 tests with 3 skipped. `git diff --check` passed. `flutter build windows --no-pub` stopped because Flutter requires symlink support.
+- Handover: [draft PR #29](https://github.com/walladanger/Revline/pull/29). Bench or vehicle checks for both secondary buses and representative ELM327/ELM329 hardware, plus independent review, remain pending.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
@@ -368,3 +449,5 @@ This is a mandatory operating policy, not a CI enforcement mechanism by itself. 
 ## 9. Installation record
 
 - 2026-12-06 — Initial documentation-only production standard and README roadmap introduced. Existing application tasks have not been audited or marked done. Application code and CI configuration are unchanged. Installation PR is the evidence for publication; production baseline audit is the first ready task.
+
+2026-12-08 UTC | PROD-040.10 | CI app analysis rejected the module card due to four non-UTF-8 bytes. Normalized the source to UTF-8 and local Flutter analysis passed. Tracking the retry in PR #33.

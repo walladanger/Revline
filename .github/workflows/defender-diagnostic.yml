@@ -1,0 +1,66 @@
+name: Diagnose Revline installer detection
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/defender-diagnostic.yml
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and scan original artifacts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $defender = Get-MpComputerStatus
+          $defender | Format-List AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AMProductVersion, AntivirusSignatureVersion
+          if (-not $defender.AMServiceEnabled -or -not $defender.AntivirusEnabled) {
+            throw 'Defender Antivirus is unavailable on this Windows runner.'
+          }
+          $platform = Join-Path $env:ProgramData 'Microsoft/Windows Defender/Platform'
+          $mp = Get-ChildItem -Path "$platform/*/MpCmdRun.exe" -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $mp) { $mp = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe' }
+
+          $samples = [ordered]@{
+            'setup' = @('16115535106', '25e9a3fec9dd2beb65c63264fca73a2907851ba2d07797c738b0df9b36fb947e')
+            'portable' = @('16115525126', '4e3f16aaf011039f85d2c5cd4099bb8a607d80ee041bacd74ff0893978d2c8d5')
+          }
+          $results = [ordered]@{}
+          foreach ($sample in $samples.GetEnumerator()) {
+            $id, $hash = $sample.Value
+            $zip = Join-Path $env:RUNNER_TEMP "revline-$($sample.Key).zip"
+            $url = "https://api.github.com/repos/walladanger/Revline/actions/artifacts/$id/zip"
+            & curl.exe --location --fail --silent --show-error --header "Authorization: Bearer $env:GH_TOKEN" --output $zip $url
+            if ($LASTEXITCODE -ne 0) { throw "Artifact download failed ($LASTEXITCODE)." }
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash) {
+              throw "Unexpected artifact digest: $($sample.Key)"
+            }
+            Write-Host "Verified artifact digest: $hash"
+            & $mp -Scan -ScanType 3 -File $zip -DisableRemediation
+            $results[$sample.Key] = $LASTEXITCODE
+            if ($sample.Key -eq 'setup') {
+              $destination = Join-Path $env:RUNNER_TEMP 'revline-setup-sample'
+              Expand-Archive -LiteralPath $zip -DestinationPath $destination
+              $installer = @(Get-ChildItem -LiteralPath $destination -Filter 'Revline-Setup-*.exe' -File)
+              if ($installer.Count -ne 1) { throw 'Expected one setup executable.' }
+              $installerHash = (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash
+              if ($installerHash -ne '9e115ac26eab15509bac2d9db0b504d9370ef31f1a326e9032b77c2704d08fa2') {
+                throw 'Unexpected setup executable digest.'
+              }
+              & $mp -Scan -ScanType 3 -File $installer[0].FullName -DisableRemediation
+              $results['setup-exe'] = $LASTEXITCODE
+            }
+          }
+          $results.GetEnumerator() | ForEach-Object { Write-Host "$($_.Key): MpCmdRun exit $($_.Value)" }
+          if (@($results.Values | Where-Object { $_ -ne 0 }).Count) {
+            throw 'Defender indicated a detection or scan error; inspect the scanner output.'
+          }

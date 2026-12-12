@@ -127,3 +127,53 @@ const _wmi2 = <String, String>{
   'WD': 'Mercedes-Benz', 'WV': 'Volkswagen', 'WA': 'Audi', 'SA': 'UK manufacturer', 'VF': 'French manufacturer',
   'ZF': 'Italian manufacturer', 'LS': 'Chinese manufacturer', 'LF': 'Chinese manufacturer',
 };
+
+/// One open recall for a car, keyed by VIN. Fields are populated from a
+/// manufacturer or NHTSA-style lookup; Revline ships no recall data itself —
+/// the values are filled in at runtime when a lookup source is configured.
+class RecallInfo {
+  const RecallInfo({
+    required this.recallId,
+    required this.component,
+    required this.consequence,
+    required this.remedy,
+    required this.manufacturer,
+    required this.reportDate,
+    this.nhtsaCampaignNumber,
+  });
+
+  /// Recall/campaign identifier, e.g. "24V-123".
+  final String recallId;
+  /// Affected component or system.
+  final String component;
+  /// What can happen if the recall is not addressed.
+  final String consequence;
+  /// Remedy, e.g. "dealer replaces part X free of charge".
+  final String remedy;
+  /// Manufacturer that issued the recall.
+  final String manufacturer;
+  /// Date the recall was reported.
+  final DateTime reportDate;
+  /// NHTSA campaign number when the source is NHTSA (US).
+  final String? nhtsaCampaignNumber;
+
+  Map<String, Object?> toJson() => {
+        'recallId': recallId,
+        'component': component,
+        'consequence': consequence,
+        'remedy': remedy,
+        'manufacturer': manufacturer,
+        'reportDate': reportDate.toIso8601String(),
+        if (nhtsaCampaignNumber != null) 'nhtsaCampaignNumber': nhtsaCampaignNumber,
+      };
+
+  factory RecallInfo.fromJson(Map<String, dynamic> j) => RecallInfo(
+        recallId: (j['recallId'] ?? '') as String,
+        component: (j['component'] ?? '') as String,
+        consequence: (j['consequence'] ?? '') as String,
+        remedy: (j['remedy'] ?? '') as String,
+        manufacturer: (j['manufacturer'] ?? '') as String,
+        reportDate: DateTime.tryParse(j['reportDate'] as String? ?? '') ?? DateTime.now(),
+        nhtsaCampaignNumber: j['nhtsaCampaignNumber'] as String?,
+      );
+}

@@ -1,4 +1,4 @@
-# obd2_kit comparison (PROD-040.5)
+# obd2_kit comparison (PROD-040.17)
 
 On 2026-12-12 we reviewed [`obd2_kit`](https://github.com/AbdeldjalilChougui/obd2_kit)
 at commit `24a3016f3cf88ea394b43182b71733ea91be7908` (v0.1.0) as a possible
@@ -20,7 +20,7 @@ to port its two useful ideas into `obd_core` instead.
 
 | obd2_kit behaviour | obd_core change |
 |---|---|
-| ISO-TP consecutive frames must carry the expected sequence number (1..F, wrap to 0); a gap throws | `_reassembleIsoTp` drops that ECU's message on a gap, repeat or reorder and logs a warning on `revline.elm`. Other ECUs in the same reply are unaffected. In-order but incomplete messages are still emitted, as before. |
+| ISO-TP consecutive frames must carry the expected sequence number (1..F, wrap to 0); a gap throws | `_reassembleIsoTp` drops that ECU's message on a gap, repeat or reorder and logs a warning on `revline.elm`. Other ECUs in the same reply are unaffected. Incomplete CAN messages are dropped. |
 | Headerless `0:`/`1:` line index gap throws | `_parseHeaderless` drops the message on a segment-index gap or repeat. |
 | `ObdClient.readPidAll(pid)` returns one reading per ECU; `readPid` picks the lowest ECU id | `ObdClient.readPidAll(PidDef)` returns `Map<String, PidReading>` ordered by `compareEcuIds` (11-bit before 29-bit, then by id). `PidReading.ecu` is set for these readings. |
 

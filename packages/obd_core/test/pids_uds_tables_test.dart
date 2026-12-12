@@ -73,7 +73,7 @@ void main() {
       expect(fuelTypeText(0x02), 'Diesel');
     });
     test('secondary air 0x12', () {
-      expect(secondaryAirText(0x01), 'Upstream');
+      expect(secondaryAirText(0x01), 'upstream of catalyst');
     });
   });
 

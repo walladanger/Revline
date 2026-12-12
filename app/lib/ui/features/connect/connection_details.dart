@@ -27,7 +27,10 @@ String? busSpeedOf(ObdProtocol p) => switch (p) {
       ObdProtocol.j1850Pwm => '41.6 kbit/s',
       ObdProtocol.j1850Vpw => '10.4 kbit/s',
       ObdProtocol.iso9141 || ObdProtocol.kwp5baud || ObdProtocol.kwpFast => '10.4 kbaud',
-      ObdProtocol.user1 || ObdProtocol.user2 => 'set in the adapter',
+      ObdProtocol.user1 || ObdProtocol.user2 || ObdProtocol.user3 ||
+      ObdProtocol.user4 || ObdProtocol.user5 => 'set in the adapter',
+      ObdProtocol.fordMsCan || ObdProtocol.fordMsCanManual => '125 kbit/s',
+      ObdProtocol.gmSwCan || ObdProtocol.gmSwCanManual => '33.3 kbit/s',
       ObdProtocol.auto => null,
     };
 
@@ -59,7 +62,7 @@ String _stateText(VehicleRepository v) => switch (v.state) {
       ConnState.connected => 'Connected',
       ConnState.connecting => 'Connecting',
       ConnState.reconnecting => 'Reconnecting (attempt ${v.reconnectAttempt})',
-      ConnState.waitingForCar => 'Adapter only · turn the ignition on',
+      ConnState.waitingForCar => v.terminalBus ? 'Adapter connected · Terminal ready' : 'Adapter only · turn the ignition on',
       ConnState.failed => 'Connection failed',
       ConnState.idle => 'Not connected',
     };

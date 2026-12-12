@@ -14,6 +14,7 @@ class _ScriptedTransport implements ObdTransport {
   final _in = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
   final _line = StringBuffer();
+  final commands = <String>[];
   bool _connected = false;
 
   @override
@@ -39,6 +40,7 @@ class _ScriptedTransport implements ObdTransport {
       }
       final cmd = _line.toString();
       _line.clear();
+      commands.add(cmd);
       var at = Duration.zero;
       for (final (delay, text) in script[cmd] ?? const <(Duration, String)>[]) {
         at += delay;
@@ -63,8 +65,134 @@ const _ms = Duration(milliseconds: 1);
 void main() {
   setUp(ElmSession.rejectedByAdapter.clear);
 
+  group('secondary CAN profiles', () {
+    const profiles = {
+      ObdProtocol.user3: ['ATTPD'],
+      ObdProtocol.user4: ['ATTPE'],
+      ObdProtocol.user5: ['ATTPF'],
+      ObdProtocol.fordMsCan: ['STP53'],
+      ObdProtocol.fordMsCanManual: ['ATPBA104', 'ATTPB'],
+      ObdProtocol.gmSwCan: ['STP64'],
+      ObdProtocol.gmSwCanManual: ['ATPB210F', 'ATTPB'],
+    };
+
+    for (final entry in profiles.entries) {
+      test('${entry.key.name} is selected and restored without probing the car', () async {
+        final transport = _ScriptedTransport({
+          for (final command in [
+            'ATE0', 'ATD', 'ATL0', 'ATS0', 'ATH1', 'ATM0', 'ATAL',
+            'ATAT1', 'ATST64', ...entry.value,
+          ])
+            command: [(Duration.zero, 'OK\r>')],
+          'ATZ': [(Duration.zero, 'ELM329 v2.4\r>')],
+          'ATI': [(Duration.zero, 'ELM329 v2.4\r>')],
+          'AT@1': [(Duration.zero, '?\r>')],
+          'ATRV': [(Duration.zero, '12.5V\r>')],
+          '221234': [(Duration.zero, 'ELM329 v2.4\r>')],
+        });
+        await transport.connect();
+        final session = ElmSession(transport, wakeDelay: Duration.zero);
+        addTearDown(transport.disconnect);
+        addTearDown(session.dispose);
+
+        final info = await session.initialize(forceProtocol: entry.key);
+        expect(info.protocol, entry.key);
+        expect(info.isClone, isFalse);
+        expect(info.terminalOnly, isTrue);
+        expect(info.carConnected, isFalse);
+        expect(await session.probeCar(), isFalse);
+        expect(await session.request('0100'), isEmpty);
+        expect(transport.commands, containsAllInOrder(entry.value));
+
+        await session.sendRaw('221234', manual: true);
+        expect(session.silentResets, 1);
+        expect(transport.commands, containsAllInOrder(['221234', ...entry.value]));
+        expect(transport.commands.where((c) => c == '221234'), hasLength(1));
+        expect(transport.commands, isNot(contains('0100')));
+        expect(transport.commands, isNot(contains('ATSP0')));
+      });
+    }
+
+    test('rejects a secondary bus when the adapter lacks its command', () async {
+      final elm = DemoElm327();
+      final transport = DemoTransport(elm: elm, latency: _ms);
+      await transport.connect();
+      final session = ElmSession(transport, wakeDelay: const Duration(milliseconds: 30));
+      addTearDown(transport.disconnect);
+      addTearDown(session.dispose);
+      await expectLater(
+        session.initialize(forceProtocol: ObdProtocol.gmSwCan),
+        throwsA(isA<Exception>().having((e) => e.toString(), 'message', contains('STP64'))),
+      );
+      expect(session.info, isNull);
+    });
+
+    test('recognises ELM329 protocol slots and rejects non-protocol replies', () {
+      expect(ObdProtocol.fromDpn('D'), ObdProtocol.user3);
+      expect(ObdProtocol.fromDpn('AE'), ObdProtocol.user4);
+      expect(ObdProtocol.fromDpn('F'), ObdProtocol.user5);
+      expect(ObdProtocol.fromDpn('ERROR'), ObdProtocol.auto);
+    });
+  });
+
+  test('late split reply is discarded before queued commands are written', () async {
+    final t = _ScriptedTransport({
+      '010C': [
+        (const Duration(milliseconds: 80), '41 0C 1A F8'),
+        (_ms, '\r>'),
+      ],
+      '010D': [(const Duration(milliseconds: 60), '41 0D 33\r>')],
+      'ATRV': [(_ms, '12V\r>')],
+    });
+    await t.connect();
+    final s = ElmSession(t)..attach();
+    addTearDown(t.disconnect);
+    addTearDown(s.dispose);
+    final first = s.send('010C', timeout: const Duration(milliseconds: 25));
+    final second = s.send('010D', timeout: const Duration(seconds: 1));
+    final third = s.send('ATRV');
+    await expectLater(first, throwsA(isA<ElmException>()));
+    expect(await second, ['41 0D 33']);
+    expect(await third, ['12V']);
+  });
+
+  test('missing recovery prompt closes the link without transmitting queued work', () async {
+    final t = _ScriptedTransport({
+      '010D': [(_ms, '41 0D 33\r>')],
+    });
+    await t.connect();
+    final s = ElmSession(t)..attach();
+    addTearDown(t.disconnect);
+    addTearDown(s.dispose);
+    final first = s.send('010C', timeout: const Duration(milliseconds: 10));
+    final second = s.send('010D');
+    final rejected = expectLater(second, throwsA(isA<ElmException>()));
+    await expectLater(first, throwsA(isA<ElmException>()));
+    await rejected;
+    expect(t.isConnected, isFalse);
+  });
+
   group('parser: both spacing styles', () {
     List<ObdMessage> parse(List<String> lines, ObdProtocol p) => parseMessages(lines, protocol: p, headers: true);
+
+    test('drops incomplete and out-of-order frames independently by ECU', () {
+      final messages = parse([
+        '7E81009490201414243',
+        '7E903410D33',
+        '7E822444546',
+        '7EA1009490201414243',
+        '7EB06410012',
+      ], ObdProtocol.can11_500);
+      expect(messages.map((m) => m.ecu), ['7E9']);
+    });
+
+    test('numbered headerless CAN responses require length and ordered rows', () {
+      List<ObdMessage> parseRows(List<String> rows) =>
+          parseMessages(rows, protocol: ObdProtocol.can11_500, headers: false);
+      expect(parseRows(['009', '0: 49 02 01 41 42 43', '2: 44 45 46']), isEmpty);
+      expect(parseRows(['009', '0: 49 02 01 41 42 43']), isEmpty);
+      expect(parseRows(['009', '0: 49 02 01 41 42 43', '1: 44 45 46']).single.data.length, 9);
+    });
 
     test('CAN 11-bit single frame is the same with and without spaces', () {
       final a = parse(['7E8 06 41 00 BE 3F A8 13'], ObdProtocol.can11_500);

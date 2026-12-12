@@ -78,10 +78,10 @@ void main() {
       expect(_parse(lines).single.data, payload);
     });
 
-    test('in-order but incomplete messages are still emitted (unchanged behaviour)', () {
+    test('in-order but incomplete messages are dropped', () {
       final lines = _isoTp('7E8', vin)..removeLast();
       final m = _parse(lines);
-      expect(m.single.data, vin.sublist(0, 13));
+      expect(m, isEmpty);
     });
   });
 
