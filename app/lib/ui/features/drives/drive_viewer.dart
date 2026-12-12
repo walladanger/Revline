@@ -14,8 +14,10 @@ import '../../core/tokens.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import 'drive_chart.dart';
+import 'quality_badge.dart';
+import 'share_drive.dart';
 
-enum DriveTab { chart, codes, freeze, readiness, modules, info }
+enum DriveTab { chart, codes, freeze, readiness, modules, system, info }
 
 /// One recorded drive: stacked strip chart plus what was read from the car
 /// during it. A second drive can be overlaid (dashed) and shifted in time.
@@ -192,9 +194,12 @@ class _DriveViewerState extends State<DriveViewer> {
         const ButtonSegment(value: DriveTab.freeze, label: Text('Freeze frame')),
         const ButtonSegment(value: DriveTab.readiness, label: Text('Readiness')),
         if (mods != null) ButtonSegment(value: DriveTab.modules, label: Text('Modules (${mods.where((m) => m.present).length})')),
+        if (a.system) const ButtonSegment(value: DriveTab.system, label: Text('System')),
         const ButtonSegment(value: DriveTab.info, label: Text('Info')),
       ],
-      selected: {_tab == DriveTab.modules && mods == null ? DriveTab.chart : _tab},
+      selected: {
+        (_tab == DriveTab.modules && mods == null) || (_tab == DriveTab.system && !a.system) ? DriveTab.chart : _tab,
+      },
       onSelectionChanged: (s) => setState(() => _tab = s.first),
     );
   }
@@ -209,6 +214,15 @@ class _DriveViewerState extends State<DriveViewer> {
         return _ReadinessTab(s: a);
       case DriveTab.modules:
         return _ModulesTab(s: a);
+      case DriveTab.system:
+        if (!a.system) break;
+        return _SystemTab(
+          s: a,
+          onPick: (at) {
+            setState(() => _tab = DriveTab.chart);
+            WidgetsBinding.instance.addPostFrameCallback((_) => _chartKey.currentState?.showAt(at));
+          },
+        );
       case DriveTab.info:
         return _InfoTab(s: a, path: widget.path, entry: context.read<DriveLibrary>().entry(widget.path));
       case DriveTab.chart:
@@ -356,6 +370,8 @@ class _Header extends StatelessWidget {
       if (a.header.source == 'csv') Pill(label: 'CSV log', color: t.muted),
       if ((a.codes ?? const []).isNotEmpty)
         Pill(label: '${a.codes!.length} code${a.codes!.length == 1 ? '' : 's'}', color: t.danger),
+      if (a.qualitySummary != null)
+        QualityBadge(q: a.qualitySummary, greenPct: context.select<SettingsRepository, int>((x) => x.greenPct)),
     ];
     final others = [
       for (final e in lib.entries)
@@ -407,7 +423,7 @@ class _Header extends StatelessWidget {
               onSelected: (k) {
                 if (k == 'channels') onChannels();
                 if (k == 'csv') onExport();
-                if (k == 'share') SharePlus.instance.share(ShareParams(files: [XFile(path)]));
+                if (k == 'share') shareDrive(context, path, system: a.system);
               },
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'channels', child: Text('Channels…')),
@@ -644,6 +660,70 @@ class _ChannelDialogState extends State<_ChannelDialog> {
 }
 
 // ── tabs ──
+
+/// System data: link stats, then every adapter message with its time.
+/// Tapping a message shows that moment on the chart.
+class _SystemTab extends StatelessWidget {
+  const _SystemTab({required this.s, required this.onPick});
+  final DriveSession s;
+  final ValueChanged<double> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final links = [for (final x in s.snapshots) if (x.kind == 'link') x];
+    final mono = TextStyle(color: t.text, fontFamily: 'monospace', fontSize: 13);
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      itemCount: 2 + links.length + s.traffic.length,
+      itemBuilder: (context, i) {
+        if (i == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              links.isEmpty ? 'No link stats in this drive.' : 'Link, every 10 s',
+              style: TextStyle(color: t.muted, fontSize: 12),
+            ),
+          );
+        }
+        if (i <= links.length) {
+          final d = links[i - 1].data;
+          num? n(String k) => d[k] as num?;
+          return Text(
+            '${formatElapsed(links[i - 1].s)}  ${(n('hz') ?? 0).toStringAsFixed(1)} Hz · ${n('cycles') ?? 0} cycles · '
+            '${n('timeouts') ?? 0} timeouts · slowest ${n('slowestMs') ?? 0} ms'
+            '${n('volt') == null ? '' : ' · ${n('volt')!.toStringAsFixed(1)} V'}',
+            style: TextStyle(color: t.text, fontSize: 13, height: 1.6),
+          );
+        }
+        if (i == links.length + 1) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 14, bottom: 6),
+            child: Text('Adapter traffic (${s.traffic.length} lines)', style: TextStyle(color: t.muted, fontSize: 12)),
+          );
+        }
+        final m = s.traffic[i - links.length - 2];
+        final color = switch (m.dir) {
+          '>' => t.accent,
+          '!' => t.warn,
+          _ => t.text,
+        };
+        return InkWell(
+          onTap: () => onPick(m.s),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              SizedBox(width: 64, child: Text(formatElapsed(m.s, precise: true), style: TextStyle(color: t.muted, fontSize: 12))),
+              SizedBox(width: 18, child: Text(m.dir, style: mono.copyWith(color: color))),
+              Expanded(child: Text(m.text, style: mono.copyWith(color: color))),
+              if (m.ms != null) Text('${m.ms} ms', style: TextStyle(color: t.muted, fontSize: 12)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _TabList extends StatelessWidget {
   const _TabList({required this.children});

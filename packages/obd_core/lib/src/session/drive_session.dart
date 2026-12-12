@@ -836,7 +836,11 @@ class SessionSummary {
     this.adapter = '',
     this.error,
     this.quality,
+    this.system = false,
   });
+
+  /// Recorded with System data (raw adapter traffic inside).
+  final bool system;
 
   /// Saved quality of the drive (format 2); null for older drives.
   final QualitySummary? quality;
@@ -942,6 +946,7 @@ class SessionSummary {
       source: header.source,
       adapter: header.adapter.name,
       quality: quality,
+      system: header.system,
     );
   }
 

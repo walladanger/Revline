@@ -1495,8 +1495,9 @@ class VehicleRepository extends ChangeNotifier {
       _logEvent(change.event);
       if (change is QualityLow) {
         lastQualityLow = change;
+        lastQualityWorst = _quality!.worstChannels([for (final p in _logPids) p.label]);
         _rec.info(change.event);
-        onQualityLow?.call(change, _quality!.worstChannels([for (final p in _logPids) p.label]));
+        onQualityLow?.call(change, lastQualityWorst);
       } else {
         _rec.info(change.event);
       }
@@ -1612,6 +1613,12 @@ class VehicleRepository extends ChangeNotifier {
 
   QualityTracker? _quality;
   QualityLow? lastQualityLow;
+
+  /// Slowest sensors (labels) when [lastQualityLow] started.
+  List<String> lastQualityWorst = const [];
+
+  /// The last recording was made with System data.
+  bool lastWasSystem = false;
   bool get qualityLow => _quality?.low ?? false;
 
   /// Quality of the last recording, set when it stops.
@@ -1862,6 +1869,7 @@ class VehicleRepository extends ChangeNotifier {
     _logPids = [];
     final path = await sink?.close();
     _session?.end(t, summary);
+    lastWasSystem = _system;
     _system = false;
     _session = null;
     final ss = _sessionSink;

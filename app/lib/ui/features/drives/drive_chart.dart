@@ -164,6 +164,15 @@ class DriveChartState extends State<DriveChart> {
 
   void panBy(double seconds) => _setView(view.start + seconds, view.end + seconds);
 
+  /// Put the cursor at [s] and bring it into view (System tab → chart).
+  void showAt(double s) {
+    if (s < view.start || s > view.end) {
+      final half = view.span / 2;
+      _setView(s - half, s + half);
+    }
+    _setCursor(s);
+  }
+
   void _setCursor(double s) {
     final c = s.clamp(0.0, _full).toDouble();
     setState(() => cursor = c);

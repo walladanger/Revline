@@ -272,6 +272,8 @@ void main() {
     test('scan reads the quality summary from the end line', () {
       expect(SessionSummary.scan(fmt2()).quality!.fresh, .75);
       expect(SessionSummary.scan(_record()).quality, isNull);
+      expect(SessionSummary.scan(fmt2()).system, isTrue);
+      expect(SessionSummary.scan(_record()).system, isFalse);
     });
 
     test('cell quality codes and csv names', () {

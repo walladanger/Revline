@@ -9,6 +9,7 @@ import '../../../data/repositories/settings_repository.dart';
 import '../../core/tokens.dart';
 import '../../shell.dart' show stopLogAndOffer;
 import '../connect/connection_details.dart' show elapsedText;
+import '../drives/quality_badge.dart' show qualityAmber;
 import 'record_menu.dart';
 
 /// A slow red glow around a pill-shaped [child] while [on] (recording).
@@ -174,7 +175,7 @@ class _RecordPillState extends State<RecordPill> {
     final enabled = v.isConnected || v.logging;
     final rec = v.logging;
     final low = rec && v.qualityLow;
-    final hot = low ? t.warn : t.danger;
+    final hot = low ? qualityAmber : t.danger;
     final fg = !enabled ? t.muted : (rec ? hot : t.text);
     final bg = rec ? hot.withValues(alpha: 0.10) : t.surfaceHigh;
     _shown = rec ? _elapsed() : '';

@@ -23,6 +23,8 @@ import 'core/tokens.dart';
 import 'core/widgets/glass_bars.dart';
 import 'core/widgets/surfaces.dart';
 import 'features/connect/connection_details.dart';
+import 'features/drives/share_drive.dart';
+import 'features/record/quality_popup.dart';
 import 'features/record/record_pill.dart';
 import 'features/care/care_view.dart';
 import 'features/codes/codes_view.dart';
@@ -165,6 +167,9 @@ class _ShellState extends State<Shell> {
     await moveDataFolder(context, docs.path, move: true);
   }
 
+  QualityLow? _shownLow;
+  final _warnings = QualityWarnings();
+
   @override
   void dispose() {
     _usbAttach?.cancel();
@@ -214,6 +219,27 @@ class _ShellState extends State<Shell> {
           duration: const Duration(seconds: 10),
           content: Text('$note The drive is saved in Drives.'),
         ));
+      });
+    }
+
+    // Data quality dropped while recording: warn once per spell.
+    final low = context.select<VehicleRepository, QualityLow?>((v) => v.lastQualityLow);
+    if (low != null && !identical(low, _shownLow)) {
+      _shownLow = low;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final v = context.read<VehicleRepository>();
+        final s = context.read<SettingsRepository>();
+        if (!v.logging || !_warnings.shouldShow(popupOn: s.qualityPopup, recordingStart: v.logStarted)) return;
+        final started = v.logStarted;
+        showQualityPopup(
+          context,
+          low,
+          v.lastQualityWorst,
+          onStop: () => stopLogAndOffer(context, v),
+          onSettings: () => _go(Section.settings),
+          onMute: () => _warnings.mute(started),
+        );
       });
     }
 
@@ -748,6 +774,7 @@ Future<void> stopLogAndOffer(BuildContext context, VehicleRepository v) async {
   final real = drive != null && !drive.startsWith('(');
   final csvReal = csv != null && !csv.startsWith('(');
   void share(String p) => SharePlus.instance.share(ShareParams(files: [XFile(p)]));
+  final system = v.lastWasSystem;
   await lib.refresh();
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
@@ -768,7 +795,7 @@ Future<void> stopLogAndOffer(BuildContext context, VehicleRepository v) async {
           },
           child: const Text('Open'),
         ),
-      if (real && !isDesktopPlatform) TextButton(onPressed: () => share(drive), child: const Text('Share drive')),
+      if (real && !isDesktopPlatform) TextButton(onPressed: () => shareDrive(context, drive, system: system), child: const Text('Share drive')),
       if (csvReal) TextButton(onPressed: () => share(csv), child: const Text('CSV')),
     ]),
   ));
