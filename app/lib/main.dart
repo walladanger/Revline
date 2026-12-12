@@ -91,10 +91,17 @@ Future<void> _run() async {
     };
   garage.attach(vehicle);
   vehicle.setAlarmRules(settings.alarmRules);
-  vehicle.autoStopRecording = settings.autoStopRecording;
+  void applyRecording() => vehicle
+    ..autoStopRecording = settings.autoStopRecording
+    ..slowPerCycle = settings.slowPerCycle
+    ..voltEvery = Duration(seconds: settings.voltEverySec)
+    ..staleAfter = Duration(seconds: settings.staleAfterSec)
+    ..thresholds = settings.qualityThresholds
+    ..csvQualityCols = settings.csvQualityCols;
+  applyRecording();
   settings.addListener(() {
     if (!identical(vehicle.alarmRules, settings.alarmRules)) vehicle.setAlarmRules(settings.alarmRules);
-    vehicle.autoStopRecording = settings.autoStopRecording;
+    applyRecording();
   });
 
   // On-device maintenance notifications (ok → due soon → overdue).
