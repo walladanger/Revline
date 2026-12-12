@@ -226,7 +226,7 @@ void main() {
       expect(v.diagnosticsReport(), contains('link lost: the adapter connection closed'));
     });
 
-    test('a link Revline closes after 3 time-outs says why', () async {
+    test('a link Revline closes after the adapter loses its prompt says why', () async {
       final elm = DemoElm327();
       final v = VehicleRepository();
       addTearDown(() => v.disconnect(reason: DisconnectBy.topBar));
@@ -234,7 +234,7 @@ void main() {
       await waitFor(() => v.values[0x0C] != null);
       elm.muteReplies = 1 << 20;
       await waitFor(() => v.state == ConnState.reconnecting, timeout: const Duration(seconds: 40));
-      expect(has('link lost: the adapter stopped answering live data (3 timeouts in a row)'), isTrue,
+      expect(has('link lost: the adapter prompt did not return after a timeout'), isTrue,
           reason: texts().join('\n'));
     }, timeout: const Timeout(Duration(seconds: 60)));
 

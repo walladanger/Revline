@@ -19,13 +19,23 @@
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
 - [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
+- [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
+- [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -59,6 +69,10 @@ Docs: `docs/SPEC.md`, `docs/CHANGELOG.md`, `docs/session-format.md`, `docs/resea
 - **Service functions** — oil/inspection reset, EPB, battery registration, throttle adaptation (gated, verified packs only).
 - **Data packs** — per-make databases installed by link or file, picked from the VIN.
 - **Debug log** — on from launch, with Settings → Data → Debug log and redacted export.
+
+## KW1281 Live Measurements pilot
+
+After a K-line cable scan, expand the engine module (address 01) if it reports part 030-906-032E. **Live Measurements** reopens that cable and reads group 002. Closing the dialog releases the cable. The app shows unknown formats as raw bytes and missing data as unavailable. The pilot has simulated coverage and awaits physical comparison with a reference scanner.
 
 ## Recorded drives
 

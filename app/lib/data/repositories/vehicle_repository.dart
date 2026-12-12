@@ -179,8 +179,91 @@ class VehicleRepository extends ChangeNotifier {
   String scanStatus = '';
   String? scanError;
 
+  SerialLink Function()? _reopenKLine;
+  Future<void> Function()? _stopKLineMeasurements;
+
+  bool canReadKLineMeasurements(ModuleResult module) =>
+      _reopenKLine != null &&
+      state == ConnState.idle &&
+      !scanningModules &&
+      module.present &&
+      module.transport == 'K-line KW1281' &&
+      (moduleScan?.contains(module) ?? false) &&
+      isKw1281PilotModule(module.module.address, module.partNumber);
+
+  Stream<List<Kw1281Measurement>> readKLineMeasurements(
+    ModuleResult module, {
+    KLineClock? clock,
+  }) {
+    final stop = Completer<void>();
+    late final StreamController<List<Kw1281Measurement>> readings;
+    late Future<void> run;
+
+    Future<void> stopReading() {
+      if (!stop.isCompleted) stop.complete();
+      return run;
+    }
+
+    Future<void> read() async {
+      if (!canReadKLineMeasurements(module) || _stopKLineMeasurements != null) {
+        readings.addError(StateError('K-line measurements are unavailable.'));
+        unawaited(readings.close());
+        return;
+      }
+      _stopKLineMeasurements = stopReading;
+      KLinePort? port;
+      Kw1281Session? session;
+      try {
+        port = KLinePort(_reopenKLine!(), clock: clock);
+        await port.open();
+        if (stop.isCompleted) return;
+        final init = await port.wake(int.parse(module.module.address, radix: 16));
+        if (stop.isCompleted) return;
+        if (init == null || !init.isKw1281) throw KLineException('No KW1281 response');
+        final connected = Kw1281Session(port);
+        await connected.connect();
+        session = connected;
+        if (!isKw1281PilotModule(module.module.address, connected.partAndComponent.part)) {
+          throw KLineException('The responding module does not match the scan');
+        }
+        while (!stop.isCompleted) {
+          final elapsed = Stopwatch()..start();
+          final group = await connected.readGroup(kw1281PilotGroup);
+          if (stop.isCompleted) break;
+          readings.add(decodeKw1281PilotGroup(group));
+          final delay = const Duration(seconds: 1) - elapsed.elapsed;
+          if (delay > Duration.zero) {
+            await Future.any([Future<void>.delayed(delay), stop.future]);
+          }
+        }
+      } catch (error, stack) {
+        if (!stop.isCompleted) readings.addError(error, stack);
+      } finally {
+        try {
+          await session?.end();
+        } catch (error) {
+          _mods.fine('Ending live K-line session failed: $error');
+        }
+        try {
+          await port?.close();
+        } catch (error) {
+          _mods.warning('Closing live K-line port failed: $error');
+        }
+        _stopKLineMeasurements = null;
+        unawaited(readings.close());
+      }
+    }
+
+    readings = StreamController(
+      onListen: () => run = read(),
+      onCancel: stopReading,
+    );
+    return readings.stream;
+  }
+
   Future<void> scanModules() async {
-    if (scanningModules) return;
+    if (scanningModules || _stopKLineMeasurements != null) return;
+    _reopenKLine = null;
     scanningModules = true;
     scanError = null;
     scanDone = 0;
@@ -224,8 +307,13 @@ class VehicleRepository extends ChangeNotifier {
   /// Module scan through a K-line (KKL 409.1) cable on [link]: no ELM327,
   /// each address woken at 5 baud (KW1281 or KWP2000). Read-only. Only while
   /// no adapter is connected, so the cable isn't in use twice.
-  Future<void> scanModulesKLine(SerialLink link, {KLineClock? clock}) async {
-    if (scanningModules || isConnected) return;
+  Future<void> scanModulesKLine(
+    SerialLink link, {
+    KLineClock? clock,
+    SerialLink Function()? reopen,
+  }) async {
+    if (scanningModules || state != ConnState.idle || _stopKLineMeasurements != null) return;
+    _reopenKLine = null;
     scanningModules = true;
     scanError = null;
     scanDone = 0;
@@ -243,6 +331,7 @@ class VehicleRepository extends ChangeNotifier {
         scanStatus = '${r.module.address} ${r.module.name}: ${r.present ? 'found (${r.transport})' : 'no answer'}';
         notifyListeners();
       });
+      _reopenKLine = reopen;
       moduleScanAt = DateTime.now();
       _snap(SnapKind.modules, encodeModules(moduleScan!));
       _mods.info('K-line module scan: ${moduleScan!.where((r) => r.present).length} found');
@@ -506,6 +595,7 @@ class VehicleRepository extends ChangeNotifier {
     freezeFrame = null;
     dtcs = [];
     dtcsLoaded = false;
+    _reopenKLine = null;
     moduleScan = null;
     moduleScanAt = null;
     identityRead = false;
@@ -817,7 +907,10 @@ class VehicleRepository extends ChangeNotifier {
 
   void _onDropped(int gen) {
     if (gen != _gen || (state != ConnState.connected && state != ConnState.waitingForCar)) return;
-    final why = _dropReason ?? 'the adapter connection closed (out of range, powered off, or the system dropped it)';
+    final why = _dropReason ??
+        (_client?.session.closedAfterLostPrompt == true
+            ? 'the adapter prompt did not return after a timeout'
+            : 'the adapter connection closed (out of range, powered off, or the system dropped it)');
     _dropReason = null;
     _client = null;
     _dongleClient = null;
@@ -865,6 +958,11 @@ class VehicleRepository extends ChangeNotifier {
     }
     _dropReason = null;
     final gen = ++_gen;
+    final stopMeasurements = _stopKLineMeasurements;
+    if (stopMeasurements != null) {
+      await stopMeasurements();
+      if (gen != _gen) return;
+    }
     final c = _client;
     final d = _dongleClient;
     final pending = _pendingTransport;

@@ -63,8 +63,64 @@ const _ms = Duration(milliseconds: 1);
 void main() {
   setUp(ElmSession.rejectedByAdapter.clear);
 
+  test('late split reply is discarded before queued commands are written', () async {
+    final t = _ScriptedTransport({
+      '010C': [
+        (const Duration(milliseconds: 80), '41 0C 1A F8'),
+        (_ms, '\r>'),
+      ],
+      '010D': [(const Duration(milliseconds: 60), '41 0D 33\r>')],
+      'ATRV': [(_ms, '12V\r>')],
+    });
+    await t.connect();
+    final s = ElmSession(t)..attach();
+    addTearDown(t.disconnect);
+    addTearDown(s.dispose);
+    final first = s.send('010C', timeout: const Duration(milliseconds: 25));
+    final second = s.send('010D', timeout: const Duration(seconds: 1));
+    final third = s.send('ATRV');
+    await expectLater(first, throwsA(isA<ElmException>()));
+    expect(await second, ['41 0D 33']);
+    expect(await third, ['12V']);
+  });
+
+  test('missing recovery prompt closes the link without transmitting queued work', () async {
+    final t = _ScriptedTransport({
+      '010D': [(_ms, '41 0D 33\r>')],
+    });
+    await t.connect();
+    final s = ElmSession(t)..attach();
+    addTearDown(t.disconnect);
+    addTearDown(s.dispose);
+    final first = s.send('010C', timeout: const Duration(milliseconds: 10));
+    final second = s.send('010D');
+    final rejected = expectLater(second, throwsA(isA<ElmException>()));
+    await expectLater(first, throwsA(isA<ElmException>()));
+    await rejected;
+    expect(t.isConnected, isFalse);
+  });
+
   group('parser: both spacing styles', () {
     List<ObdMessage> parse(List<String> lines, ObdProtocol p) => parseMessages(lines, protocol: p, headers: true);
+
+    test('drops incomplete and out-of-order frames independently by ECU', () {
+      final messages = parse([
+        '7E81009490201414243',
+        '7E903410D33',
+        '7E822444546',
+        '7EA1009490201414243',
+        '7EB06410012',
+      ], ObdProtocol.can11_500);
+      expect(messages.map((m) => m.ecu), ['7E9']);
+    });
+
+    test('numbered headerless CAN responses require length and ordered rows', () {
+      List<ObdMessage> parseRows(List<String> rows) =>
+          parseMessages(rows, protocol: ObdProtocol.can11_500, headers: false);
+      expect(parseRows(['009', '0: 49 02 01 41 42 43', '2: 44 45 46']), isEmpty);
+      expect(parseRows(['009', '0: 49 02 01 41 42 43']), isEmpty);
+      expect(parseRows(['009', '0: 49 02 01 41 42 43', '1: 44 45 46']).single.data.length, 9);
+    });
 
     test('CAN 11-bit single frame is the same with and without spaces', () {
       final a = parse(['7E8 06 41 00 BE 3F A8 13'], ObdProtocol.can11_500);

@@ -127,6 +127,7 @@ class Kw1281Session {
     final blocks = await command(Kw1281Block.groupRequest, [group]);
     final out = <(int, int, int)>[];
     for (final b in blocks.where((b) => b.title == Kw1281Block.groupReply)) {
+      if (b.data.length % 3 != 0) throw KLineException('KW1281: incomplete measuring value');
       for (var i = 0; i + 2 < b.data.length; i += 3) {
         out.add((b.data[i], b.data[i + 1], b.data[i + 2]));
       }

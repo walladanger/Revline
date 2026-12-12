@@ -183,15 +183,24 @@ List<ObdMessage> _reassembleIsoTp(List<ObdFrame> frames) {
     switch (pci) {
       case 0: // single frame
         final len = f.data[0] & 0x0F;
-        final end = (1 + len).clamp(1, f.data.length);
+        pending.remove(f.ecu);
+        if (len == 0 || len >= f.data.length) continue;
+        final end = 1 + len;
         out.add(ObdMessage(f.ecu, Uint8List.fromList(f.data.sublist(1, end))));
       case 1: // first frame
-        if (f.data.length < 2) continue;
+        pending.remove(f.ecu);
+        if (f.data.length < 3) continue;
         final len = ((f.data[0] & 0x0F) << 8) | f.data[1];
+        if (len <= 7 || len <= f.data.length - 2) continue;
         pending[f.ecu] = _IsoTpBuf(len)..bytes.addAll(f.data.sublist(2));
       case 2: // consecutive frame
         final buf = pending[f.ecu];
         if (buf == null) continue;
+        if (f.data.length < 2 || (f.data[0] & 0x0F) != buf.nextSequence) {
+          pending.remove(f.ecu);
+          continue;
+        }
+        buf.nextSequence = (buf.nextSequence + 1) & 0x0F;
         buf.bytes.addAll(f.data.sublist(1));
         if (buf.bytes.length >= buf.length) {
           out.add(ObdMessage(f.ecu, Uint8List.fromList(buf.bytes.sublist(0, buf.length))));
@@ -201,16 +210,13 @@ List<ObdMessage> _reassembleIsoTp(List<ObdFrame> frames) {
         break;
     }
   }
-  // Emit truncated messages rather than silently dropping them.
-  for (final e in pending.entries) {
-    out.add(ObdMessage(e.key, Uint8List.fromList(e.value.bytes)));
-  }
   return out;
 }
 
 class _IsoTpBuf {
   _IsoTpBuf(this.length);
   final int length;
+  int nextSequence = 1;
   final bytes = <int>[];
 }
 
@@ -218,30 +224,49 @@ List<ObdMessage> _parseHeaderless(List<String> lines, ObdProtocol protocol) {
   final out = <ObdMessage>[];
   List<int>? multi;
   int? multiLen;
+  var nextRow = 0;
+  final can = protocol.isCan || protocol == ObdProtocol.auto;
+
+  void finishRows() {
+    final bytes = multi;
+    final length = multiLen;
+    if (bytes != null && bytes.isNotEmpty &&
+        (!can || (length != null && length > 0 && bytes.length >= length))) {
+      final data = length != null && bytes.length > length ? bytes.sublist(0, length) : bytes;
+      out.add(ObdMessage('ECU', Uint8List.fromList(data)));
+    }
+    multi = null;
+    multiLen = null;
+    nextRow = 0;
+  }
+
   for (final raw in lines) {
     final line = raw.toUpperCase().trim();
     final seg = RegExp(r'^([0-9A-F]):\s*(.*)$').firstMatch(line);
     if (seg != null) {
       final hex = seg.group(2)!.replaceAll(RegExp(r'\s+'), '');
+      if (can && (multi == null || int.parse(seg.group(1)!, radix: 16) != nextRow ||
+          !_isHex(hex) || hex.length.isOdd)) {
+        multi = null;
+        continue;
+      }
       if (!_isHex(hex) || hex.length.isOdd) continue;
       (multi ??= <int>[]).addAll(_hexToBytes(hex));
+      nextRow = (nextRow + 1) & 0x0F;
       continue;
     }
     final hex = line.replaceAll(RegExp(r'\s+'), '');
     if (!_isHex(hex)) continue;
-    if (hex.length == 3 && protocol != ObdProtocol.auto && protocol.isCan ||
-        (hex.length == 3 && multi == null)) {
-      // CAN auto-format length line, e.g. "014" = 20 bytes follow.
+    if (hex.length == 3 && can) {
+      finishRows();
       multiLen = int.parse(hex, radix: 16);
       multi = <int>[];
       continue;
     }
     if (hex.length.isOdd) continue;
+    finishRows();
     out.add(ObdMessage('ECU', _hexToBytes(hex)));
   }
-  if (multi != null && multi.isNotEmpty) {
-    final data = multiLen != null && multi.length > multiLen ? multi.sublist(0, multiLen) : multi;
-    out.add(ObdMessage('ECU', Uint8List.fromList(data)));
-  }
+  finishRows();
   return out;
 }
