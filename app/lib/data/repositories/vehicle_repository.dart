@@ -7,6 +7,7 @@ import 'package:obd_core/obd_core.dart';
 
 import '../../ui/core/units.dart';
 import '../../version.dart';
+import '../models/record_set.dart';
 import '../models/terminal_traffic.dart';
 import '../services/drives/drive_io.dart';
 import '../services/log/debug_log.dart';
@@ -1006,7 +1007,7 @@ class VehicleRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  static const _fast = {0x0C, 0x0D, 0x11, 0x04, 0x0B, 0x10, 0x0E, 0x45, 0x49, 0x4C, 0x06, 0x14, 0x44, 0x62, 0x47, 0x5A};
+  static const _fast = fastPids;
 
   List<PidDef> _pollSet() {
     final sup = supported;

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/core/tokens.dart';
 import '../../ui/core/units.dart';
+import '../models/record_set.dart';
 
 /// One gauge tile on the Live screen.
 class GaugeSlot {
@@ -82,6 +83,129 @@ class SettingsRepository extends ChangeNotifier {
   bool redactExports = true;
   Set<RedactKind> redactKinds = RedactKind.values.toSet();
 
+  // ── recording & data quality (Settings → Data logging & diagnostics) ──
+  RecordSet recordDefault = RecordSet.gauges;
+  List<int> savedPids = const [];
+  int slowPerCycle = 3;
+  static const slowPerCycleChoices = [1, 3, 6];
+  int voltEverySec = 5;
+  static const voltEveryChoices = [1, 5, 15];
+  bool includeSystemData = false;
+  bool csvQualityCols = true;
+  int staleAfterSec = 2;
+  static const staleAfterChoices = [1, 2, 5, 10];
+  int lowFreshPct = 80;
+  int recoverFreshPct = 90;
+  int lowTimeouts = 3;
+
+  /// Drive badge is green from this fresh share (Warwick: 90 %, not a sports-car 95 %).
+  int greenPct = 90;
+  bool qualityPopup = true;
+
+  /// Saved benchmark results, newest first, at most [maxBench].
+  List<BenchResult> benchResults = const [];
+  static const maxBench = 20;
+
+  QualityThresholds get qualityThresholds =>
+      QualityThresholds(lowFresh: lowFreshPct / 100, recoverFresh: recoverFreshPct / 100, lowTimeouts: lowTimeouts);
+
+  BenchResult? latestBench(String adapterKey) {
+    for (final b in benchResults) {
+      if (b.adapterKey == adapterKey) return b;
+    }
+    return null;
+  }
+
+  void saveBench(BenchResult r) {
+    final list = [r, ...benchResults]..sort((a, b) => b.at.compareTo(a.at));
+    benchResults = List.unmodifiable(list.take(maxBench));
+    _saveBench();
+  }
+
+  void deleteBench(int index) {
+    if (index < 0 || index >= benchResults.length) return;
+    benchResults = List.unmodifiable([...benchResults]..removeAt(index));
+    _saveBench();
+  }
+
+  void _saveBench() {
+    _prefs.setString('benchResults', jsonEncode([for (final b in benchResults) b.toJson()]));
+    notifyListeners();
+  }
+
+  void _setInt(String key, int from, int to, void Function(int) apply) {
+    _changed(key, from, to);
+    apply(to);
+    _prefs.setInt(key, to);
+    notifyListeners();
+  }
+
+  void _setBool(String key, bool from, bool to, void Function(bool) apply) {
+    _changed(key, from, to);
+    apply(to);
+    _prefs.setBool(key, to);
+    notifyListeners();
+  }
+
+  void setRecordDefault(RecordSet v) {
+    _changed('recDefault', recordDefault.name, v.name);
+    recordDefault = v;
+    _prefs.setString('recDefault', v.name);
+    notifyListeners();
+  }
+
+  void setSavedPids(List<int> v) {
+    savedPids = List.unmodifiable(v);
+    _prefs.setStringList('recSaved', [for (final p in v) '$p']);
+    notifyListeners();
+  }
+
+  void setSlowPerCycle(int v) => _setInt('recSlow', slowPerCycle, v, (x) => slowPerCycle = x);
+  void setVoltEverySec(int v) => _setInt('recVolt', voltEverySec, v, (x) => voltEverySec = x);
+  void setStaleAfterSec(int v) => _setInt('qStale', staleAfterSec, v, (x) => staleAfterSec = x);
+  void setLowFreshPct(int v) => _setInt('qLow', lowFreshPct, v, (x) => lowFreshPct = x);
+  void setRecoverFreshPct(int v) => _setInt('qRecover', recoverFreshPct, v, (x) => recoverFreshPct = x);
+  void setLowTimeouts(int v) => _setInt('qTimeouts', lowTimeouts, v, (x) => lowTimeouts = x);
+  void setGreenPct(int v) => _setInt('qGreen', greenPct, v, (x) => greenPct = x);
+  void setIncludeSystemData(bool v) => _setBool('recSystem', includeSystemData, v, (x) => includeSystemData = x);
+  void setCsvQualityCols(bool v) => _setBool('recCsvQ', csvQualityCols, v, (x) => csvQualityCols = x);
+  void setQualityPopup(bool v) => _setBool('qPopup', qualityPopup, v, (x) => qualityPopup = x);
+
+  void _loadRecording() {
+    int pick(String key, List<int> choices, int dflt) {
+      final v = _prefs.getInt(key);
+      return v != null && choices.contains(v) ? v : dflt;
+    }
+
+    int pct(String key, int dflt) {
+      final v = _prefs.getInt(key);
+      return v != null && v >= 0 && v <= 100 ? v : dflt;
+    }
+
+    recordDefault = RecordSet.values.asNameMap()[_prefs.getString('recDefault')] ?? RecordSet.gauges;
+    savedPids = List.unmodifiable([for (final x in _prefs.getStringList('recSaved') ?? const <String>[]) ?int.tryParse(x)]);
+    slowPerCycle = pick('recSlow', slowPerCycleChoices, 3);
+    voltEverySec = pick('recVolt', voltEveryChoices, 5);
+    staleAfterSec = pick('qStale', staleAfterChoices, 2);
+    includeSystemData = _prefs.getBool('recSystem') ?? false;
+    csvQualityCols = _prefs.getBool('recCsvQ') ?? true;
+    lowFreshPct = pct('qLow', 80);
+    recoverFreshPct = pct('qRecover', 90);
+    greenPct = pct('qGreen', 90);
+    final t = _prefs.getInt('qTimeouts');
+    lowTimeouts = t != null && t > 0 ? t : 3;
+    qualityPopup = _prefs.getBool('qPopup') ?? true;
+    final raw = _prefs.getString('benchResults');
+    if (raw != null) {
+      try {
+        benchResults = List.unmodifiable(
+            [for (final j in jsonDecode(raw) as List) BenchResult.fromJson(j as Map<String, dynamic>)]);
+      } catch (_) {
+        benchResults = const [];
+      }
+    }
+  }
+
   static final _log = RevLog.of('settings');
   void _changed(String key, Object? from, Object? to) {
     if (from != to) _log.fine('$key: $from → $to');
@@ -106,6 +230,7 @@ class SettingsRepository extends ChangeNotifier {
   Units get unitsHelper => Units(units);
 
   void _load() {
+    _loadRecording();
     preset = Presets.byId(_prefs.getString('preset'));
     units = UnitSystem.values.asNameMap()[_prefs.getString('units')] ?? UnitSystem.imperial;
     dashSkin = DashSkin.values.asNameMap()[_prefs.getString('dashSkin')] ?? DashSkin.gt;
