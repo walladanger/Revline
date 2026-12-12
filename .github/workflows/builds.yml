@@ -18,6 +18,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/builds.yml'
+      - '.github/workflows/create-apk.yml'
+      - 'tools/*build_version.py'
       - 'tools/test-windows-packages.ps1'
       - 'app/windows/**'
       - 'app/lib/**'
@@ -36,6 +38,9 @@ concurrency:
   group: builds-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   FLUTTER_VERSION: '3.50.1'
   # Artifact retention (days). GitHub's free plan allows 500 MB of artifact storage
@@ -45,6 +50,32 @@ env:
   ARTIFACT_RETENTION_DAYS: '14'
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      number: ${{ steps.version.outputs.number }}
+      windows_number: ${{ steps.version.outputs.windows_number }}
+      macos_number: ${{ steps.version.outputs.macos_number }}
+      label: ${{ steps.version.outputs.label }}
+      attempt: ${{ steps.version.outputs.attempt }}
+      full_pr: ${{ steps.scope.outputs.full_pr }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Test version policy
+        run: python3 -m unittest discover -s tools -p test_build_version.py
+      - name: Generate version
+        id: version
+        run: python3 tools/build_version.py emit
+      - name: Identify versioning changes
+        if: github.event_name == 'pull_request'
+        id: scope
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD -- .github/workflows/builds.yml .github/workflows/create-apk.yml tools/build_version.py tools/test_build_version.py)
+          if [ -n "$changed" ]; then echo "full_pr=true" >> "$GITHUB_OUTPUT"; fi
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,10 +102,26 @@ jobs:
           flutter test --exclude-tags shots
 
   windows:
-    needs: test
+    needs: [test, version]
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    env:
+      REVLINE_BUILD_NAME: ${{ needs.version.outputs.name }}
+      # Flutter only maps a plain integer build number into the Windows fixed
+      # version; a dotted number (the macOS form) becomes 0 there. The runner's
+      # CMake then stores this number modulo 65,536, matching windows_number.
+      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.number }}
+      REVLINE_BUILD_LABEL: ${{ needs.version.outputs.label }}
+      VERSION_ATTEMPT: ${{ needs.version.outputs.attempt }}
+      REVLINE_WINDOWS_NUMBER: ${{ needs.version.outputs.windows_number }}
     steps:
+      - name: Require this attempt's version
+        shell: bash
+        run: |
+          if [ "$VERSION_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to generate a fresh build version."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
@@ -86,7 +133,7 @@ jobs:
         run: dart pub get; dart test
       - name: Build
         working-directory: app
-        run: flutter build windows --release
+        run: flutter build windows --release --build-name="$env:REVLINE_BUILD_NAME" --build-number="$env:REVLINE_BUILD_NUMBER"
       # Flutter's output needs the Visual C++ runtime; put it beside revline.exe
       # (app-local), so the zip and Setup work on a PC that has never had it.
       - name: Visual C++ runtime beside the app
@@ -103,16 +150,29 @@ jobs:
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
-          $v = ((Get-Content app/pubspec.yaml | Select-String '^version:\s*(\S+)').Matches[0].Groups[1].Value)
-          $name, $build = $v -split '\+'
-          $nums = ($name -split '[-.]' | Where-Object { $_ -match '^\d+$' } | Select-Object -First 3)
-          $file = (@($nums) + @('0', '0', '0') | Select-Object -First 3) -join '.'
-          if (-not $build) { $build = '0' }
-          & $iscc "/DAppVersion=$name" "/DFileVersion=$file.$build" `
+          & $iscc "/DAppVersion=$env:REVLINE_BUILD_LABEL" "/DFileVersion=$env:REVLINE_WINDOWS_NUMBER" `
             "/DBuildDir=$PWD\app\build\windows\x64\runner\Release" "/DOutDir=$PWD\installer" `
             app\windows\installer\revline.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
           Get-ChildItem installer
+      - name: Verify Windows package versions
+        shell: pwsh
+        run: |
+          $packages = @(
+            'app/build/windows/x64/runner/Release/revline.exe'
+            "installer/Revline-Setup-$env:REVLINE_BUILD_LABEL.exe"
+          )
+          foreach ($package in $packages) {
+            $version = (Get-Item -LiteralPath $package).VersionInfo
+            $fixed = "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart).$($version.FilePrivatePart)"
+            # Inno Setup writes its version strings into fixed-width resource
+            # slots and pads them, so drop trailing padding before comparing.
+            $product = "$($version.ProductVersion)" -replace '[\s\x00]+$', ''
+            if ($fixed -ne $env:REVLINE_WINDOWS_NUMBER -or $product -ne $env:REVLINE_BUILD_LABEL) {
+              throw "$package has version '$product' ($fixed), expected $env:REVLINE_BUILD_LABEL ($env:REVLINE_WINDOWS_NUMBER)."
+            }
+            Write-Host "Verified $package version $product ($fixed)."
+          }
       - name: Verify portable and Start menu launch
         shell: pwsh
         run: |
@@ -124,20 +184,20 @@ jobs:
             -TestDirectory (Join-Path $env:RUNNER_TEMP 'Revline package test')
       - uses: actions/upload-artifact@v7
         with:
-          name: Revline-windows-x64
+          name: Revline-windows-x64-${{ env.REVLINE_BUILD_LABEL }}
           path: app/build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
       - uses: actions/upload-artifact@v7
         with:
-          name: Revline-windows-setup
-          path: installer/Revline-Setup-*.exe
+          name: Revline-windows-setup-${{ env.REVLINE_BUILD_LABEL }}
+          path: installer/Revline-Setup-${{ env.REVLINE_BUILD_LABEL }}.exe
           if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: Revline-windows-install-log
+          name: Revline-windows-install-log-${{ env.REVLINE_BUILD_LABEL }}
           path: ${{ runner.temp }}/Revline package test/setup.log
           if-no-files-found: ignore
           retention-days: 7
@@ -146,16 +206,28 @@ jobs:
         run: |
           @'
           ### Revline for Windows x64
-          - **Installer** — Extract `Revline-windows-setup` and run `Revline-Setup-<version>.exe`.
-          - **Portable** — Extract all of `Revline-windows-x64` and open `revline.exe` in that folder.
+          - **Installer** — Extract `Revline-windows-setup-<build>` and run `Revline-Setup-<version>.exe`.
+          - **Portable** — Extract all of `Revline-windows-x64-<build>` and open `revline.exe` in that folder.
           - Both packages opened and stayed responsive on the Windows runner. The installed build was launched through its Start menu shortcut. These builds are unsigned.
           '@ >> $env:GITHUB_STEP_SUMMARY
 
   linux:
-    needs: test
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, version]
+    if: github.event_name == 'pull_request' && needs.version.outputs.full_pr == 'true' || github.event_name == 'workflow_dispatch' && !inputs.android_only || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    env:
+      REVLINE_BUILD_NAME: ${{ needs.version.outputs.name }}
+      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.number }}
+      REVLINE_BUILD_LABEL: ${{ needs.version.outputs.label }}
+      VERSION_ATTEMPT: ${{ needs.version.outputs.attempt }}
     steps:
+      - name: Require this attempt's version
+        shell: bash
+        run: |
+          if [ "$VERSION_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to generate a fresh build version."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - name: Linux build tools
         run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libbluetooth-dev
@@ -167,19 +239,40 @@ jobs:
       - name: Build
         working-directory: app
         run: flutter build linux --release
+      - name: Embed and verify the Linux executable version
+        run: |
+          binary=app/build/linux/x64/release/bundle/revline
+          printf '%s\n' "$REVLINE_BUILD_LABEL" > "$RUNNER_TEMP/revline-version"
+          objcopy --add-section ".revline.version=$RUNNER_TEMP/revline-version" "$binary"
+          objcopy --dump-section ".revline.version=$RUNNER_TEMP/revline-actual-version" "$binary" "$RUNNER_TEMP/revline-verified"
+          cmp "$RUNNER_TEMP/revline-version" "$RUNNER_TEMP/revline-actual-version"
+          echo "Verified Linux executable version $REVLINE_BUILD_LABEL"
       - name: Tar
-        run: tar -C app/build/linux/x64/release -czf Revline-linux-x64.tar.gz bundle
+        run: tar -C app/build/linux/x64/release -czf "Revline-linux-x64-$REVLINE_BUILD_LABEL.tar.gz" bundle
       - uses: actions/upload-artifact@v7
         with:
-          name: Revline-linux-x64
-          path: Revline-linux-x64.tar.gz
+          name: Revline-linux-x64-${{ env.REVLINE_BUILD_LABEL }}
+          path: Revline-linux-x64-${{ env.REVLINE_BUILD_LABEL }}.tar.gz
+          if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   macos:
-    needs: test
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' && inputs.macos && !inputs.android_only
+    needs: [test, version]
+    if: github.event_name == 'pull_request' && needs.version.outputs.full_pr == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' && inputs.macos && !inputs.android_only
     runs-on: macos-latest
+    env:
+      REVLINE_BUILD_NAME: ${{ needs.version.outputs.name }}
+      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.number }}
+      REVLINE_BUILD_LABEL: ${{ needs.version.outputs.label }}
+      VERSION_ATTEMPT: ${{ needs.version.outputs.attempt }}
     steps:
+      - name: Require this attempt's version
+        shell: bash
+        run: |
+          if [ "$VERSION_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to generate a fresh build version."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
@@ -188,13 +281,24 @@ jobs:
           cache: true
       - name: Build
         working-directory: app
-        run: flutter build macos --release
+        run: flutter build macos --release --build-name="$REVLINE_BUILD_NAME" --build-number="$REVLINE_BUILD_NUMBER"
+      - name: Verify macOS bundle version
+        run: |
+          plist=app/build/macos/Build/Products/Release/revline.app/Contents/Info.plist
+          name=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
+          number=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist")
+          if [ "$name" != "$REVLINE_BUILD_NAME" ] || [ "$number" != "$REVLINE_BUILD_NUMBER" ]; then
+            echo "::error::macOS bundle version $name+$number does not match $REVLINE_BUILD_NAME+$REVLINE_BUILD_NUMBER"
+            exit 1
+          fi
+          echo "Verified macOS bundle version $name+$number"
       - name: 'Zip (unsigned, so the first launch needs right-click → Open)'
-        run: ditto -c -k --keepParent app/build/macos/Build/Products/Release/revline.app Revline-macos.zip
+        run: ditto -c -k --keepParent app/build/macos/Build/Products/Release/revline.app "Revline-macos-$REVLINE_BUILD_LABEL.zip"
       - uses: actions/upload-artifact@v7
         with:
-          name: Revline-macos
-          path: Revline-macos.zip
+          name: Revline-macos-${{ env.REVLINE_BUILD_LABEL }}
+          path: Revline-macos-${{ env.REVLINE_BUILD_LABEL }}.zip
+          if-no-files-found: error
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   # Signed with the one permanent Revline key (repo secrets, set by tools/make-signing-key.ps1),
@@ -207,20 +311,32 @@ jobs:
   # install over a properly signed Revline. A v* tag (a release) never falls back: it fails
   # without the key. Some secrets set but not all is a broken setup and fails too.
   android:
-    needs: test
-    if: github.event_name != 'pull_request'
+    needs: [test, version]
+    if: github.event_name != 'pull_request' || (github.event_name == 'pull_request' && needs.version.outputs.full_pr == 'true' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      REVLINE_BUILD_NAME: ${{ needs.version.outputs.name }}
+      REVLINE_BUILD_NUMBER: ${{ needs.version.outputs.number }}
+      REVLINE_BUILD_LABEL: ${{ needs.version.outputs.label }}
+      VERSION_ATTEMPT: ${{ needs.version.outputs.attempt }}
     steps:
+      - name: Require this attempt's version
+        shell: bash
+        run: |
+          if [ "$VERSION_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to generate a fresh build version."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - name: Signing mode
         id: signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.REVLINE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
-          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+          KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEYSTORE_BASE64 || '' }}
+          STORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEY_PASSWORD || '' }}
+          CERT_SHA256: ${{ github.event_name != 'pull_request' && secrets.REVLINE_CERT_SHA256 || '' }}
           IS_RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         run: |
           missing=""; present=0
@@ -258,14 +374,19 @@ jobs:
       - name: Build (${{ steps.signing.outputs.mode }} key)
         working-directory: app
         env:
-          REVLINE_KEYSTORE_PASSWORD: ${{ secrets.REVLINE_KEYSTORE_PASSWORD }}
-          REVLINE_KEY_ALIAS: ${{ secrets.REVLINE_KEY_ALIAS }}
-          REVLINE_KEY_PASSWORD: ${{ secrets.REVLINE_KEY_PASSWORD }}
-        run: flutter build apk --release
+          REVLINE_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEYSTORE_PASSWORD || '' }}
+          REVLINE_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEY_ALIAS || '' }}
+          REVLINE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.REVLINE_KEY_PASSWORD || '' }}
+        run: flutter build apk --release --build-name="$REVLINE_BUILD_NAME" --build-number="$REVLINE_BUILD_NUMBER"
+      - name: Verify Android package version
+        run: |
+          apk=app/build/app/outputs/flutter-apk/app-release.apk
+          aapt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt"
+          python3 tools/build_version.py verify-apk "$aapt" "$apk" "$REVLINE_BUILD_NAME" "$REVLINE_BUILD_NUMBER"
       - name: Check the APK's signature
         env:
           MODE: ${{ steps.signing.outputs.mode }}
-          CERT_SHA256: ${{ secrets.REVLINE_CERT_SHA256 }}
+          CERT_SHA256: ${{ github.event_name != 'pull_request' && secrets.REVLINE_CERT_SHA256 || '' }}
         run: |
           apk=app/build/app/outputs/flutter-apk/app-release.apk
           signer="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
@@ -276,7 +397,7 @@ jobs:
             echo "::error::The APK is not signed."
             exit 1
           fi
-          version=$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')
+          version="$REVLINE_BUILD_LABEL"
           mkdir -p out
           if [ "$MODE" = "release" ]; then
             # Every signer must be the Revline key.
@@ -307,7 +428,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.signing.outputs.mode == 'release' && 'Revline-android' || 'Revline-android-debug-key' }}
+          name: ${{ steps.signing.outputs.mode == 'release' && 'Revline-android' || 'Revline-android-debug-key' }}-${{ env.REVLINE_BUILD_LABEL }}
           path: |
             out/Revline-*.apk
             out/SHA256SUMS.txt
