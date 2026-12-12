@@ -29,6 +29,7 @@
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
+- [ ] PROD-040.5 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
 - [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
 - [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
@@ -69,6 +70,19 @@ Docs: `docs/SPEC.md`, `docs/CHANGELOG.md`, `docs/session-format.md`, `docs/resea
 - **Service functions** — oil/inspection reset, EPB, battery registration, throttle adaptation (gated, verified packs only).
 - **Data packs** — per-make databases installed by link or file, picked from the VIN.
 - **Debug log** — on from launch, with Settings → Data → Debug log and redacted export.
+
+## ELM327 / ELM329 and CAN
+
+In **Connect → Setup & adapter options → Protocol**, leave **Detect** selected for standard OBD-II. For HS-CAN, choose the vehicle’s ISO 15765-4 speed (500 or 250 kbit/s) and CAN ID size. ELM327-compatible adapters can use the existing BLE, Classic Bluetooth, Wi-Fi and serial connections where the platform and adapter support them. ELM329 is a CAN interpreter and adds user slots D–F for Terminal sessions. Legacy J1850, ISO 9141 and KWP require an adapter that implements those buses.
+
+| Secondary bus | Adapter option |
+|---|---|
+| Ford MS-CAN, 125 kbit/s | **Auto switch** for an ST-command adapter with an MS-CAN channel, such as OBDLink EX or MX+. **Manual switch** for an ELM-compatible adapter that accepts Protocol B settings and routes CAN to pins 3 and 11. |
+| GM low-speed GMLAN, 33.3 kbit/s | **Auto switch** for an ST-command adapter with an SW-CAN channel, such as OBDLink MX+. **Wired SW-CAN** for an ELM-compatible adapter with a single-wire CAN transceiver on pin 1 that accepts Protocol B settings. |
+
+Select the profile and open **Terminal** for directed requests. Revline remembers the selection for reconnect. These profiles configure the adapter and leave the standard OBD-II polling off. The vehicle’s module addresses and manufacturer-specific definitions are needed for automated scans and decoded data. Compatibility depends on the adapter’s transceivers, wiring and firmware, especially for clones.
+
+References: [Elm Electronics ELM327 datasheet](https://www.elmelectronics.com/wp-content/uploads/2017/01/ELM327DS.pdf), [ELM329 datasheet](https://www.alldatasheet.pl/html-pdf/457542/ELM/ELM329/1233/21/ELM329.html), [OBDLink protocol reference](https://www.scantool.net/scantool/downloads/98/stn11xx21xx_frpm-c.pdf), [OBDLink hardware matrix](https://support.obdlink.com/support/solutions/articles/43000713351).
 
 ## KW1281 Live Measurements pilot
 

@@ -74,7 +74,9 @@ class _LiveViewState extends State<LiveView> {
       return EmptyState(
         icon: Icons.key_rounded,
         title: 'Adapter connected',
-        body: 'The adapter answers, the car does not yet. Turn the ignition on (engine off is fine). '
+        body: v.terminalBus
+            ? '${v.info!.protocolText} is selected. Open Diagnostics → Terminal to send commands.'
+            : 'The adapter answers, the car does not yet. Turn the ignition on (engine off is fine). '
             'Revline keeps checking and starts as soon as the car replies.'
             '${v.voltage == null ? '' : '\n\nBattery ${v.voltage!.toStringAsFixed(1)} V'}',
         action: OutlinedButton.icon(

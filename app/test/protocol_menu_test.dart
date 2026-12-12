@@ -1,5 +1,4 @@
-// The connect sheet's Protocol menu lists every ELM protocol, including the
-// user CAN protocols B and C, and says J1939 trucks are not supported yet.
+// The protocol picker exposes standard ELM slots and secondary CAN profiles.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,10 +23,10 @@ void main() {
     expect(protocolMenuLabel(ObdProtocol.j1939), 'A · SAE J1939 trucks (not supported yet)');
   });
 
-  testWidgets('Protocol menu offers Detect and all twelve protocols', (tester) async {
+  testWidgets('Protocol menu offers Detect, ELM slots and secondary CAN profiles', (tester) async {
     SharedPreferences.setMockInitialValues({'lastTab': 'demo'});
     final prefs = await SharedPreferences.getInstance();
-    tester.view.physicalSize = const Size(412, 1400);
+    tester.view.physicalSize = const Size(412, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MultiProvider(
@@ -43,7 +42,7 @@ void main() {
     await tester.ensureVisible(find.text('Setup & adapter options'));
     await tester.tap(find.text('Setup & adapter options'));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.textContaining('Detect finds the nine OBD-II car protocols'), findsOneWidget);
+    expect(find.textContaining('MS-CAN and GMLAN require compatible hardware'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Detect').first);
     await tester.tap(find.text('Detect').first);
@@ -52,8 +51,8 @@ void main() {
       expect(find.text(protocolMenuLabel(p)), findsWidgets, reason: p.name);
     }
 
-    await tester.tap(find.text(protocolMenuLabel(ObdProtocol.user1)).last);
+    await tester.tap(find.text(protocolMenuLabel(ObdProtocol.fordMsCan)).last);
     await tester.pumpAndSettle();
-    expect(find.text(protocolMenuLabel(ObdProtocol.user1)), findsOneWidget, reason: 'USER1 can be chosen');
+    expect(find.text(protocolMenuLabel(ObdProtocol.fordMsCan)), findsOneWidget, reason: 'MS-CAN can be chosen');
   });
 }

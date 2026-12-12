@@ -9,6 +9,15 @@ import 'protocols.dart';
 
 final _log = RevLog.of('elm');
 
+class _BusSetupException implements Exception {
+  const _BusSetupException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 enum TrafficDir { tx, rx, info, error }
 
 class TrafficEntry {
@@ -32,6 +41,7 @@ class AdapterInfo {
     required this.voltage,
     required this.isClone,
     this.carConnected = true,
+    this.terminalOnly = false,
   });
 
   /// Answer to ATI, e.g. "ELM327 v1.5" or "STN2120 v5.6.19".
@@ -53,6 +63,9 @@ class AdapterInfo {
   /// [ElmSession.probeCar] can be retried until the car wakes up.
   final bool carConnected;
 
+  /// The selected profile uses the adapter without generic OBD-II polling.
+  final bool terminalOnly;
+
   AdapterInfo copyWith({ObdProtocol? protocol, String? protocolText, bool? carConnected}) => AdapterInfo(
         version: version,
         description: description,
@@ -61,6 +74,7 @@ class AdapterInfo {
         voltage: voltage,
         isClone: isClone,
         carConnected: carConnected ?? this.carConnected,
+        terminalOnly: terminalOnly,
       );
 }
 
@@ -143,7 +157,7 @@ class ElmSession {
   bool _resetPending = false;
   bool _echoStuck = false;
   DateTime? _lastReapply;
-  String _spCode = '0';
+  ObdProtocol _selectedProtocol = ObdProtocol.auto;
   bool _conservative = false;
 
   /// Last value of every bus setting we sent (ATSH, ATCRA, flow control …),
@@ -231,7 +245,9 @@ class ElmSession {
           await _reapply();
           // The answer may be laid out with the adapter's defaults (echo,
           // no headers); ask again now that the settings are back.
-          if (!cmd.toUpperCase().startsWith('AT')) raw = await _exec(cmd, t, manual: manual);
+          if (!_selectedProtocol.terminalOnly && !cmd.toUpperCase().startsWith('AT')) {
+            raw = await _exec(cmd, t, manual: manual);
+          }
         }
         final lines = cleanLines(raw, echo: cmd);
         if (checkErrors) throwIfError(lines, cmd);
@@ -252,6 +268,8 @@ class ElmSession {
       return lines.join('\n');
     } on ElmException catch (e) {
       return e.kind == ElmErrorKind.timeout ? '(timeout)' : e.raw;
+    } on _BusSetupException catch (e) {
+      return e.message;
     }
   }
 
@@ -419,6 +437,7 @@ class ElmSession {
     _resetPending = false;
     _conservative = conservative;
     _shadow.clear();
+    info = null;
     _traffic.add(TrafficEntry(TrafficDir.info, 'Initialising adapter…'));
 
     _initialHandshake = true;
@@ -433,8 +452,18 @@ class ElmSession {
     }
     headers = true;
     spacesOff = !conservative && !rejectedCommands.contains('ATS0');
-    _spCode = (forceProtocol ?? ObdProtocol.auto).code;
-    await _setting('ATSP$_spCode');
+    _selectedProtocol = forceProtocol ?? ObdProtocol.auto;
+    protocol = _selectedProtocol;
+    if (_selectedProtocol.terminalOnly) {
+      for (final command in _selectedProtocol.busSetup) {
+        await _requireBusSetting(command, (cmd) => send(cmd));
+      }
+    } else {
+      final command = 'ATSP${_selectedProtocol.code}';
+      if (!await _setting(command) && _selectedProtocol != ObdProtocol.auto) {
+        throw _BusSetupException('Adapter rejected ${_selectedProtocol.description} ($command).');
+      }
+    }
     _configured = true;
 
     final version = (await send('ATI', checkErrors: false)).join(' ').trim();
@@ -455,23 +484,37 @@ class ElmSession {
       voltage = null;
     }
 
-    final clone = (version.contains('v1.5') || version.contains('v2.1')) && description.isEmpty;
+    final clone = version.toUpperCase().contains('ELM327') &&
+        (version.contains('v1.5') || version.contains('v2.1')) && description.isEmpty;
     info = AdapterInfo(
       version: version.isEmpty ? z.join(' ') : version,
       description: description,
-      protocol: ObdProtocol.auto,
-      protocolText: '',
+      protocol: protocol,
+      protocolText: protocol.terminalOnly ? protocol.description : '',
       voltage: voltage,
       isClone: clone,
       carConnected: false,
+      terminalOnly: _selectedProtocol.terminalOnly,
     );
 
-    // Trigger the protocol search with a request every car must answer.
+    // Standard OBD-II sessions use Mode 01 to check for a responding ECU.
     final car = await probeCar();
     _log.fine('adapter $version, ${description.isEmpty ? 'no @1' : description}, '
         '${voltage ?? '?'} V, protocol ${info!.protocol.code}/${info!.protocolText}, clone: $clone, '
         'car: ${car ? 'answering' : 'silent'}');
     return info!;
+  }
+
+  Future<void> _requireBusSetting(
+    String command,
+    Future<List<String>> Function(String) run,
+  ) async {
+    try {
+      if ((await run(command)).any((line) => line.toUpperCase() == 'OK')) return;
+    } on ElmException catch (error) {
+      if (error.kind == ElmErrorKind.timeout) rethrow;
+    }
+    throw _BusSetupException('Adapter rejected ${_selectedProtocol.description} ($command).');
   }
 
   static const _carSilentKinds = {
@@ -490,8 +533,9 @@ class ElmSession {
 
   /// Ask the car for Mode 01 PID 00. True (and [protocol] set) when it
   /// answers; false when the adapter is fine but the car is silent (ignition
-  /// off). Throws only when the adapter itself stops answering.
+  /// off). Secondary buses skip the generic OBD-II request.
   Future<bool> probeCar({Duration timeout = const Duration(seconds: 12)}) async {
+    if (_selectedProtocol.terminalOnly) return false;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final response = await send('0100', timeout: timeout);
@@ -541,7 +585,8 @@ class ElmSession {
       return false;
     }
     final up = raw.toUpperCase();
-    var reset = up.contains('LV RESET') || (!c.startsWith('AT') && up.contains('ELM327'));
+    var reset = up.contains('LV RESET') ||
+        (!c.startsWith('AT') && (up.contains('ELM327') || up.contains('ELM329')));
     if (!reset && !_echoStuck) {
       final first = raw.split(RegExp(r'[\r\n]+')).map((l) => l.trim()).firstWhere((l) => l.isNotEmpty, orElse: () => '');
       if (first.toUpperCase().replaceAll(' ', '') == c) {
@@ -567,18 +612,27 @@ class ElmSession {
   Future<void> _reapply() async {
     _resetPending = false;
     _lastReapply = DateTime.now();
-    final sp = protocol == ObdProtocol.auto ? _spCode : protocol.code;
+    final sp = protocol == ObdProtocol.auto ? _selectedProtocol.code : protocol.code;
     final cmds = [
       'ATE0',
       'ATL0',
       _conservative || !spacesOff ? 'ATS1' : 'ATS0',
       'ATH1',
       'ATAL',
-      'ATSP$sp',
+      if (_selectedProtocol.terminalOnly) ...['ATM0', ..._selectedProtocol.busSetup] else 'ATSP$sp',
       for (final k in _shadowed)
         if (_shadow[k] != null) _shadow[k]!,
     ];
     for (final c in cmds) {
+      if (_selectedProtocol.busSetup.contains(c)) {
+        _resetPending = true;
+        await _requireBusSetting(c, (cmd) async {
+          final raw = await _exec(cmd, defaultTimeout);
+          return cleanLines(raw, echo: cmd);
+        });
+        _resetPending = false;
+        continue;
+      }
       if (rejectedCommands.contains(c)) continue;
       try {
         await _exec(c, defaultTimeout);
@@ -603,6 +657,7 @@ class ElmSession {
   /// Send an OBD request (hex string such as "010C" or "0902") and return
   /// the reassembled messages from every responding ECU.
   Future<List<ObdMessage>> request(String hex, {Duration? timeout}) async {
+    if (_selectedProtocol.terminalOnly) return const [];
     final lines = await send(hex, timeout: timeout);
     return parseMessages(lines, protocol: protocol, headers: headers);
   }

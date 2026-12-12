@@ -107,6 +107,7 @@ class VehicleRepository extends ChangeNotifier {
   /// The adapter is up (terminal, self-test work), with or without the car.
   bool get adapterReady => state == ConnState.connected || state == ConnState.waitingForCar;
   bool get waitingForCar => state == ConnState.waitingForCar;
+  bool get terminalBus => info?.terminalOnly ?? false;
 
   /// How often the car is asked again while only the adapter answers.
   static Duration carRetryInterval = const Duration(seconds: 4);
@@ -494,6 +495,7 @@ class VehicleRepository extends ChangeNotifier {
 
   /// Pause polling and give [fn] the adapter to itself.
   Future<T> exclusive<T>(Future<T> Function(ObdClient c) fn) async {
+    if (terminalBus) throw StateError('Use Terminal with this CAN profile.');
     final c = _client;
     if (c == null) throw StateError('Not connected');
     return _held(() => fn(c));
@@ -668,13 +670,15 @@ class VehicleRepository extends ChangeNotifier {
         _lastKind = client.transport.kind;
         voltage = info?.voltage;
         state = ConnState.waitingForCar;
-        status = 'Adapter connected · turn the ignition on';
-        _conn.info('adapter up after $_connSecs s (${info?.version ?? 'unknown version'}), car not answering');
-        _logEvent('adapter up, car not answering');
+        status = terminalBus
+            ? '${adapterInfo.protocolText} · Terminal ready'
+            : 'Adapter connected · turn the ignition on';
+        _conn.info('adapter up after $_connSecs s (${info?.version ?? 'unknown version'}), $status');
+        _logEvent(status);
         _countReconnect(isReconnect);
         notifyListeners();
         client.transport.done.then((_) => _onDropped(gen));
-        unawaited(_waitForCar(gen, client));
+        if (!terminalBus) unawaited(_waitForCar(gen, client));
         return;
       }
       _step('Finding supported sensors…');
@@ -1160,6 +1164,7 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<void> _readIdentity() async {
+    if (terminalBus) return;
     try {
       if (_dongleClient != null) {
         final c = _dongleClient!;
@@ -1192,7 +1197,7 @@ class VehicleRepository extends ChangeNotifier {
   Future<void> refreshIdentity() => _readIdentity();
 
   Future<void> readCodes() async {
-    if (_client == null && _dongleClient == null) return;
+    if (terminalBus || (_client == null && _dongleClient == null)) return;
     busy = true;
     notifyListeners();
     try {
@@ -1223,7 +1228,7 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   Future<bool> clearCodes() async {
-    if (_client == null && _dongleClient == null) return false;
+    if (terminalBus || (_client == null && _dongleClient == null)) return false;
     busy = true;
     notifyListeners();
     try {
