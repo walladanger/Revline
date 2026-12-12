@@ -8,7 +8,7 @@ import '../../../data/models/record_set.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
-import '../../shell.dart' show Section, ShellNav;
+import '../logging/logging_view.dart';
 
 /// "≈ 9 Hz", "slow on this adapter", "run a benchmark", "≈ 9 Hz · demo".
 ///
@@ -47,7 +47,7 @@ Future<void> startRecording(BuildContext context, VehicleRepository v, RecordSet
     savedPids: s.savedPids,
   );
   if (pids.isEmpty) {
-    if (set == RecordSet.saved) ShellNav.of(context).go(Section.settings);
+    if (set == RecordSet.saved) await openLoggingView(context);
     return;
   }
   await v.startLog(pids, s.unitsHelper, system: system ?? s.includeSystemData);

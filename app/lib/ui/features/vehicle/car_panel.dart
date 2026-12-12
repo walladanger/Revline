@@ -8,6 +8,7 @@ import '../../../data/repositories/garage_repository.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
+import '../../core/widgets/pill_tabs.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../shell.dart';
@@ -130,7 +131,12 @@ class _CarPanelState extends State<CarPanel> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _Actions(car: car),
                 const SizedBox(height: 12),
-                _Tabs(labels: const ['Overview', 'Service', 'Codes', 'Details'], index: tab, onTap: (i) => setState(() => tab = i)),
+                PillTabs(
+                  labels: const ['Overview', 'Service', 'Codes', 'Details'],
+                  index: tab,
+                  onTap: (i) => setState(() => tab = i),
+                  keyOf: (i, label) => ValueKey('car-tab-$label'),
+                ),
                 const SizedBox(height: 14),
                 switch (tab) {
                   0 => _Overview(car: car, goTab: (i) => setState(() => tab = i)),
@@ -386,52 +392,6 @@ class _Actions extends StatelessWidget {
 }
 
 /// Four equal tabs in a pill track; always fits a phone.
-class _Tabs extends StatelessWidget {
-  const _Tabs({required this.labels, required this.index, required this.onTap});
-  final List<String> labels;
-  final int index;
-  final ValueChanged<int> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.rev;
-    final r = BorderRadius.circular(t.radius * 0.6 + 2);
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: t.track, borderRadius: r),
-      child: Row(children: [
-        for (var i = 0; i < labels.length; i++)
-          Expanded(
-            child: GestureDetector(
-              key: ValueKey('car-tab-${labels[i]}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onTap(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: i == index ? t.surface : Colors.transparent,
-                  borderRadius: BorderRadius.circular(t.radius * 0.6),
-                  border: i == index && t.borderWidth > 0 ? Border.all(color: t.outline) : null,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(t.label(labels[i]),
-                      style: TextStyle(
-                        color: i == index ? t.text : t.muted,
-                        fontSize: 13,
-                        fontWeight: i == index ? FontWeight.w700 : FontWeight.w500,
-                        letterSpacing: t.upperLabels ? 0.8 : 0,
-                      )),
-                ),
-              ),
-            ),
-          ),
-      ]),
-    );
-  }
-}
-
 // ── Overview ──
 
 class _Overview extends StatelessWidget {

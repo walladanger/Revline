@@ -12,7 +12,7 @@ import 'package:revline/data/services/log/debug_settings.dart';
 import 'package:revline/data/services/storage/data_folder.dart';
 import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/features/debuglog/debug_export_sheet.dart';
-import 'package:revline/ui/features/debuglog/debug_log_view.dart';
+import 'package:revline/ui/features/logging/logging_view.dart';
 import 'package:revline/ui/features/settings/settings_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -77,27 +77,28 @@ void main() {
         ChangeNotifierProvider<DebugLog>.value(value: l),
         Provider<Exporter>.value(value: exporter),
       ],
-      child: MaterialApp(theme: Presets.byId('garage').toTheme(), home: home ?? const DebugLogView()),
+      child: MaterialApp(theme: Presets.byId('garage').toTheme(), home: home ?? const LoggingView(initialTab: 3)),
     ));
     await tester.pumpAndSettle();
     return (l, exporter);
   }
 
-  testWidgets('Settings has a Data section that opens Storage and the Debug log', (tester) async {
+  testWidgets('Settings has a Data section that opens Storage and Data logging & diagnostics', (tester) async {
     await pump(tester, home: const Scaffold(body: SettingsView()));
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('settings:debugLog')),
+      find.byKey(const ValueKey('settings:logging')),
       300,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('/home/u/Documents/Revline'), findsOneWidget);
-    expect(find.text('Basic · view, export or clear'), findsOneWidget);
+    expect(find.text('Debug log Basic · record gauges on screen'), findsOneWidget);
     // Built in the scroll cache isn't on screen (the Behaviour card grew in 0.1.17).
-    await tester.ensureVisible(find.byKey(const ValueKey('settings:debugLog')));
+    await tester.ensureVisible(find.byKey(const ValueKey('settings:logging')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings:debugLog')));
+    await tester.tap(find.byKey(const ValueKey('settings:logging')));
     await tester.pumpAndSettle();
-    expect(find.byType(DebugLogView), findsOneWidget);
+    expect(find.byType(LoggingView), findsOneWidget);
+    expect(find.text('Data logging & diagnostics'), findsOneWidget);
   });
 
   testWidgets('changing the level updates settings, prefs and the logger', (tester) async {

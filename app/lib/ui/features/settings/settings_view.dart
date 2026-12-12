@@ -5,13 +5,14 @@ import 'package:provider/provider.dart';
 import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/services/storage/data_folder.dart';
+import '../../../data/models/record_set.dart';
+import '../logging/logging_view.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../../data/services/frame_stats.dart';
 import '../../../data/services/reminder_service.dart';
-import '../debuglog/debug_log_view.dart';
 import '../packs/packs_view.dart';
 import '../storage/storage_view.dart';
 import 'alarm_settings.dart';
@@ -75,15 +76,6 @@ class SettingsView extends StatelessWidget {
             title: Text('Keep screen on while connected', style: TextStyle(color: t.text)),
             value: s.keepScreenOn,
             onChanged: s.setKeepScreenOn,
-          ),
-          SwitchListTile(
-            title: Text('Stop recording when the engine is off', style: TextStyle(color: t.text)),
-            subtitle: Text(
-                'After 5 minutes with the engine off and not moving, or the car not answering. '
-                'Demo car: after 10 minutes with Revline off screen.',
-                style: TextStyle(color: t.muted)),
-            value: s.autoStopRecording,
-            onChanged: s.setAutoStopRecording,
           ),
           SwitchListTile(
             title: Text('Track odometer from vehicle speed', style: TextStyle(color: t.text)),
@@ -155,6 +147,7 @@ class _DataCard extends StatelessWidget {
     final t = context.rev;
     final folder = context.watch<DataFolder?>();
     final level = context.select<SettingsRepository, DebugLevel>((s) => s.debugLevel);
+    final rec = context.select<SettingsRepository, RecordSet>((s) => s.recordDefault);
     return RevCard(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(children: [
@@ -172,12 +165,12 @@ class _DataCard extends StatelessWidget {
           onTap: folder == null ? null : () => openStorage(context),
         ),
         ListTile(
-          key: const ValueKey('settings:debugLog'),
+          key: const ValueKey('settings:logging'),
           leading: Icon(Icons.receipt_long_outlined, color: t.text),
-          title: Text('Debug log', style: TextStyle(color: t.text)),
-          subtitle: Text('${level.label} · view, export or clear', style: TextStyle(color: t.muted)),
+          title: Text('Data logging & diagnostics', style: TextStyle(color: t.text)),
+          subtitle: Text('Debug log ${level.label} · record ${rec.label.toLowerCase()}', style: TextStyle(color: t.muted)),
           trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
-          onTap: () => openDebugLog(context),
+          onTap: () => openLoggingView(context),
         ),
       ]),
     );

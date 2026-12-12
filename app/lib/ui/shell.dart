@@ -24,6 +24,7 @@ import 'core/widgets/glass_bars.dart';
 import 'core/widgets/surfaces.dart';
 import 'features/connect/connection_details.dart';
 import 'features/drives/share_drive.dart';
+import 'features/logging/logging_view.dart';
 import 'features/record/quality_popup.dart';
 import 'features/record/record_pill.dart';
 import 'features/care/care_view.dart';
@@ -237,7 +238,7 @@ class _ShellState extends State<Shell> {
           low,
           v.lastQualityWorst,
           onStop: () => stopLogAndOffer(context, v),
-          onSettings: () => _go(Section.settings),
+          onSettings: () => openLoggingView(context, tab: 1),
           onMute: () => _warnings.mute(started),
         );
       });

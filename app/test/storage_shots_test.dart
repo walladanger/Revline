@@ -22,7 +22,7 @@ import 'package:revline/data/services/log/debug_log.dart';
 import 'package:revline/data/services/storage/data_folder.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
-import 'package:revline/ui/features/debuglog/debug_log_view.dart';
+import 'package:revline/ui/features/logging/logging_view.dart';
 import 'package:revline/ui/features/storage/first_launch_view.dart';
 import 'package:revline/ui/features/storage/storage_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -204,17 +204,24 @@ void main() {
   });
 
   testWidgets('debug log', (tester) async {
-    await shoot(tester, 'debuglog_page_phone', size: _phone, preset: 'garage', home: const DebugLogView());
-    await shoot(tester, 'debuglog_page_desktop', size: _desktop, preset: 'studioNight', home: const DebugLogView());
-    await shoot(tester, 'debuglog_live_studio', size: _desktop, preset: 'studio', home: const DebugLogView(), before: () async {
+    await shoot(tester, 'debuglog_page_phone', size: _phone, preset: 'garage', home: const LoggingView(initialTab: 3));
+    await shoot(tester, 'debuglog_page_desktop', size: _desktop, preset: 'studioNight', home: const LoggingView(initialTab: 3));
+    await shoot(tester, 'debuglog_live_studio', size: _desktop, preset: 'studio', home: const LoggingView(initialTab: 3), before: () async {
       await tester.tap(find.byKey(const ValueKey('debug:tab:live')));
     });
-    await shoot(tester, 'debuglog_files_phone', size: _phone, preset: 'telemetry', home: const DebugLogView(), before: () async {
+    await shoot(tester, 'debuglog_files_phone', size: _phone, preset: 'telemetry', home: const LoggingView(initialTab: 3), before: () async {
       await tester.tap(find.byKey(const ValueKey('debug:tab:files')));
     });
-    await shoot(tester, 'debuglog_export_phone', size: _phone, preset: 'garage', home: const DebugLogView(), before: () async {
+    await shoot(tester, 'debuglog_export_phone', size: _phone, preset: 'garage', home: const LoggingView(initialTab: 3), before: () async {
       await tester.tap(find.byKey(const ValueKey('debug:export')));
     });
+  });
+
+  testWidgets('data logging & diagnostics (PROD-040.18)', (tester) async {
+    for (final (i, name) in [(0, 'recording'), (1, 'quality'), (2, 'benchmark')]) {
+      await shoot(tester, 'logging_${name}_phone', size: _phone, preset: 'studioNight', home: LoggingView(initialTab: i));
+    }
+    await shoot(tester, 'logging_recording_desktop', size: _desktop, preset: 'garage', home: const LoggingView());
   });
 
   testWidgets('sidebar mark is the Flutter logo for now', (tester) async {
