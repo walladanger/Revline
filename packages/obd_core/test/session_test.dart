@@ -218,4 +218,66 @@ void main() {
     expect(startFromFileName('${sessionBaseName(t)}$sessionExtension'), t);
     expect(startFromFileName('drive.revline'), isNull);
   });
+
+  group('format 2 (PROD-040.18)', () {
+    String fmt2() {
+      final lines = <String>[];
+      final w = SessionWriter(
+        lines.add,
+        SessionHeader(
+          started: DateTime(2026, 12, 12, 9),
+          channels: [SessionChannel.forPid(pidById[0x0C]!), SessionChannel.forPid(pidById[0x10]!)],
+          staleAfterMs: 2000,
+          system: true,
+        ),
+      );
+      w.sample(0.0, [800, 3.1]);
+      w.sample(0.5, [810, null], quality: [CellQuality.fresh, CellQuality.stale]);
+      w.traffic(1.0, '>', '010C');
+      w.traffic(1.03, '<', '41 0C 1A F8', ms: 30);
+      w.end(2.0, const QualitySummary(fresh: .75, lowSpells: 1, lowSeconds: 1.0, worst: '0x10'));
+      return lines.join('\n');
+    }
+
+    test('format 2 round trip keeps quality, traffic and summary', () {
+      final d = DriveSession.parse(fmt2());
+      expect(d.header.format, 2);
+      expect(d.quality![1][1], CellQuality.stale);
+      expect(d.quality![0][1], CellQuality.fresh);
+      expect(d.quality![1][0], CellQuality.fresh);
+      expect(d.traffic.length, 2);
+      expect(d.traffic[0].dir, '>');
+      expect(d.traffic[0].text, '010C');
+      expect(d.traffic[1].ms, 30);
+      expect(d.qualitySummary!.lowSpells, 1);
+      expect(d.qualitySummary!.worst, '0x10');
+      expect(d.system, isTrue);
+      expect(d.header.staleAfterMs, 2000);
+    });
+
+    test('all-fresh samples write no q key', () {
+      final first = fmt2().split('\n')[1];
+      expect(first, isNot(contains('"q"')));
+      expect(fmt2().split('\n')[2], contains('"q":[0,1]'));
+    });
+
+    test('format 1 file still parses with no quality', () {
+      final d = DriveSession.parse(_record());
+      expect(d.quality, isNull);
+      expect(d.traffic, isEmpty);
+      expect(d.qualitySummary, isNull);
+      expect(d.system, isFalse);
+    });
+
+    test('scan reads the quality summary from the end line', () {
+      expect(SessionSummary.scan(fmt2()).quality!.fresh, .75);
+      expect(SessionSummary.scan(_record()).quality, isNull);
+    });
+
+    test('cell quality codes and csv names', () {
+      expect([for (final q in CellQuality.values) q.code], [0, 1, 2, 3]);
+      expect([for (final q in CellQuality.values) q.csv], ['fresh', 'stale', 'timeout', 'nodata']);
+      expect(CellQuality.fromCode(2), CellQuality.timeout);
+    });
+  });
 }

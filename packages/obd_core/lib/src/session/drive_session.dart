@@ -25,7 +25,65 @@ import '../pids/pid_table.dart';
 import '../uds/module_scan.dart';
 import '../vehicle/vin.dart';
 
-const sessionFormat = 1;
+const sessionFormat = 2;
+
+/// How trustworthy one recorded value is (format 2, `"q"` codes).
+enum CellQuality {
+  fresh,
+  stale,
+  timeout,
+  noData;
+
+  int get code => index;
+
+  /// The word written in the CSV quality column.
+  String get csv => this == noData ? 'nodata' : name;
+
+  static CellQuality fromCode(int c) => c >= 0 && c < values.length ? values[c] : fresh;
+}
+
+/// Quality of a whole drive, written in the end line (format 2).
+class QualitySummary {
+  const QualitySummary({required this.fresh, required this.lowSpells, required this.lowSeconds, this.worst});
+
+  /// Share of recorded cells that were fresh, 0..1.
+  final double fresh;
+  final int lowSpells;
+  final double lowSeconds;
+
+  /// Channel key with the most cells that weren't fresh.
+  final String? worst;
+
+  Map<String, Object?> toJson() => {
+        'fresh': _round(fresh, 4),
+        'lowSpells': lowSpells,
+        'lowSeconds': _round(lowSeconds, 1),
+        if (worst != null) 'worst': worst,
+      };
+
+  static QualitySummary? fromJson(Object? j) {
+    if (j is! Map) return null;
+    return QualitySummary(
+      fresh: (j['fresh'] as num?)?.toDouble() ?? 1,
+      lowSpells: (j['lowSpells'] as num?)?.toInt() ?? 0,
+      lowSeconds: (j['lowSeconds'] as num?)?.toDouble() ?? 0,
+      worst: j['worst'] as String?,
+    );
+  }
+}
+
+/// One adapter message recorded with a System data drive.
+class SessionTraffic {
+  const SessionTraffic(this.s, this.dir, this.text, {this.ms});
+  final double s;
+
+  /// `>` sent, `<` received, `!` adapter note or error.
+  final String dir;
+  final String text;
+
+  /// Reply time for a received line.
+  final int? ms;
+}
 const sessionExtension = '.revline';
 
 /// Key of the adapter-voltage channel (not a PID).
@@ -151,6 +209,8 @@ class SessionHeader {
     this.adapter = const SessionAdapter(),
     this.demo = false,
     this.format = sessionFormat,
+    this.staleAfterMs,
+    this.system = false,
   });
 
   final int format;
@@ -166,6 +226,12 @@ class SessionHeader {
   final bool demo;
   final List<SessionChannel> channels;
 
+  /// Age past which a value counted as stale (format 2).
+  final int? staleAfterMs;
+
+  /// Recorded with System data (adapter traffic and link stats).
+  final bool system;
+
   Map<String, Object?> toJson() => {
         'revline': 'session',
         'format': format,
@@ -177,6 +243,8 @@ class SessionHeader {
         'demo': demo,
         'units': 'metric',
         'channels': [for (final c in channels) c.toJson()],
+        if (staleAfterMs != null) 'staleAfterMs': staleAfterMs,
+        if (system) 'system': true,
       };
 
   factory SessionHeader.fromJson(Map<String, dynamic> j) {
@@ -190,6 +258,8 @@ class SessionHeader {
       adapter: SessionAdapter.fromJson(j['adapter'] as Map<String, dynamic>?),
       demo: j['demo'] as bool? ?? false,
       channels: [for (final c in (j['channels'] as List? ?? const [])) SessionChannel.fromJson(c as Map<String, dynamic>)],
+      staleAfterMs: (j['staleAfterMs'] as num?)?.toInt(),
+      system: j['system'] == true,
     );
   }
 }
@@ -365,7 +435,8 @@ class SessionWriter {
   List<SessionChannel> get channels => header.channels;
 
   /// One sample; [values] lines up with [channels] (null = not read this cycle).
-  void sample(double s, List<double?> values) {
+  /// [quality] marks each value; written only when one isn't fresh.
+  void sample(double s, List<double?> values, {List<CellQuality>? quality}) {
     if (_ended) return;
     final v = <Object?>[
       for (var i = 0; i < channels.length; i++)
@@ -373,7 +444,16 @@ class SessionWriter {
     ];
     _last = s;
     rows++;
-    _out('{"s":${_round(s, 3)},"v":${jsonEncode(v)}}');
+    final q = quality != null && quality.any((c) => c != CellQuality.fresh)
+        ? ',"q":${jsonEncode([for (var i = 0; i < channels.length; i++) i < quality.length ? quality[i].code : 0])}'
+        : '';
+    _out('{"s":${_round(s, 3)},"v":${jsonEncode(v)}$q}');
+  }
+
+  /// One adapter message (System data drives).
+  void traffic(double s, String dir, String text, {int? ms}) {
+    if (_ended) return;
+    _out(jsonEncode({'t': dir, 's': _round(s, 3), 'x': text, if (ms != null) 'ms': ms}));
   }
 
   void event(double s, String text) {
@@ -387,10 +467,10 @@ class SessionWriter {
     _out(jsonEncode({'k': kind, 's': _round(s, 3), ...data}));
   }
 
-  void end([double? s]) {
+  void end([double? s, QualitySummary? quality]) {
     if (_ended) return;
     _ended = true;
-    _out(jsonEncode({'end': true, 's': _round(s ?? _last, 3), 'rows': rows}));
+    _out(jsonEncode({'end': true, 's': _round(s ?? _last, 3), 'rows': rows, if (quality != null) 'quality': quality.toJson()}));
   }
 }
 
@@ -406,9 +486,23 @@ class DriveSession {
     required this.complete,
     this.skippedLines = 0,
     this.endS,
+    this.quality,
+    this.traffic = const [],
+    this.qualitySummary,
   });
 
   final SessionHeader header;
+
+  /// Per channel, one mark per sample; null when the file has no quality marks.
+  final List<List<CellQuality>>? quality;
+
+  /// Adapter traffic of a System data drive.
+  final List<SessionTraffic> traffic;
+
+  /// Saved with the end line (format 2).
+  final QualitySummary? qualitySummary;
+
+  bool get system => header.system;
 
   /// Time stamp of the end record (when recording stopped), if present.
   final double? endS;
@@ -554,6 +648,9 @@ class DriveSession {
     var complete = false;
     double? endS;
     var skipped = 0;
+    List<List<CellQuality>>? quality;
+    final traffic = <SessionTraffic>[];
+    QualitySummary? summary;
     for (var li = 1; li < lines.length; li++) {
       final line = lines[li];
       if (line.isEmpty) continue;
@@ -562,10 +659,24 @@ class DriveSession {
         final s = (j['s'] as num?)?.toDouble() ?? 0;
         if (j['v'] is List) {
           final v = j['v'] as List;
+          final row = times.length;
           times.add(s);
           for (var i = 0; i < n; i++) {
             final x = i < v.length ? v[i] : null;
             cols[i].add(x is num ? x.toDouble() : double.nan);
+          }
+          final q = j['q'];
+          if (q is List) {
+            // Rows before the first mark were all fresh.
+            quality ??= [for (var i = 0; i < n; i++) List<CellQuality>.filled(row, CellQuality.fresh, growable: true)];
+            for (var i = 0; i < n; i++) {
+              final c = i < q.length ? q[i] : 0;
+              quality[i].add(CellQuality.fromCode(c is num ? c.toInt() : 0));
+            }
+          } else if (quality != null) {
+            for (final col in quality) {
+              col.add(CellQuality.fresh);
+            }
           }
         } else if (j['e'] is String) {
           events.add(SessionEvent(s, j['e'] as String));
@@ -577,6 +688,9 @@ class DriveSession {
         } else if (j['end'] == true) {
           complete = true;
           endS = s;
+          summary = QualitySummary.fromJson(j['quality']);
+        } else if (j['t'] is String) {
+          traffic.add(SessionTraffic(s, j['t'] as String, j['x'] as String? ?? '', ms: (j['ms'] as num?)?.toInt()));
         }
       } catch (_) {
         skipped++;
@@ -591,6 +705,9 @@ class DriveSession {
       complete: complete,
       skippedLines: skipped,
       endS: endS,
+      quality: quality,
+      traffic: traffic,
+      qualitySummary: summary,
     );
   }
 
@@ -718,7 +835,11 @@ class SessionSummary {
     required this.source,
     this.adapter = '',
     this.error,
+    this.quality,
   });
+
+  /// Saved quality of the drive (format 2); null for older drives.
+  final QualitySummary? quality;
 
   final DateTime started;
   final double duration;
@@ -786,12 +907,16 @@ class SessionSummary {
     int? codes;
     var complete = false;
     double last = 0;
+    QualitySummary? quality;
     for (var i = 1; i < lines.length; i++) {
       final l = lines[i];
       if (l.startsWith('{"k"') || l.startsWith('{"end"')) {
         try {
           final j = jsonDecode(l) as Map<String, dynamic>;
-          if (j['end'] == true) complete = true;
+          if (j['end'] == true) {
+            complete = true;
+            quality = QualitySummary.fromJson(j['quality']);
+          }
           if (j['k'] == SnapKind.identity) car = car.merge(SessionCar.fromJson(j));
           if (j['k'] == SnapKind.codes) codes = (j['dtcs'] as List? ?? const []).length;
         } catch (_) {}
@@ -816,6 +941,7 @@ class SessionSummary {
       codeCount: codes,
       source: header.source,
       adapter: header.adapter.name,
+      quality: quality,
     );
   }
 
