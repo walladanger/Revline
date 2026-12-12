@@ -23,7 +23,7 @@ import 'core/tokens.dart';
 import 'core/widgets/glass_bars.dart';
 import 'core/widgets/surfaces.dart';
 import 'features/connect/connection_details.dart';
-import 'features/record/rec_pill.dart';
+import 'features/record/record_pill.dart';
 import 'features/care/care_view.dart';
 import 'features/codes/codes_view.dart';
 import 'features/connect/connect_sheet.dart';
@@ -570,7 +570,6 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
             color: _open ? t.accent : t.muted,
           )
         : null;
-    final showRec = v.isConnected || v.logging;
 
     Widget bar;
     if (t.isStudio) {
@@ -583,7 +582,7 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
             padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 12, narrow ? 4 : 16, 6),
             child: Row(
               children: [
-                _StudioRecordPill(v: v),
+                RecordPill(v: v, compact: narrow),
                 const SizedBox(width: 16),
                 Container(
                   width: 8,
@@ -629,7 +628,9 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                   Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
                   const SizedBox(width: 10),
                 ],
-                if (v.voltage != null) ...[
+                // Phone widths: battery voltage lives in the details panel, so the
+                // record pill has room for "Stop · m:ss · low".
+                if (v.voltage != null && !narrow) ...[
                   Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
                   SizedBox(width: narrow ? 2 : 10),
                 ],
@@ -707,12 +708,14 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
                   Text('${v.hz.toStringAsFixed(1)} Hz', style: t.number(12, color: t.muted)),
                   const SizedBox(width: 8),
                 ],
-                if (v.voltage != null) ...[
+                // Phone widths: battery voltage lives in the details panel, so the
+                // record pill has room for "Stop · m:ss · low".
+                if (v.voltage != null && !narrow) ...[
                   Pill(label: '${v.voltage!.toStringAsFixed(1)} V', color: v.voltage! < 11.8 ? t.warn : t.accent),
                   const SizedBox(width: 8),
                 ],
-                if (showRec)
-                  RecPill(v: v, onStart: () => startGaugeLog(context, v), onStop: () => stopLogAndOffer(context, v)),
+                RecordPill(v: v, compact: narrow),
+                if (!narrow) const SizedBox(width: 4),
                 IconButton(
                   tooltip: idle ? 'Connect' : 'Disconnect',
                   onPressed: () => idle ? showConnectSheet(context) : v.disconnect(reason: DisconnectBy.topBar),
@@ -733,13 +736,6 @@ class _HeaderState extends State<_Header> with SingleTickerProviderStateMixin {
       child: KeyedSubtree(key: _barKey, child: bar),
     );
   }
-}
-
-/// Start a CSV log of the gauges on screen (plus RPM), or of every supported sensor.
-void startGaugeLog(BuildContext context, VehicleRepository v, {bool allSensors = false}) {
-  final s = context.read<SettingsRepository>();
-  final ids = allSensors ? {for (final p in pidTable) p.pid} : {0x0C, ...s.slots.map((x) => x.pid)};
-  v.startLog([for (final id in ids) if (v.supported.isEmpty || v.supported.contains(id)) ?pidById[id]], s.unitsHelper);
 }
 
 /// Stop recording and offer the drive: open it (desktop) or share it (phone).
@@ -776,60 +772,6 @@ Future<void> stopLogAndOffer(BuildContext context, VehicleRepository v) async {
       if (csvReal) TextButton(onPressed: () => share(csv), child: const Text('CSV')),
     ]),
   ));
-}
-
-/// efi2000-style split pill: "● Record | ▾". Greyed out until an adapter is connected.
-class _StudioRecordPill extends StatelessWidget {
-  const _StudioRecordPill({required this.v});
-  final VehicleRepository v;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.rev;
-    final enabled = v.isConnected;
-    final rec = v.logging;
-    final fg = !enabled ? t.muted : (rec ? t.danger : t.text);
-    final bg = rec ? t.danger.withValues(alpha: 0.10) : t.surfaceHigh;
-    final shape = const StadiumBorder();
-    // Same slow red glow as the REC pill while recording.
-    return RecGlow(
-      on: rec,
-      child: Material(
-        color: bg,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          InkWell(
-            onTap: !enabled ? null : () => rec ? stopLogAndOffer(context, v) : startGaugeLog(context, v),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
-              child: Row(children: [
-                Icon(Icons.circle, size: 11, color: rec ? t.danger : (enabled ? t.text.withValues(alpha: 0.75) : t.muted)),
-                const SizedBox(width: 8),
-                Text(rec ? 'Stop · ${v.logRows} rows' : 'Record',
-                    style: TextStyle(color: fg, fontWeight: FontWeight.w500, fontSize: 14)),
-              ]),
-            ),
-          ),
-          Container(width: 1, height: 22, color: t.outline),
-          PopupMenuButton<String>(
-            enabled: enabled && !rec,
-            tooltip: 'Recording options',
-            position: PopupMenuPosition.under,
-            onSelected: (k) => startGaugeLog(context, v, allSensors: k == 'all'),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'gauges', child: Text('Record the gauges on screen')),
-              PopupMenuItem(value: 'all', child: Text('Record every supported sensor')),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: fg),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
 }
 
 /// Labelled sidebar with outline icons; the selected row is a pill with an accent

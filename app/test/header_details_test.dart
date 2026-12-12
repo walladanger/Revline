@@ -15,7 +15,7 @@ import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/core/units.dart';
 import 'package:revline/ui/features/connect/connect_sheet.dart';
 import 'package:revline/ui/features/connect/connection_details.dart';
-import 'package:revline/ui/features/record/rec_pill.dart';
+import 'package:revline/ui/features/record/record_pill.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _waitConnected(VehicleRepository v) async {
@@ -318,16 +318,16 @@ void main() {
       await done(tester, v);
     });
 
-    testWidgets('REC pill: start, running time with a glow, stop', (tester) async {
+    testWidgets('record pill: start, running time with a glow, stop', (tester) async {
       final (_, _, v) = await boot(tester);
       await connectDemo(tester, v);
       final label = find.byKey(const ValueKey('rec-label'));
-      expect(tester.widget<Text>(label).data, 'REC');
+      expect(tester.widget<Text>(label).data, 'Record');
       expect(find.byKey(const ValueKey('rec-glow')), findsNothing);
       await tester.runAsync(() => v.startLog([pidById[0x0C]!], const Units(UnitSystem.metric)));
       await tester.pump(const Duration(milliseconds: 300));
       expect(v.logging, isTrue);
-      expect(tester.widget<Text>(label).data, '0:00');
+      expect(tester.widget<Text>(label).data, 'Stop · 0:00');
       expect(find.byKey(const ValueKey('rec-glow')), findsOneWidget);
       // The glow pulses: its shadow changes between frames.
       BoxShadow shadow() => (tester.widget<DecoratedBox>(find.byKey(const ValueKey('rec-glow'))).decoration as ShapeDecoration).shadows!.single;
@@ -336,15 +336,15 @@ void main() {
       expect(shadow().blurRadius, isNot(a.blurRadius));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2100)));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(tester.widget<Text>(label).data, '0:02');
+      expect(tester.widget<Text>(label).data, 'Stop · 0:02');
       await tester.runAsync(() => v.stopLog());
       await tester.pump(const Duration(milliseconds: 300));
-      expect(tester.widget<Text>(label).data, 'REC');
+      expect(tester.widget<Text>(label).data, 'Record');
       expect(find.byKey(const ValueKey('rec-glow')), findsNothing);
       await done(tester, v);
     });
 
-    testWidgets('tapping REC starts a recording', (tester) async {
+    testWidgets('tapping Record starts a recording', (tester) async {
       final (_, _, v) = await boot(tester);
       await connectDemo(tester, v);
       await tester.tap(find.byKey(const ValueKey('rec-pill')));

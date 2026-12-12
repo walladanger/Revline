@@ -19,7 +19,7 @@ import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/core/units.dart';
-import 'package:revline/ui/features/record/rec_pill.dart';
+import 'package:revline/ui/features/record/record_pill.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'shot_fonts.dart';
@@ -160,6 +160,25 @@ void main() {
     await settle(tester);
     await shot(tester, 'header_phone_open_usb');
     await tester.tap(bar);
+    await settle(tester);
+    await tester.runAsync(() => v.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('phone: Studio Night record menu with a benchmark (PROD-040.18)', (tester) async {
+    final (settings, v) = await boot(tester);
+    settings.setPreset(Presets.studioNight);
+    await connect(tester, v, TransportSpec('Demo car', () => DemoTransport(latency: const Duration(milliseconds: 1))));
+    settings.saveBench(BenchResult(adapterKey: v.currentAdapterKey, at: DateTime.now(), car: '', quick: true, demo: false, steps: const [
+      BenchStep(sensors: 1, hz: 14, meanReplyMs: 0, p95CycleMs: 0, timeouts: 0, noData: 0, perPidMs: {}),
+      BenchStep(sensors: 4, hz: 9, meanReplyMs: 0, p95CycleMs: 0, timeouts: 0, noData: 0, perPidMs: {}),
+      BenchStep(sensors: 16, hz: 2.1, meanReplyMs: 0, p95CycleMs: 0, timeouts: 0, noData: 0, perPidMs: {}),
+    ]));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('rec-menu')));
+    await settle(tester);
+    await shot(tester, 'record_menu_phone_studio_night');
+    await tester.tapAt(const Offset(5, 880));
     await settle(tester);
     await tester.runAsync(() => v.disconnect());
     await tester.pump(const Duration(seconds: 1));
