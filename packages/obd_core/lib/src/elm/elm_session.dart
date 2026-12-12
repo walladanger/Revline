@@ -122,6 +122,13 @@ class ElmSession {
   StreamSubscription<Uint8List>? _sub;
   final _rx = StringBuffer();
   Completer<String>? _waiting;
+  Completer<bool>? _promptBoundary;
+  Future<void>? _recovery;
+  bool _linkUnusable = false;
+  bool _closedAfterLostPrompt = false;
+
+  bool get closedAfterLostPrompt => _closedAfterLostPrompt;
+  bool _initialHandshake = false;
   Future<void> _chain = Future.value();
 
   // Inactivity timer for the command in flight.
@@ -163,9 +170,11 @@ class ElmSession {
   void attach() {
     _sub ??= transport.incoming.listen(_onBytes, onError: (Object e) {
       _traffic.add(TrafficEntry(TrafficDir.error, '$e'));
-      _waiting?.completeError(e);
+      final waiting = _waiting;
+      if (waiting != null && !waiting.isCompleted) waiting.completeError(e);
     });
     transport.done.then((_) {
+      _finishPrompt(false);
       final w = _waiting;
       if (w != null && !w.isCompleted) {
         w.completeError(ElmException(ElmErrorKind.timeout, '', 'link closed'));
@@ -177,6 +186,7 @@ class ElmSession {
     final w = _waiting;
     for (final b in bytes) {
       if (b == 0x3E /* > */) {
+        _finishPrompt(true);
         final text = _rx.toString();
         _rx.clear();
         if (w != null && !w.isCompleted) w.complete(text);
@@ -190,6 +200,27 @@ class ElmSession {
         if (searchingTimeout > _idle) _idle = searchingTimeout;
       }
       _armIdle(w);
+    }
+  }
+
+  void _finishPrompt(bool arrived) {
+    final boundary = _promptBoundary;
+    if (boundary != null && !boundary.isCompleted) boundary.complete(arrived);
+  }
+
+  Future<void> _recoverPrompt(Completer<bool> boundary) async {
+    final arrived = await boundary.future.timeout(const Duration(seconds: 1), onTimeout: () => false);
+    if (identical(_promptBoundary, boundary)) _promptBoundary = null;
+    _rx.clear();
+    if (arrived) return;
+    _linkUnusable = true;
+    if (transport.isConnected) {
+      _closedAfterLostPrompt = true;
+      try {
+        await transport.disconnect();
+      } catch (error) {
+        _log.warning('closing desynchronised adapter failed: $error');
+      }
     }
   }
 
@@ -243,11 +274,17 @@ class ElmSession {
   }
 
   Future<String> _exec(String cmd, Duration timeout, {bool manual = false}) async {
-    if (!transport.isConnected) {
+    final recovery = _recovery;
+    if (recovery != null) {
+      await recovery;
+      _recovery = null;
+    }
+    if (_linkUnusable || !transport.isConnected) {
       throw ElmException(ElmErrorKind.timeout, cmd, 'not connected');
     }
     _rx.clear();
     final w = _waiting = Completer<String>();
+    final boundary = _promptBoundary = Completer<bool>();
     // If the link drops later, attach() fails this waiter. Nobody may be
     // listening by then (the write failed, or we timed out), and that must
     // not surface as an unhandled error.
@@ -263,6 +300,7 @@ class ElmSession {
       // Cable pulled / port gone: report it like a dead link so the
       // repository's reconnect logic takes over.
       if (identical(_waiting, w)) _waiting = null;
+      _recovery = _recoverPrompt(boundary);
       consecutiveTimeouts++;
       _log.warning('write failed on $cmd: $e');
       _traffic.add(TrafficEntry(TrafficDir.error, 'write failed: $e', manual: manual));
@@ -284,6 +322,7 @@ class ElmSession {
       if (shown.isNotEmpty) _traffic.add(TrafficEntry(TrafficDir.rx, shown, manual: manual));
       return text;
     } on TimeoutException {
+      if (!_initialHandshake) _recovery = _recoverPrompt(boundary);
       consecutiveTimeouts++;
       _log.fine('timeout after ${sw.elapsedMilliseconds} ms (idle ${_idle.inMilliseconds} ms) on $cmd');
       _traffic.add(TrafficEntry(TrafficDir.error, 'timeout: $cmd', manual: manual));
@@ -293,6 +332,7 @@ class ElmSession {
       _idleTimer?.cancel();
       _idleTimer = null;
       if (identical(_waiting, w)) _waiting = null;
+      if (_recovery == null && identical(_promptBoundary, boundary)) _promptBoundary = null;
     }
   }
 
@@ -400,7 +440,13 @@ class ElmSession {
     info = null;
     _traffic.add(TrafficEntry(TrafficDir.info, 'Initialising adapter…'));
 
-    final z = await _handshake();
+    _initialHandshake = true;
+    final List<String> z;
+    try {
+      z = await _handshake();
+    } finally {
+      _initialHandshake = false;
+    }
     for (final c in _settings(conservative: conservative)) {
       await _setting(c);
     }
@@ -625,6 +671,8 @@ class ElmSession {
   }
 
   Future<void> dispose() async {
+    _linkUnusable = true;
+    _finishPrompt(false);
     await _sub?.cancel();
     _sub = null;
     _idleTimer?.cancel();

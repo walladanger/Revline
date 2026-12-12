@@ -24,14 +24,24 @@ The README's visible checklist is a short mirror of this section, not a second s
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
+- [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
 - [ ] PROD-040.1 — Brand-agnostic UDS module scan (no per-make address table) — REVIEW
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
 - [ ] PROD-040.5 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
+- [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
+- [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
+- [ ] PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
+- [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
+- [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
@@ -125,6 +135,61 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - [ ] Verify positive, negative, boundary and regression behavior; update user-facing docs and compatibility notes.
 - [ ] Independently review each child, resolve findings and integrate through PR.
 - Evidence: linked child PRs, test results and requirement coverage. Acceptance: every required child integrated and verified; no placeholder feature implementation.
+
+### PROD-030.1 — Recover ELM prompt after timeout
+- Owner: Codex · Status: REVIEW
+- Acceptance and dependencies: ELM session and handshake tests. Reproduce late RPM reply reaching speed request; wait one second for prompt or close link. Preserve initial reset retry. Verify split reply, queued requests, missing prompt and disconnect.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): Red-first: a late RPM reply reached the queued speed request. The corrected test proves the queued request receives its own reply and a missing prompt closes the link. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
+
+### PROD-030.2 — Validate complete ISO-TP responses
+- Owner: Codex · Status: REVIEW
+- Acceptance and dependencies: ELM response parser and handshake tests. Reject incomplete or out-of-order payloads by ECU and validate numbered CAN responses. Preserve valid peers, raw traffic and legacy framing.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): Red-first: both headered and numbered headerless regressions emitted invalid data. Both pass after the fix. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
+
+### PROD-040.10 — Read live KW1281 measuring blocks over KKL
+- Owner: Codex · Status: BLOCKED
+- Acceptance and dependencies: K-line session and module screen. Reopen the selected ECU, verify 030-906-032E, decode group 002 at 1 Hz, release the port. Validate published values in fixtures and match a physical ECU before claiming hardware support.
+- Branch: codex/prod-030-040-diagnostics · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- Checks: dart analyze and dart test in obd_core; flutter analyze and flutter test --exclude-tags shots in app; diff and independent review. Rollback: revert the task commits.
+- Evidence (2026-12-08 UTC): The published values, reopen and wrong-module paths pass with the K-line simulator. An authorized matching ECU and reference-scanner comparison are pending. Windows `dart test` passed 443 and `flutter test --no-pub --exclude-tags shots` passed 227 with 3 skipped. Both analyzers passed. Windows build was blocked by Flutter symlink support.
+- Handover: [draft PR #33](https://github.com/walladanger/Revline/pull/33), tested code revision `b991063`. Independent review remains pending.
+
+
+### PROD-040.11 — Identify one Ford MS-CAN module
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on PR #29 hardware evidence and core fixes. Need a verified module and redacted identity response from an authorized vehicle.
+
+### PROD-040.12 — Identify one GM SW-CAN module
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on PR #29 hardware evidence and core fixes. Need a verified module and redacted identity response from an authorized vehicle.
+
+### PROD-040.13 — Verify legacy Ross-Tech HEX-USB wake-up
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need an exact legacy adapter and Windows driver with authorized KW1281 bench access.
+
+### PROD-040.14 — Verify VasyaDiagnost wake-up
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Depends on assisted wake-up interface and a verified Vasya device/driver pair.
+
+### PROD-040.15 — Pilot read-only BMW and MINI diagnostics
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need one authorized chassis with verified transport and ECU identity, stored fault and live measurement evidence.
+
+### PROD-040.16 — Pilot preOBD custom telemetry
+- Owner: unassigned · Status: BLOCKED
+- Acceptance and dependencies: Need an exact board and firmware with verified encodings and reuse permission if importing upstream material.
+
+### PROD-010.1 — Track remaining diagnostic research opportunities
+- Owner: unassigned · Status: BACKLOG
+- Acceptance and dependencies: MIB2 read-only inventory, ODIS/VCP dataset rights and use case, offline replay, and driver-ID trip-level validation.
 
 ### PROD-040.1 — Brand-agnostic UDS module scan
 - Parent / requirement / issue: PROD-040; "any dongle or cable, like Car Scanner" (README promise, `REVLINE_JustWorks_Plan.md`); `docs/SPEC.md` P2 multi-module scan.
@@ -357,3 +422,5 @@ This is a mandatory operating policy, not a CI enforcement mechanism by itself. 
 ## 9. Installation record
 
 - 2026-12-06 — Initial documentation-only production standard and README roadmap introduced. Existing application tasks have not been audited or marked done. Application code and CI configuration are unchanged. Installation PR is the evidence for publication; production baseline audit is the first ready task.
+
+2026-12-08 UTC | PROD-040.10 | CI app analysis rejected the module card due to four non-UTF-8 bytes. Normalized the source to UTF-8 and local Flutter analysis passed. Tracking the retry in PR #33.

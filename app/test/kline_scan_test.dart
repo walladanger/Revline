@@ -43,6 +43,40 @@ void main() {
     expect(v.scanningModules, isFalse);
   });
 
+  test('live measurements reopen the scanned ECU and release the port', () async {
+    final clock = VirtualKLineClock();
+    KLineSimLink cable(String part) => KLineSimLink(clock, [
+      Kw1281SimModule(1, identText: '$part  Engine', groups: const {
+        2: [1, 200, 0, 33, 133, 133, 15, 41, 0, 18, 250, 90],
+      }),
+    ]);
+    final scan = cable('030906032E');
+    var live = cable('030906032E');
+    final v = VehicleRepository();
+    await v.scanModulesKLine(scan, clock: clock, reopen: () => live);
+    final module = v.moduleScan!.firstWhere((module) => module.present);
+    expect(v.canReadKLineMeasurements(module), isTrue);
+    final fields = await v.readKLineMeasurements(module, clock: clock).first;
+    expect(fields.map((field) => field.value), [0, 100, 0, 900]);
+    expect(live.isOpen, isFalse);
+
+    live = cable('030906032E');
+    expect(await v.readKLineMeasurements(module, clock: clock).first, hasLength(4));
+    expect(live.isOpen, isFalse);
+
+    live = cable('030906033E');
+    await expectLater(v.readKLineMeasurements(module, clock: clock).first,
+        throwsA(isA<KLineException>()));
+    expect(live.isOpen, isFalse);
+  });
+
+  test('pilot decoder preserves unknown formats and rejects an incomplete group', () {
+    final fields = decodeKw1281PilotGroup([(99, 1, 2), (33, 133, 133), (15, 41, 0), (18, 250, 90)]);
+    expect(fields.first.value, isNull);
+    expect(fields.first.raw, (99, 1, 2));
+    expect(() => decodeKw1281PilotGroup([(1, 200, 0)]), throwsA(isA<KLineException>()));
+  });
+
   testWidgets('the module card shows the K-line address and speed, not CAN ids', (tester) async {
     final prefs = await SharedPreferences.getInstance();
     final v = VehicleRepository()
