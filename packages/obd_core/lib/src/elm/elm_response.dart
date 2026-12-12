@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
+import '../log/rev_log.dart';
 import 'protocols.dart';
+
+final _log = RevLog.of('elm');
 
 /// Status/error strings an ELM327 (or STN11xx/clone) can return instead of data.
 /// Order matters: longer phrases first so `contains` matches the most specific.
@@ -192,6 +195,17 @@ List<ObdMessage> _reassembleIsoTp(List<ObdFrame> frames) {
       case 2: // consecutive frame
         final buf = pending[f.ecu];
         if (buf == null) continue;
+        // Sequence numbers run 1..F then wrap to 0. A gap, repeat or reorder
+        // means a frame was lost; stitching the rest together would hand the
+        // caller corrupt data, so the whole message from this ECU is dropped.
+        final seq = f.data[0] & 0x0F;
+        if (seq != buf.nextSeq) {
+          _log.warning('ISO-TP from ${f.ecu}: expected sequence ${buf.nextSeq}, got $seq; '
+              'dropping ${buf.length}-byte message');
+          pending.remove(f.ecu);
+          continue;
+        }
+        buf.nextSeq = (buf.nextSeq + 1) & 0x0F;
         buf.bytes.addAll(f.data.sublist(1));
         if (buf.bytes.length >= buf.length) {
           out.add(ObdMessage(f.ecu, Uint8List.fromList(buf.bytes.sublist(0, buf.length))));
@@ -212,18 +226,33 @@ class _IsoTpBuf {
   _IsoTpBuf(this.length);
   final int length;
   final bytes = <int>[];
+
+  /// Sequence number the next consecutive frame must carry.
+  int nextSeq = 1;
 }
 
 List<ObdMessage> _parseHeaderless(List<String> lines, ObdProtocol protocol) {
   final out = <ObdMessage>[];
   List<int>? multi;
   int? multiLen;
+  var nextSeg = 0;
+  var segBroken = false;
   for (final raw in lines) {
     final line = raw.toUpperCase().trim();
     final seg = RegExp(r'^([0-9A-F]):\s*(.*)$').firstMatch(line);
     if (seg != null) {
       final hex = seg.group(2)!.replaceAll(RegExp(r'\s+'), '');
       if (!_isHex(hex) || hex.length.isOdd) continue;
+      // Segment indexes run 0..F and wrap. A gap or repeat means a frame was
+      // lost, so the reassembled message would be corrupt: drop it.
+      final index = int.parse(seg.group(1)!, radix: 16);
+      if (index != nextSeg) {
+        if (!segBroken) {
+          _log.warning('multi-frame reply: expected segment $nextSeg, got $index; dropping message');
+        }
+        segBroken = true;
+      }
+      nextSeg = (index + 1) & 0x0F;
       (multi ??= <int>[]).addAll(_hexToBytes(hex));
       continue;
     }
@@ -234,12 +263,14 @@ List<ObdMessage> _parseHeaderless(List<String> lines, ObdProtocol protocol) {
       // CAN auto-format length line, e.g. "014" = 20 bytes follow.
       multiLen = int.parse(hex, radix: 16);
       multi = <int>[];
+      nextSeg = 0;
+      segBroken = false;
       continue;
     }
     if (hex.length.isOdd) continue;
     out.add(ObdMessage('ECU', _hexToBytes(hex)));
   }
-  if (multi != null && multi.isNotEmpty) {
+  if (multi != null && multi.isNotEmpty && !segBroken) {
     final data = multiLen != null && multi.length > multiLen ? multi.sublist(0, multiLen) : multi;
     out.add(ObdMessage('ECU', Uint8List.fromList(data)));
   }
