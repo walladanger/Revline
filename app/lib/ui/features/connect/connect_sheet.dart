@@ -53,6 +53,7 @@ class ConnectSheet extends StatefulWidget {
 class _ConnectSheetState extends State<ConnectSheet> {
   _Tab tab = _Tab.demo;
   ObdProtocol? force;
+  bool _protocolEdited = false;
   int? baud; // null = detect
   bool showOptions = false;
   SharedPreferences? _prefs;
@@ -207,7 +208,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
   }
 
   Future<void> _goLast() async {
-    final (spec, problem) = await resolveLastAdapter(context.read<VehicleRepository>(), force: force);
+    final (spec, problem) = await resolveLastAdapter(context.read<VehicleRepository>(), force: _protocolEdited ? force ?? ObdProtocol.auto : null);
     if (!mounted) return;
     if (spec == null) {
       setState(() => _err = problem);
@@ -349,7 +350,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
                 isExpanded: true,
                 decoration: const InputDecoration(
                     labelText: 'Protocol',
-                    helperText: 'Detect finds the nine OBD-II car protocols (1–9). USER1 / USER2 have to be picked.',
+                    helperText: 'MS-CAN and GMLAN require compatible hardware and use the Terminal.',
                     helperMaxLines: 2),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Detect')),
@@ -357,7 +358,10 @@ class _ConnectSheetState extends State<ConnectSheet> {
                     DropdownMenuItem(
                         value: p, child: Text(protocolMenuLabel(p), overflow: TextOverflow.ellipsis)),
                 ],
-                onChanged: (v) => setState(() => force = v),
+                onChanged: (v) => setState(() {
+                  force = v;
+                  _protocolEdited = true;
+                }),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<int?>(
@@ -665,6 +669,7 @@ class _DeviceTile extends StatelessWidget {
 /// Label for a protocol in the connect sheet's Protocol menu. J1939 can be
 /// chosen (the adapter supports it) but Revline does not read trucks yet.
 String protocolMenuLabel(ObdProtocol p) =>
+    p.code.length > 1 ? p.description :
     p == ObdProtocol.j1939 ? '${p.code} · SAE J1939 trucks (not supported yet)' : '${p.code} · ${p.description}';
 
 

@@ -34,6 +34,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.2 — Pack-driven brand UDS profile (modules, DTC chain, ident/live DIDs) — REVIEW
 - [ ] PROD-040.3 — Mode 06 (CAN + K-line) and Mode 05 read-only support — REVIEW
 - [ ] PROD-040.4 — K-line scan tries ISO 14230-2 fast init before the 5-baud wake — REVIEW
+- [ ] PROD-040.5 — Add Ford MS-CAN, GM SW-CAN and ELM329 protocol support — BLOCKED (Codex, hardware verification)
 - [ ] PROD-040.10 — Read live KW1281 measuring blocks over KKL — BLOCKED (Codex)
 - [ ] PROD-040.11 — Identify one Ford MS-CAN module — BLOCKED (unassigned)
 - [ ] PROD-040.12 — Identify one GM SW-CAN module — BLOCKED (unassigned)
@@ -297,6 +298,19 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: a cable that cannot hold a 25 ms break (some USB-serial bridges) will fail fast init and fall back to 5-baud, costing ~0.5 s per address. Rollback: pass `fastInit: false`, or revert the scan call.
 - Blockers / open defects: bit-banged break timing over USB-serial is probabilistic on real hardware; retries are not implemented.
 - Handover: next action — real-cable timing check, then the monitor/scan UI wiring.
+
+### PROD-040.5 — Ford MS-CAN, GM SW-CAN and ELM329 protocol support
+- Owner: Codex · Status: BLOCKED · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
+- Branch: codex/can-adapter-support · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
+- ID note (2026-12-11): renumbered from PROD-040.1, which main assigned to the brand-agnostic UDS scan when PR #32 merged. Both records are kept.
+- Scope: explicit adapter configuration for Ford 125 kbit/s MS-CAN and GM 33.3 kbit/s single-wire GMLAN, standard HS-CAN regression checks, and ELM329 user protocol selection. Manufacturer module maps are a separate deliverable.
+- Current behavior: the protocol picker exposes standard OBD-II and ELM327 user slots only.
+- Acceptance: verify ordered configuration and reset recovery, reject unsupported commands, keep secondary-bus sessions usable in Terminal without Mode 01 traffic, and preserve standard automatic OBD-II behavior. Verify on representative hardware before declaring compatibility.
+- Code paths: obd_core ELM session and protocol model, app connection picker and vehicle repository.
+- Checks: dart test and dart analyze in packages/obd_core, Flutter analysis and tests in app, then hardware checks and independent review.
+- Rollback: revert the feature branch changes. No vehicle or adapter firmware updates.
+- Evidence (2026-12-08 UTC, Windows, code revision `6ac2b91`): `dart analyze` and `flutter analyze --no-pub` passed. `dart test` passed 448 tests. `flutter test --no-pub --exclude-tags shots` passed 226 tests with 3 skipped. `git diff --check` passed. `flutter build windows --no-pub` stopped because Flutter requires symlink support.
+- Handover: [draft PR #29](https://github.com/walladanger/Revline/pull/29). Bench or vehicle checks for both secondary buses and representative ELM327/ELM329 hardware, plus independent review, remain pending.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG

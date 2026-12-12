@@ -44,10 +44,13 @@ Future<AdapterReport> runAdapterSelfTest(ElmSession session, {required Set<int> 
   if (isStn) {
     chip = 'STN (OBDLink-class)';
     checks.add(AdapterCheck('Chip', CheckResult.pass, '$sti — professional STN chip'));
+  } else if (ati.toUpperCase().contains('ELM329')) {
+    chip = 'ELM329';
+    checks.add(AdapterCheck('Chip', CheckResult.pass, ati));
   } else if (cloneVersion && noDesc) {
     chip = 'ELM327 clone';
     checks.add(AdapterCheck('Chip', CheckResult.warn,
-        '$ati with no device description. Versions 1.5 and 2.1 were never released by ELM Electronics, so this is a clone.'));
+        '$ati with no device description. The missing device description suggests clone firmware.'));
   } else {
     chip = 'ELM327 (genuine-like)';
     checks.add(AdapterCheck('Chip', CheckResult.pass, '${ati.isEmpty ? 'Unknown' : ati}${noDesc ? '' : ' — $desc'}'));
