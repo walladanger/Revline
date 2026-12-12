@@ -325,6 +325,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: none known.
 - Handover: next action — owner review; hardware check on a car with more than one emissions ECU.
 - Merge checkpoint (2026-12-12 UTC): reconciled with main `54ffb31`; main's rejection of incomplete CAN messages is retained. Targeted `dart test test/isotp_sequence_test.dart test/read_pid_all_test.dart test/handshake_test.dart`, `dart analyze`, and app `flutter analyze` could not run (SDKs unavailable, exit 127); CI and independent review remain pending.
+- Verification of merge head `4550880` (2026-12-12 UTC, Linux, Flutter 3.50.1 / Dart 3.14.0): `dart test` in `packages/obd_core` → 518 passing; `dart analyze` clean; app `flutter analyze` clean; `flutter test --exclude-tags shots` → 230 passing, 1 skipped. Independent review and hardware checks remain pending.
 
 ### PROD-040.5 — Ford MS-CAN, GM SW-CAN and ELM329 protocol support
 - Owner: Codex · Status: BLOCKED · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
