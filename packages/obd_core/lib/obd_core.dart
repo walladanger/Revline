@@ -44,6 +44,7 @@ export 'src/uds/brand_pack.dart';
 export 'src/uds/generic_scan.dart';
 export 'src/uds/module_scan.dart';
 export 'src/uds/service_function.dart';
+export 'src/adapters/adapter_compatibility.dart';
 export 'src/uds/uds_services.dart';
 export 'src/vehicle/vin.dart';
 export 'package:logging/logging.dart' show Level, Logger, LogRecord;

@@ -87,16 +87,19 @@ const pidTable = <PidDef>[
       short: 'MAF', max: 300, decimals: 1, category: PidCategory.air),
   PidDef(0x11, 'Throttle position', '%', 1, _pct,
       short: 'Throttle', decimals: 1, category: PidCategory.engine),
-  PidDef(0x12, 'Commanded secondary air status', '', 1, _a,
-      short: 'Secondary air', max: 255, category: PidCategory.emissions),
-  PidDef(0x13, 'Oxygen sensors present', '', 1, _a,
-      short: 'O2 sensors', max: 255, category: PidCategory.emissions),
+  /// Commanded secondary air status: one of the four J1979 values (1 upstream,
+  /// 2 downstream of the catalyst, 4 atmosphere/off, 8 pump on for diagnostics).
+  /// Use [secondaryAirText] for the label.
+  PidDef(0x12, 'Commanded secondary air status', '', 1, _secondaryAir,
+      short: 'Sec. air', category: PidCategory.emissions),
+  /// Oxygen sensors present, two banks: A0-A3 = bank 1 sensors 1-4,
+  /// A4-A7 = bank 2 sensors 1-4. Use [o2PresentText] for the label.
+  PidDef(0x13, 'Oxygen sensors present (2 banks)', '', 1, _o2Present,
+      short: 'O2 present', category: PidCategory.emissions),
   PidDef(0x14, 'O2 sensor B1S1 voltage', 'V', 2, _o2v,
       short: 'O2 B1S1', max: 1.275, decimals: 3, category: PidCategory.emissions),
   PidDef(0x15, 'O2 sensor B1S2 voltage', 'V', 2, _o2v,
       short: 'O2 B1S2', max: 1.275, decimals: 3, category: PidCategory.emissions),
-  PidDef(0x16, 'O2 sensor B1S3 voltage', 'V', 2, _o2v,
-      short: 'O2 B1S3', max: 1.275, decimals: 3, category: PidCategory.emissions),
   PidDef(0x17, 'O2 sensor B1S4 voltage', 'V', 2, _o2v,
       short: 'O2 B1S4', max: 1.275, decimals: 3, category: PidCategory.emissions),
   PidDef(0x18, 'O2 sensor B2S1 voltage', 'V', 2, _o2v,
@@ -107,12 +110,15 @@ const pidTable = <PidDef>[
       short: 'O2 B2S3', max: 1.275, decimals: 3, category: PidCategory.emissions),
   PidDef(0x1B, 'O2 sensor B2S4 voltage', 'V', 2, _o2v,
       short: 'O2 B2S4', max: 1.275, decimals: 3, category: PidCategory.emissions),
-  PidDef(0x1C, 'OBD standards this vehicle conforms to', '', 1, _a,
-      short: 'OBD standard', max: 255, category: PidCategory.status),
+  /// OBD standard the ECU conforms to (J1979 code list). Use
+  /// [obdStandardText] for the label; only the first match is meaningful.
+  PidDef(0x1C, 'OBD standard', '', 1, _obdStandard,
+      short: 'OBD std', category: PidCategory.status),
   PidDef(0x1D, 'Oxygen sensors present (4 banks)', '', 1, _a,
       short: 'O2 sensors', max: 255, category: PidCategory.emissions),
-  PidDef(0x1E, 'Auxiliary input status', '', 1, _a,
-      short: 'Aux input', max: 255, category: PidCategory.status),
+  /// Auxiliary input status: A0 = Power Take Off (PTO) active. A1-A7 reserved.
+  PidDef(0x1E, 'Auxiliary input status (PTO)', '', 1, _auxInput,
+      short: 'Aux input', category: PidCategory.status),
   PidDef(0x1F, 'Run time since engine start', 's', 2, _u16d,
       short: 'Run time', max: 65535, category: PidCategory.status),
   PidDef(0x21, 'Distance travelled with MIL on', 'km', 2, _u16d,
@@ -177,6 +183,10 @@ const pidTable = <PidDef>[
       short: 'Cat temp B1S2', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
   PidDef(0x3F, 'Catalyst temperature B2S2', '°C', 2, _cat,
       short: 'Cat temp B2S2', min: -40, max: 1000, warnAbove: 900, category: PidCategory.temperature),
+  /// Monitor status this drive cycle: A0-A7 = monitor availability, B/C/D =
+  /// test values (same 4-byte shape as PID 0x01). Use [monitorDriveText].
+  PidDef(0x41, 'Monitor status this drive cycle', '', 4, _monitorDrive,
+      short: 'Monitor drive', category: PidCategory.emissions),
   PidDef(0x42, 'Control module voltage', 'V', 2, _cmv,
       short: 'Module volts', max: 16, decimals: 2, category: PidCategory.electrical),
   PidDef(0x43, 'Absolute load value', '%', 2, _absLoad,
@@ -250,10 +260,127 @@ double _torquePct(List<int> d) => d[0] - 125.0;
 double _odometer(List<int> d) =>
     ((d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3]) / 10;
 
+/// Decodes Mode 01 PID 0x12 Commanded secondary air status.
+/// Returns the raw code byte; use [secondaryAirText] for a label.
+double _secondaryAir(List<int> d) => d[0].toDouble();
+
+/// Decodes Mode 01 PID 0x13 Oxygen sensors present (2 banks).
+/// Returns the raw bitfield; use [o2PresentText] for a label.
+double _o2Present(List<int> d) => d[0].toDouble();
+
+/// Decodes Mode 01 PID 0x1C OBD standard.
+/// Returns the raw code byte; use [obdStandardText] for a label.
+double _obdStandard(List<int> d) => d[0].toDouble();
+
+/// Decodes Mode 01 PID 0x1E Auxiliary input status (PTO).
+/// Returns the raw bitfield; use [auxInputText] for a label.
+double _auxInput(List<int> d) => d[0].toDouble();
+
+/// Decodes Mode 01 PID 0x41 Monitor status this drive cycle.
+/// The response is 4 bytes; the monitor bits live in A. Use [monitorDriveText].
+double _monitorDrive(List<int> d) => d[0].toDouble();
+
+/// Human label for PID 0x12: J1979 defines four single-bit codes.
+String secondaryAirText(int b) {
+  switch (b) {
+    case 0x01:
+      return 'upstream of catalyst';
+    case 0x02:
+      return 'downstream of catalyst';
+    case 0x04:
+      return 'from atmosphere / off';
+    case 0x08:
+      return 'pump on for diagnostics';
+    default:
+      return 'unknown (0x${b.toRadixString(16).padLeft(2, '0')})';
+  }
+}
+
+/// Human label for PID 0x13: which oxygen sensors the ECU reports.
+String o2PresentText(int b) {
+  final parts = <String>[];
+  for (var i = 0; i < 4; i++) {
+    if (b & (1 << i) != 0) parts.add('B1S${i + 1}');
+    if (b & (1 << (i + 4)) != 0) parts.add('B2S${i + 1}');
+  }
+  return parts.isEmpty ? 'none' : parts.join(', ');
+}
+
+/// Human label for PID 0x1C: the J1979 table of OBD standards.
+String obdStandardText(int b) {
+  switch (b) {
+    case 0x01:
+      return 'OBD-II as defined by CARB';
+    case 0x02:
+      return 'OBD as defined by EPA';
+    case 0x03:
+      return 'OBD and OBD-II';
+    case 0x04:
+      return 'OBD-I';
+    case 0x05:
+      return 'not OBD compliant';
+    case 0x06:
+      return 'EOBD';
+    case 0x07:
+      return 'EOBD and OBD-II';
+    case 0x08:
+      return 'EOBD and OBD';
+    case 0x09:
+      return 'EOBD, OBD and OBD-II';
+    case 0x0A:
+      return 'JOBD';
+    case 0x0B:
+      return 'JOBD and OBD-II';
+    case 0x0C:
+      return 'JOBD and EOBD';
+    case 0x0D:
+      return 'JOBD, EOBD and OBD-II';
+    case 0x11:
+      return 'engine manufacturer diagnostics (EMD)';
+    case 0x12:
+      return 'engine manufacturer diagnostics enhanced (EMD+)';
+    case 0x13:
+      return 'heavy duty OBD (child/partial)';
+    case 0x14:
+      return 'heavy duty OBD';
+    case 0x15:
+      return 'world wide harmonized OBD';
+    case 0x17:
+      return 'heavy duty Euro OBD stage I without NOx control';
+    case 0x18:
+      return 'heavy duty Euro OBD stage I with NOx control';
+    case 0x19:
+      return 'heavy duty Euro OBD stage II without NOx control';
+    case 0x1A:
+      return 'heavy duty Euro OBD stage II with NOx control';
+    default:
+      return 'reserved/unknown (0x${b.toRadixString(16).padLeft(2, '0')})';
+  }
+}
+
+/// Human label for PID 0x1E: A0 is the only defined bit.
+String auxInputText(int b) => (b & 0x01) != 0 ? 'PTO active' : 'PTO off';
+
+/// Human label for PID 0x41 A-byte monitor availability bits.
+String monitorDriveText(int b) {
+  final parts = <String>[];
+  if (b & 0x01 != 0) parts.add('misfire');
+  if (b & 0x02 != 0) parts.add('fuel system');
+  if (b & 0x04 != 0) parts.add('components');
+  if (b & 0x08 != 0) parts.add('catalyst');
+  if (b & 0x10 != 0) parts.add('heated catalyst');
+  if (b & 0x20 != 0) parts.add('evaporative system');
+  if (b & 0x40 != 0) parts.add('secondary air');
+  if (b & 0x80 != 0) parts.add('A/C refrigerant');
+  return parts.isEmpty ? 'none' : parts.join(' + ');
+}
+
 /// Evap vapour pressure (PID 32): signed quarter-kPa.
 double _evap16(List<int> d) => _s16(d) / 4;
+
 /// Absolute evap pressure (PID 53): (A·256+B)/200 kPa.
 double _evapAbs(List<int> d) => _u16(d) / 200;
+
 /// Gauge evap pressure (PID 54): ((A·256+B) − 32767)/200 kPa.
 double _evapGauge(List<int> d) => (_u16(d) - 32767) / 200;
 
@@ -272,15 +399,6 @@ String obdComplianceText(int a) => switch (a) {
       0x0B => 'Manufacturer-specific',
       0x0F => 'Light-duty EU',
       _ => 'Unknown (0x${a.toRadixString(16).toUpperCase().padLeft(2, '0')})',
-    };
-
-/// Mode 01 PID 0x12 — commanded secondary air status.
-String secondaryAirText(int a) => switch (a) {
-      0x01 => 'Upstream',
-      0x02 => 'Downstream of catalyst',
-      0x04 => 'Downstream of second catalyst',
-      0x08 => 'Air injection on',
-      _ => 'Not applicable / off',
     };
 
 /// Mode 01 PID 0x51 — fuel type (SAE J1979 table).

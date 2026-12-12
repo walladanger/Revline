@@ -232,7 +232,14 @@ class ObdClient {
   Future<String?> readCalibrationId() => _readMode09String('04', null);
   Future<String?> readEcuName() => _readMode09String('0A', null);
 
-  /// Mode 09 text (VIN, calibration ID, ECU name).
+  /// Mode 09 info type 06: Calibration Verification Number (CVN). Used with
+  /// the VIN for emissions and recall lookups.
+  Future<String?> readCvn() => _readMode09String('06', null);
+
+  /// Mode 09 info type 08: In-Use Performance Tracker (IPT) for this ECU.
+  Future<String?> readInUsePerformanceTracker() => _readMode09String('08', null);
+
+  /// Mode 09 text (VIN, calibration ID, ECU name, CVN, IPT).
   ///
   /// CAN: each module sends one reassembled message `49 <type> <count> <data…>`.
   /// J1850 / ISO 9141 / KWP: each module sends one message per 4 bytes,
