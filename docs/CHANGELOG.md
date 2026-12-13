@@ -12,7 +12,8 @@
 - **Settings → Data logging & diagnostics:** Recording, Quality, Benchmark and Debug log tabs in the app's own cards and pill tabs; the old Debug log page and its Material look are gone; "Stop recording when the engine is off" moved here.
 - **Drive file format 2:** quality marks, traffic lines, link snapshots and the summary are additions; older Revline opens these drives (without the marks).
 - Review fixes: the CSV and drive keep the column and stale-after settings they started with; a clear level under the warn level no longer re-warns every 10 s; menu estimates count everything a poll cycle reads (watched gauges, alarms, trip inputs); a second Stop no longer forgets that the drive holds System data.
-- Tests: obd_core 519 pass; app 281 pass, 8 skipped; analyze clean. Not yet run on a real car.
+- Compact quick menu (Warwick, 2026-12-13): about half a phone wide, 36 px rows, short notes on the same line ("≈5 Hz", "slow", "~10 MB/h"); before any benchmark the sets show no estimate and Quick benchmark says "not run".
+- Tests: obd_core 519 pass; app 282 pass, 8 skipped; analyze clean. Not yet run on a real car.
 
 ## 0.1.18-bluetooth.1 - 2026-12-07 (`fix/ble-fallback-probe-timeout`, on top of `main` `6a4fa1e`)
 **Bluetooth connects to a slow adapter again, the Wi-Fi finder works on Windows, and the BLE probe wait can be set. The app tests pass on Windows.**

@@ -96,7 +96,7 @@ void main() {
     });
   }
 
-  testWidgets('menu lists the sets, with "run a benchmark" before any benchmark', (tester) async {
+  testWidgets('menu lists the sets; before any benchmark there are no estimates', (tester) async {
     final (_, v) = await boot(tester);
     await connectDemo(tester, v);
     await openMenu(tester);
@@ -104,9 +104,26 @@ void main() {
     expect(find.textContaining('Fast set ('), findsOneWidget);
     expect(find.textContaining('Every supported ('), findsOneWidget);
     expect(find.text('Pick sensors…'), findsOneWidget);
-    expect(find.text('Include system data'), findsOneWidget);
+    expect(find.text('System data'), findsOneWidget);
     expect(find.text('Quick benchmark'), findsOneWidget);
-    expect(find.text('run a benchmark'), findsWidgets);
+    expect(find.text('not run'), findsOneWidget, reason: 'no benchmark yet: no estimates, Quick benchmark says so');
+    expect(find.textContaining('≈'), findsNothing);
+    await tester.tapAt(const Offset(5, 880));
+    await tester.pump(const Duration(milliseconds: 400));
+    await done(tester, v);
+  });
+
+  testWidgets('the menu is compact: about half a phone wide, short rows', (tester) async {
+    final (s, v) = await boot(tester);
+    await connectDemo(tester, v);
+    s.saveBench(bench(v.currentAdapterKey, hz16: 1.2));
+    await tester.pump();
+    await openMenu(tester);
+    final menu = tester.getRect(find.ancestor(of: find.textContaining('Fast set ('), matching: find.byType(Material)).first);
+    expect(menu.width, lessThanOrEqualTo(230));
+    final rows = tester.getRect(find.textContaining('Every supported (')).top - tester.getRect(find.textContaining('Fast set (')).top;
+    expect(rows, lessThanOrEqualTo(38));
+    expect(find.text('slow on this adapter'), findsNothing);
     await tester.tapAt(const Offset(5, 880));
     await tester.pump(const Duration(milliseconds: 400));
     await done(tester, v);
@@ -119,7 +136,7 @@ void main() {
     await tester.pump();
     await openMenu(tester);
     expect(find.textContaining('≈'), findsWidgets);
-    expect(find.text('slow on this adapter'), findsWidgets);
+    expect(find.text('slow'), findsWidgets);
     await tester.tap(find.textContaining('Every supported ('));
     for (var i = 0; i < 100 && !v.logging; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -152,7 +169,7 @@ void main() {
     final (s, v) = await boot(tester);
     await connectDemo(tester, v);
     await openMenu(tester);
-    await tester.tap(find.text('Include system data'));
+    await tester.tap(find.text('System data'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(s.includeSystemData, isTrue);
     await done(tester, v);

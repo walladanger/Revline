@@ -59,7 +59,7 @@ Future<void> startRecording(BuildContext context, VehicleRepository v, RecordSet
 
 String _ago(DateTime at) {
   final d = DateTime.now().difference(at);
-  if (d.inDays >= 1) return '${d.inDays} day${d.inDays == 1 ? '' : 's'} ago';
+  if (d.inDays >= 1) return '${d.inDays} d ago';
   if (d.inHours >= 1) return '${d.inHours} h ago';
   return 'just now';
 }
@@ -78,16 +78,32 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
     return estimateLabel(bench: bench, fast: fast, slow: slow, slowPerCycle: s.slowPerCycle, staleAfter: staleAfter);
   }
 
-  PopupMenuItem<String> row(String value, String label, String note) => PopupMenuItem<String>(
+  // Compact rows: ~half a phone wide, 36 px high, the note on the same line.
+  const rowHeight = 36.0;
+  const pad = EdgeInsets.symmetric(horizontal: 12);
+  final labelStyle = TextStyle(color: t.text, fontSize: 13.5);
+  String short(String note) => switch (note) {
+        'slow on this adapter' => 'slow',
+        'run a benchmark' => '',
+        _ => note.replaceFirst('≈ ', '≈'),
+      };
+  Widget noteText(String note) => Text(
+        short(note),
+        style: TextStyle(
+          color: note == 'slow on this adapter' ? t.warn : t.muted,
+          fontSize: 11.5,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+  PopupMenuItem<String> row(String value, String label, String note, {Widget? lead}) => PopupMenuItem<String>(
         value: value,
+        height: rowHeight,
+        padding: pad,
         child: Row(children: [
-          Expanded(child: Text(label)),
-          const SizedBox(width: 12),
-          Text(note,
-              style: TextStyle(
-                color: note == 'slow on this adapter' ? t.warn : t.muted,
-                fontSize: 12,
-              )),
+          if (lead != null) ...[lead, const SizedBox(width: 6)],
+          Expanded(child: Text(label, style: labelStyle, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 8),
+          noteText(note),
         ]),
       );
 
@@ -108,7 +124,8 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
   final pick = await showMenu<String>(
     context: context,
     position: pos,
-    constraints: const BoxConstraints(minWidth: 300, maxWidth: 360),
+    constraints: const BoxConstraints(minWidth: 200, maxWidth: 224),
+    menuPadding: const EdgeInsets.symmetric(vertical: 4),
     items: [
       row('set:gauges', RecordSet.gauges.label, est(gauges)),
       row('set:fast', 'Fast set (${fast.length})', est(fast)),
@@ -117,18 +134,19 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
         row('set:saved', 'Pick sensors…', '')
       else
         row('set:saved', 'My saved set (${saved.length})', est(saved)),
-      const PopupMenuDivider(),
-      CheckedPopupMenuItem<String>(
-        value: 'system',
-        checked: s.includeSystemData,
-        child: Row(children: [
-          const Expanded(child: Text('Include system data')),
-          if (mbHz != null)
-            Text('~${systemMbPerHour(hz: mbHz, sensors: defCycle)} MB/h', style: TextStyle(color: t.muted, fontSize: 12)),
-        ]),
+      const PopupMenuDivider(height: 8),
+      row(
+        'system',
+        'System data',
+        mbHz == null ? '' : '~${systemMbPerHour(hz: mbHz, sensors: defCycle)} MB/h',
+        lead: Icon(
+          s.includeSystemData ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+          size: 18,
+          color: s.includeSystemData ? t.accent : t.muted,
+        ),
       ),
-      const PopupMenuDivider(),
-      row('bench', 'Quick benchmark', bench == null ? '' : 'last: ${_ago(bench.at)}'),
+      const PopupMenuDivider(height: 8),
+      row('bench', 'Quick benchmark', bench == null ? 'not run' : _ago(bench.at)),
     ],
   );
   if (pick == null || !context.mounted) return;
