@@ -42,8 +42,16 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
 - [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
 - [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
+- [ ] PROD-040.17 — Verify the TP2.0 read-only module scan on a real car (A5, then CC) — BLOCKED (owner hardware run)
+- [ ] PROD-040.18 — TP2.0 scan & record in Settings → Debugging & logging — REVIEW (Claude)
+- [ ] PROD-040.19 — Settings → Debugging & logging page (debug log, diagnostics, terminal, recording) — REVIEW (Claude)
+- [ ] PROD-040.20 — TP2.0 live data: KWP2000 measuring blocks (`21 xx`) — BACKLOG (unassigned)
+- [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
+- [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
+- [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -311,6 +319,57 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Rollback: revert the feature branch changes. No vehicle or adapter firmware updates.
 - Evidence (2026-12-08 UTC, Windows, code revision `6ac2b91`): `dart analyze` and `flutter analyze --no-pub` passed. `dart test` passed 448 tests. `flutter test --no-pub --exclude-tags shots` passed 226 tests with 3 skipped. `git diff --check` passed. `flutter build windows --no-pub` stopped because Flutter requires symlink support.
 - Handover: [draft PR #29](https://github.com/walladanger/Revline/pull/29). Bench or vehicle checks for both secondary buses and representative ELM327/ELM329 hardware, plus independent review, remain pending.
+
+### PROD-040.17 — Verify the TP2.0 read-only module scan on a real car
+- Parent / requirement / issue: PROD-040; owner question 2026-12-13 "Do we have full TP 2.0 fully working?"; `Revline-iCarsoft-FINDINGS` (A5: 13 TP2.0 modules, CC: 13).
+- Priority / owner / status / dependencies: P1 / Warwick (hardware run), Claude (analysis) / BLOCKED / PROD-040.18 (capture tool) optional.
+- Scope / non-goals: run the read-only module scan (UDS then TP2.0: `1A 9B` / `22 F187…`, `18 00 FF 00`, close) on the A5 and the CC with an ELM327 (USB first, then the BLE IOS-Vlink); compare with the iCarsoft scans. Non-goals: any write, live data.
+- Current behavior: proven only against simulators and replays of the owner's iCarsoft traces (`tp20_*_test.dart`, `vag_module_map_test.dart`: 151 tests pass on `54ffb31`); never run on a car.
+- Expected behavior and measurable acceptance: A5 shows 18 answering modules (5 UDS + 13 TP2.0) with part numbers matching the iCarsoft scan; CC shows 23 (10 UDS + 13 TP2.0); OBD polling works after the scan. Capture file from PROD-040.18 attached (redacted).
+- Risks: BLE latency vs the module's ~100 ms ACK window (T1); clones without `ATCRA` / `ATCF` / `ATV1` / `ATCFC`.
+- Blockers: needs the owner at the car. Handover: steps given to the owner 2026-12-13 (Settings → Debugging & logging → TP2.0 scan & record).
+
+### PROD-040.18 — TP2.0 scan & record
+- Parent / requirement / issue: PROD-040; owner request 2026-12-13 "Can we add a TP2.0 scan and record function within settings?"; picked *Scan + full capture*.
+- Priority / owner / status / dependencies: P1 / Claude / REVIEW / none.
+- Branch / base SHA / PR: `feature/prod-040.18-tp20-scan-record` / `54ffb31` / PR to be opened.
+- Scope / non-goals: one tap runs `VehicleRepository.scanModules()` with the debug log on Verbose for the run, writes every log record of the run plus diagnostics and one result line per module to `debug/tp20-scan-YYYYMMDD-HHMMSS.log` (debug-log line format, so export redaction applies), restores the level, lists earlier captures, shares capture + current debug log as a zip. Non-goals: live data from modules, writes.
+- Affected code paths: `app/lib/data/services/log/scan_recorder.dart`, `capture_file*.dart`, `app/lib/ui/features/debuglog/tp20_scan_view.dart`, `app/lib/main.dart` (provider).
+- Evidence (2026-12-13 UTC, Linux cloud workspace, Flutter 3.50.1): `flutter analyze` clean; `flutter test --exclude-tags shots` 242 passed, 1 skipped; obd_core `dart test` 496 passed. Independent review pending.
+- Test plan: `flutter test test/tp20_scan_record_test.dart` (recorder on the demo car: capture content, TP2.0 modules found, level restored, refused when not connected; page: start disabled without a car).
+- Risks / rollback: a scan holds the adapter like the Codes scan does; revert the branch.
+
+### PROD-040.19 — Settings → Debugging & logging
+- Parent / requirement / issue: PROD-040; owner request 2026-12-13 "Create a debugging and logging sub menu in settings"; picked debug log + Copy diagnostics, Terminal + transcripts, recording settings; *move, no duplicates*.
+- Priority / owner / status / dependencies: P2 / Claude / REVIEW / PROD-040.18.
+- Branch / base SHA / PR: `feature/prod-040.18-tp20-scan-record` / `54ffb31` / PR to be opened.
+- Scope: new page `app/lib/ui/features/debuglog/debug_menu_view.dart` (Debug log, Copy diagnostics, TP2.0 scan & record, Terminal as a pushed page, saved terminal transcripts, *Stop recording when the engine is off*); Settings → Data's Debug log row becomes *Debugging & logging*; removed from More (Terminal tile, Copy diagnostics), Settings → Behaviour (auto-stop switch) and the desktop sidebar (Terminal).
+- Test plan: `flutter test test/tp20_scan_record_test.dart test/debug_log_view_test.dart`.
+- Rollback: revert the branch.
+
+### PROD-040.20 — TP2.0 live data (measuring blocks)
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.17.
+- Scope: KWP2000 `21 xx` measuring groups over TP2.0 as live data for a chosen module; the CC engine's 30+ groups are in the replay fixture. Acceptance: values match VCDS/iCarsoft on the same group on a real car.
+
+### PROD-040.21 — Clear fault memory over TP2.0
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.17.
+- Scope: KWP `14 FF 00` on a TP2.0 module behind the write gates (ignition, engine off, battery) and a confirmation. Acceptance: codes cleared on a real module, re-read shows the result.
+
+### PROD-040.22 — TP2.0 service functions
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.17, PROD-040.21, a verified procedure per function.
+- Scope: CC electronic parking brake (TP2.0 0x19), battery regulation (0x33). Only `verified` procedures run on a real car; no copied paid or SecurityAccess sequences.
+
+### PROD-040.23 — TP2.0 adaptations and coding
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.22.
+- Scope: read adaptation channels and long coding over TP2.0 first; any write behind the agent/coding write toggle and a verified procedure.
+
+### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
+- Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).
+- Priority / owner / status / dependencies: P1 / Claude / REVIEW / none.
+- Branch / base SHA / PR: `feature/prod-040.18-tp20-scan-record` / `54ffb31` / PR to be opened.
+- Scope: phone bar Live · Codes · Vehicle · More · ←; Care opens from the car on Vehicle (and More → Maintenance) and lights Vehicle; Vehicle carries Care's badge; section history (20, no repeats); ← and the phone back button go back one section; with nothing to go back to, back asks "Press back again to exit"; More drops Live data, Read & clear faults and Vehicle information. Desktop unchanged (Care kept, no ←). Non-goals: the Agent tab.
+- Test plan: `flutter test test/tp20_scan_record_test.dart test/glass_bars_test.dart`.
+- Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG

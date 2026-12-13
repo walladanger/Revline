@@ -17,6 +17,7 @@ import 'data/repositories/vehicle_repository.dart';
 import 'data/services/export/exporter.dart';
 import 'data/services/frame_stats.dart';
 import 'data/services/log/debug_log.dart';
+import 'data/services/log/scan_recorder.dart';
 import 'data/services/log/debug_settings.dart';
 import 'data/services/log/error_hooks.dart';
 import 'data/services/platform/io_bits.dart' show homeAndUser;
@@ -176,6 +177,7 @@ Future<void> _run() async {
       ChangeNotifierProvider.value(value: folder),
       ChangeNotifierProvider.value(value: log),
       Provider.value(value: exporter),
+      Provider.value(value: ScanRecorder(vehicle: vehicle, debug: log, dir: () => folder.ensure(DataKind.debug))),
       Provider.value(value: reminders),
       Provider.value(value: platform),
     ],

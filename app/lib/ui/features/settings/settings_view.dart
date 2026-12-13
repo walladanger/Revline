@@ -11,7 +11,7 @@ import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../../data/services/frame_stats.dart';
 import '../../../data/services/reminder_service.dart';
-import '../debuglog/debug_log_view.dart';
+import '../debuglog/debug_menu_view.dart';
 import '../packs/packs_view.dart';
 import '../storage/storage_view.dart';
 import 'alarm_settings.dart';
@@ -77,15 +77,6 @@ class SettingsView extends StatelessWidget {
             onChanged: s.setKeepScreenOn,
           ),
           SwitchListTile(
-            title: Text('Stop recording when the engine is off', style: TextStyle(color: t.text)),
-            subtitle: Text(
-                'After 5 minutes with the engine off and not moving, or the car not answering. '
-                'Demo car: after 10 minutes with Revline off screen.',
-                style: TextStyle(color: t.muted)),
-            value: s.autoStopRecording,
-            onChanged: s.setAutoStopRecording,
-          ),
-          SwitchListTile(
             title: Text('Track odometer from vehicle speed', style: TextStyle(color: t.text)),
             subtitle: Text('Keeps Care up to date on cars that don’t report mileage', style: TextStyle(color: t.muted)),
             value: s.autoOdometer,
@@ -146,7 +137,7 @@ class SettingsView extends StatelessWidget {
   }
 }
 
-/// Settings → Data: where the Revline folder is, and the debug log.
+/// Settings → Data: where the Revline folder is, and Debugging & logging.
 class _DataCard extends StatelessWidget {
   const _DataCard();
 
@@ -172,12 +163,13 @@ class _DataCard extends StatelessWidget {
           onTap: folder == null ? null : () => openStorage(context),
         ),
         ListTile(
-          key: const ValueKey('settings:debugLog'),
-          leading: Icon(Icons.receipt_long_outlined, color: t.text),
-          title: Text('Debug log', style: TextStyle(color: t.text)),
-          subtitle: Text('${level.label} · view, export or clear', style: TextStyle(color: t.muted)),
+          key: const ValueKey('settings:debugMenu'),
+          leading: Icon(Icons.bug_report_outlined, color: t.text),
+          title: Text('Debugging & logging', style: TextStyle(color: t.text)),
+          subtitle: Text('Debug log (${level.label}), diagnostics, TP2.0 scan, terminal, recording',
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted)),
           trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
-          onTap: () => openDebugLog(context),
+          onTap: () => openDebugMenu(context),
         ),
       ]),
     );
