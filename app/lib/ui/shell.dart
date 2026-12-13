@@ -112,6 +112,7 @@ class _ShellState extends State<Shell> {
   final _history = <Section>[];
   static const _maxHistory = 20;
   DateTime? _exitArmedAt;
+  final _headerKey = GlobalKey<_HeaderState>();
 
   void _go(Section s) {
     if (s == current) return;
@@ -138,6 +139,12 @@ class _ShellState extends State<Shell> {
 
   /// Phone back with nothing to go back to: a second press within 2 s leaves.
   void _onSystemBack() {
+    // An open connection-details panel closes first.
+    final header = _headerKey.currentState;
+    if (header != null && header._open) {
+      header._hide();
+      return;
+    }
     if (_canGoBack) {
       _back();
       return;
@@ -265,9 +272,16 @@ class _ShellState extends State<Shell> {
     }
 
     final body = _page(current);
+    // The phone's back button (any width: phones in landscape and tablets get
+    // the wide layout) goes back a section instead of leaving the app.
     return ShellNav(
       go: _go,
-      child: LayoutBuilder(builder: (context, c) {
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _onSystemBack();
+        },
+        child: LayoutBuilder(builder: (context, c) {
         final isWide = c.maxWidth >= 640;
         final items = isWide ? wide : narrow;
         // On the phone Care belongs to Vehicle; other pages without a bar slot sit under More.
@@ -299,7 +313,7 @@ class _ShellState extends State<Shell> {
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [_Header(section: current), const AlarmBanner()],
+                children: [_Header(key: _headerKey, section: current), const AlarmBanner()],
               );
         Widget frame({Widget? bottom}) => glass
             ? GlassFrame(header: header, bottom: bottom, body: body, scrollsUnder: scrollers.contains(current))
@@ -391,15 +405,9 @@ class _ShellState extends State<Shell> {
                 body: Backdrop(child: content),
                 bottomNavigationBar: nav,
               );
-        // The phone's back button goes back a section instead of leaving.
-        return PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _onSystemBack();
-          },
-          child: phone,
-        );
+        return phone;
       }),
+      ),
     );
   }
 
@@ -458,7 +466,7 @@ class _Brand extends StatelessWidget {
 /// the app's overlay, so the bar's height (which the see-through bars
 /// measure) never changes.
 class _Header extends StatefulWidget {
-  const _Header({required this.section});
+  const _Header({super.key, required this.section});
 
   /// The page on screen; the panel closes when it changes.
   final Section section;

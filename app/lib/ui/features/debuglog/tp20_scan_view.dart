@@ -29,6 +29,7 @@ class _Tp20ScanViewState extends State<Tp20ScanView> {
   ScanCapture? _last;
   String? _error;
   bool _sharing = false;
+  bool _starting = false;
   late Future<List<CaptureFile>> _files;
 
   ScanRecorder get _recorder => context.read<ScanRecorder>();
@@ -48,19 +49,25 @@ class _Tp20ScanViewState extends State<Tp20ScanView> {
   }
 
   Future<void> _start() async {
+    if (_starting) return;
     setState(() {
+      _starting = true;
       _error = null;
       _last = null;
     });
     try {
       final r = await _recorder.run();
-      if (!mounted) return;
-      setState(() {
-        _last = r;
-        _files = _list();
-      });
+      if (mounted) setState(() => _last = r);
     } catch (e) {
       if (mounted) setState(() => _error = '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      // A failed run can still have written its capture.
+      if (mounted) {
+        setState(() {
+          _starting = false;
+          _files = _list();
+        });
+      }
     }
   }
 
@@ -87,8 +94,9 @@ class _Tp20ScanViewState extends State<Tp20ScanView> {
   Widget build(BuildContext context) {
     final t = context.rev;
     final v = context.watch<VehicleRepository>();
-    final running = v.scanningModules || _recorder.running;
-    final canStart = v.isConnected && !running && !_sharing;
+    final running = v.scanningModules || _recorder.running || _starting;
+    final can = v.info?.protocol.isCan ?? false;
+    final canStart = v.isConnected && can && !running && !_sharing;
     final hide = context.select<SettingsRepository, bool>((s) => s.redactExports);
     return Scaffold(
       appBar: AppBar(title: const Text('TP2.0 scan & record')),
@@ -106,11 +114,13 @@ class _Tp20ScanViewState extends State<Tp20ScanView> {
             ),
             const SizedBox(height: 10),
             Text(
-              v.isConnected
-                  ? 'Ready: ${v.adapterName.isEmpty ? 'adapter' : v.adapterName} connected.'
-                  : 'Connect the adapter with the ignition on (engine off) first.',
+              !v.isConnected
+                  ? 'Connect the adapter with the ignition on (engine off) first.'
+                  : !can
+                      ? 'This car isn\'t on CAN: the module scan needs a CAN car.'
+                      : 'Ready: ${v.adapterName.isEmpty ? 'adapter' : v.adapterName} connected.',
               key: const ValueKey('tp20scan:ready'),
-              style: TextStyle(color: v.isConnected ? t.text : t.warn),
+              style: TextStyle(color: v.isConnected && can ? t.text : t.warn),
             ),
             const SizedBox(height: 12),
             Row(children: [

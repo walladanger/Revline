@@ -5,3 +5,5 @@ Future<void> writeCaptureFile(String path, String text) async =>
 
 Future<List<CaptureFile>> listCaptureFiles(String dir, {String prefix = 'tp20-scan-', String suffix = '.log'}) async =>
     const [];
+
+Future<void> deleteCaptureFile(String path) async {}

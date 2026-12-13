@@ -25,3 +25,9 @@ Future<List<CaptureFile>> listCaptureFiles(String dir, {String prefix = 'tp20-sc
   out.sort((a, b) => b.modified.compareTo(a.modified));
   return out;
 }
+
+/// Deletes [path] if it exists.
+Future<void> deleteCaptureFile(String path) async {
+  final f = File(path);
+  if (await f.exists()) await f.delete();
+}

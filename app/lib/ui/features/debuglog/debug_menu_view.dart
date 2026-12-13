@@ -32,8 +32,16 @@ Future<void> openTerminal(BuildContext context) => Navigator.of(context).push(
 /// verification scan, the terminal and its transcripts, and the recording
 /// settings. Each lives only here (moved from Settings → Data, Behaviour and
 /// More, Warwick 2026-12-13: "Move, no duplicates").
-class DebugMenuView extends StatelessWidget {
+class DebugMenuView extends StatefulWidget {
   const DebugMenuView({super.key});
+
+  @override
+  State<DebugMenuView> createState() => _DebugMenuViewState();
+}
+
+class _DebugMenuViewState extends State<DebugMenuView> {
+  /// Bumped after the Terminal closes, so a transcript saved there shows.
+  int _transcriptsRev = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -85,9 +93,11 @@ class DebugMenuView extends StatelessWidget {
         RevCard(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [
-            row('debugMenu:terminal', Icons.terminal_rounded, 'Terminal', 'Raw AT / OBD console',
-                () => openTerminal(context)),
-            const _Transcripts(),
+            row('debugMenu:terminal', Icons.terminal_rounded, 'Terminal', 'Raw AT / OBD console', () async {
+              await openTerminal(context);
+              if (mounted) setState(() => _transcriptsRev++);
+            }),
+            _Transcripts(key: ValueKey(_transcriptsRev)),
           ]),
         ),
         const SectionLabel('Recording'),
@@ -111,7 +121,7 @@ class DebugMenuView extends StatelessWidget {
 
 /// Saved terminal transcripts (Terminal → Save transcript), newest first.
 class _Transcripts extends StatefulWidget {
-  const _Transcripts();
+  const _Transcripts({super.key});
 
   @override
   State<_Transcripts> createState() => _TranscriptsState();
