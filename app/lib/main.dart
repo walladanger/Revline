@@ -11,6 +11,7 @@ import 'data/repositories/care_repository.dart';
 import 'data/repositories/drive_library.dart';
 import 'data/repositories/garage_repository.dart';
 import 'data/repositories/link_repository.dart';
+import 'data/recording_binding.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/pack_repository.dart';
 import 'data/repositories/vehicle_repository.dart';
@@ -91,17 +92,9 @@ Future<void> _run() async {
     };
   garage.attach(vehicle);
   vehicle.setAlarmRules(settings.alarmRules);
-  void applyRecording() => vehicle
-    ..autoStopRecording = settings.autoStopRecording
-    ..slowPerCycle = settings.slowPerCycle
-    ..voltEvery = Duration(seconds: settings.voltEverySec)
-    ..staleAfter = Duration(seconds: settings.staleAfterSec)
-    ..thresholds = settings.qualityThresholds
-    ..csvQualityCols = settings.csvQualityCols;
-  applyRecording();
+  bindRecording(settings, vehicle);
   settings.addListener(() {
     if (!identical(vehicle.alarmRules, settings.alarmRules)) vehicle.setAlarmRules(settings.alarmRules);
-    applyRecording();
   });
 
   // On-device maintenance notifications (ok → due soon → overdue).

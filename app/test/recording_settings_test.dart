@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:revline/data/models/record_set.dart';
+import 'package:revline/data/recording_binding.dart';
+import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -109,5 +111,41 @@ void main() {
     test('labels', () {
       expect([for (final s in RecordSet.values) s.label], ['Gauges on screen', 'Fast set', 'Every supported', 'My saved set']);
     });
+  });
+
+  test('recording extras: defaults and persistence', () async {
+    final s = await fresh();
+    expect(s.stopAfterMin, 0);
+    expect(s.startWhenMoving, isFalse);
+    expect(s.readAtStart, isFalse);
+    expect(s.markers, isFalse);
+    expect(SettingsRepository.stopAfterChoices, [0, 1, 5, 15, 60]);
+    s
+      ..setStopAfterMin(15)
+      ..setStartWhenMoving(true)
+      ..setReadAtStart(true)
+      ..setMarkers(true);
+    final b = await fresh();
+    expect(b.stopAfterMin, 15);
+    expect(b.startWhenMoving, isTrue);
+    expect(b.readAtStart, isTrue);
+    expect(b.markers, isTrue);
+  });
+
+  test('settings reach the vehicle, now and on change', () async {
+    final s = await fresh();
+    final v = VehicleRepository();
+    bindRecording(s, v);
+    expect(v.stopAfter, isNull);
+    s
+      ..setStopAfterMin(15)
+      ..setReadAtStart(true)
+      ..setStartWhenMoving(true)
+      ..setStaleAfterSec(5);
+    expect(v.stopAfter, const Duration(minutes: 15));
+    expect(v.readAtStart, isTrue);
+    expect(v.startWhenMoving, isTrue);
+    expect(v.onAutoStart, isNotNull);
+    expect(v.staleAfter, const Duration(seconds: 5));
   });
 }

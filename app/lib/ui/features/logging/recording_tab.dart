@@ -81,6 +81,53 @@ class RecordingTab extends StatelessWidget {
           ),
         ]),
       ),
+      const SectionLabel('Extras'),
+      RevCard(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ChoiceRow<int>(
+            title: 'Stop after',
+            subtitle: 'Ends each recording on its own after this long, with a note in the drive. Also in the record menu.',
+            values: SettingsRepository.stopAfterChoices,
+            selected: s.stopAfterMin,
+            label: (m) => m == 0 ? 'Off' : '$m min',
+            onChanged: s.setStopAfterMin,
+            keyPrefix: 'rec:stopAfter',
+          ),
+          SwitchListTile(
+            key: const ValueKey('rec:autoStart'),
+            title: Text('Start when the car moves', style: TextStyle(color: t.text)),
+            subtitle: Text(
+              'Records your default set as soon as the speed goes above 0. After a stop, it waits until the car '
+              'has been still for 30 s before starting again.',
+              style: TextStyle(color: t.muted),
+            ),
+            value: s.startWhenMoving,
+            onChanged: s.setStartWhenMoving,
+          ),
+          SwitchListTile(
+            key: const ValueKey('rec:readAtStart'),
+            title: Text('Read codes and readiness at start', style: TextStyle(color: t.text)),
+            subtitle: Text(
+              'Fresh fault codes, freeze frame and readiness saved into the drive when it starts. Read-only.',
+              style: TextStyle(color: t.muted),
+            ),
+            value: s.readAtStart,
+            onChanged: s.setReadAtStart,
+          ),
+          SwitchListTile(
+            key: const ValueKey('rec:markers'),
+            title: Text('Markers', style: TextStyle(color: t.text)),
+            subtitle: Text(
+              'While recording, a flag beside the record button drops "marker 1", "marker 2"… into the drive '
+              'and the CSV. They show on the drive chart.',
+              style: TextStyle(color: t.muted),
+            ),
+            value: s.markers,
+            onChanged: s.setMarkers,
+          ),
+        ]),
+      ),
       const SectionLabel('Files'),
       RevCard(
         padding: const EdgeInsets.symmetric(vertical: 4),

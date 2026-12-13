@@ -13,7 +13,9 @@
 - **Drive file format 2:** quality marks, traffic lines, link snapshots and the summary are additions; older Revline opens these drives (without the marks).
 - Review fixes: the CSV and drive keep the column and stale-after settings they started with; a clear level under the warn level no longer re-warns every 10 s; menu estimates count everything a poll cycle reads (watched gauges, alarms, trip inputs); a second Stop no longer forgets that the drive holds System data.
 - Compact quick menu (Warwick, 2026-12-13): about half a phone wide, 36 px rows, short notes on the same line ("≈5 Hz", "slow", "~10 MB/h"); before any benchmark the sets show no estimate and Quick benchmark says "not run".
-- Tests: obd_core 519 pass; app 282 pass, 8 skipped; analyze clean. Not yet run on a real car.
+- Record menu, second pass (Warwick, 2026-12-13): still narrow, but each row has a detail line (sensor count, rate, "slow on this adapter" in amber, adapter traffic MB/h, last benchmark); new **Stop after** row (Off / 1 / 5 / 15 / 60 min).
+- **Recording extras** (Settings → Data logging & diagnostics → Recording → Extras): Stop after; Start when the car moves (re-arms after 30 s still); Read codes and readiness at start (read-only, saved into the drive); Markers (a flag beside the record button while recording drops "marker N" into the drive and CSV; shown on the drive chart).
+- Tests: obd_core 519 pass; app 293 pass, 8 skipped; analyze clean. Not yet run on a real car.
 
 ## 0.1.18-bluetooth.1 - 2026-12-07 (`fix/ble-fallback-probe-timeout`, on top of `main` `6a4fa1e`)
 **Bluetooth connects to a slow adapter again, the Wi-Fi finder works on Windows, and the BLE probe wait can be set. The app tests pass on Windows.**

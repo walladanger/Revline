@@ -227,4 +227,74 @@ void main() {
     expect(f, greaterThanOrEqualTo(2));
     expect(slow, greaterThanOrEqualTo(2), reason: 'watched gauges are read in turn too');
   });
+
+  group('extras', () {
+    test('stop after a set time ends the recording and says so', () async {
+      final v = await demo();
+      v
+        ..stopAfter = const Duration(milliseconds: 400)
+        ..autoStopCheckEvery = const Duration(milliseconds: 50);
+      await v.startLog([pidById[0x0C]!], metric);
+      await waitFor(() => !v.logging);
+      expect(drive(v).events.where((e) => e.text.startsWith('auto stop: time')), hasLength(1));
+      expect(v.takeAutoStopNote(), contains('after'));
+    });
+
+    test('markers are numbered events in the drive and the CSV', () async {
+      final v = await demo();
+      await v.startLog([pidById[0x0C]!], metric);
+      await waitFor(() => v.logRows > 2);
+      v.addMarker();
+      v.addMarker();
+      final csv = await v.stopLog();
+      final ev = [for (final e in drive(v).events) e.text];
+      expect(ev, containsAllInOrder(['marker 1', 'marker 2']));
+      expect(File(csv!).readAsStringSync(), contains('marker 2'));
+      v.addMarker();
+      expect(v.markerCount, 2, reason: 'no marker without a recording');
+    });
+
+    test('read codes and readiness at start puts fresh snapshots in the drive', () async {
+      final v = await demo();
+      v.readAtStart = true;
+      await v.startLog([pidById[0x0C]!], metric);
+      await waitFor(() => v.logRows > 10);
+      await v.stopLog();
+      final kinds = drive(v).snapshots.where((s) => s.s > 0).map((s) => s.kind).toSet();
+      expect(kinds, containsAll([SnapKind.codes, SnapKind.readiness]));
+    });
+
+    test('start when the car moves: starts once, re-arms only after 30 s still', () async {
+      final v = await demo();
+      var starts = 0;
+      v
+        ..startWhenMoving = true
+        ..stillToRearm = const Duration(milliseconds: 300)
+        ..onAutoStart = () async {
+          starts++;
+          await v.startLog([pidById[0x0C]!], metric);
+        };
+      v.checkAutoStart(speed: 30);
+      await waitFor(() => v.logging);
+      expect(starts, 1);
+      await v.stopLog();
+      v.checkAutoStart(speed: 30);
+      expect(v.logging, isFalse, reason: 'stopped while moving: not straight back on');
+      v.checkAutoStart(speed: 0);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      v.checkAutoStart(speed: 0);
+      v.checkAutoStart(speed: 12);
+      await waitFor(() => v.logging);
+      expect(starts, 2);
+      await v.stopLog();
+    });
+
+    test('start when moving is off by default', () async {
+      final v = await demo();
+      var starts = 0;
+      v.onAutoStart = () async => starts++;
+      v.checkAutoStart(speed: 50);
+      expect(starts, 0);
+    });
+  });
 }

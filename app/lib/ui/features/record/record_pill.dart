@@ -180,7 +180,8 @@ class _RecordPillState extends State<RecordPill> {
     final bg = rec ? hot.withValues(alpha: 0.10) : t.surfaceHigh;
     _shown = rec ? _elapsed() : '';
     final text = rec ? 'Stop · $_shown${low ? ' · low' : ''}' : 'Record';
-    return Semantics(
+    final markers = context.select<SettingsRepository, bool>((s) => s.markers);
+    final pill = Semantics(
       button: true,
       label: rec
           ? 'Stop recording, $_shown recorded${low ? ', data quality low' : ''}'
@@ -239,5 +240,16 @@ class _RecordPillState extends State<RecordPill> {
         ),
       ),
     );
+    if (!(rec && markers)) return pill;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      pill,
+      IconButton(
+        key: const ValueKey('rec-marker'),
+        tooltip: 'Add marker ${v.markerCount + 1}',
+        visualDensity: VisualDensity.compact,
+        onPressed: v.addMarker,
+        icon: Icon(Icons.flag_rounded, color: hot, size: 20),
+      ),
+    ]);
   }
 }

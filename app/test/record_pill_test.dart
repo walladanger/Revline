@@ -106,7 +106,7 @@ void main() {
     expect(find.text('Pick sensors…'), findsOneWidget);
     expect(find.text('System data'), findsOneWidget);
     expect(find.text('Quick benchmark'), findsOneWidget);
-    expect(find.text('not run'), findsOneWidget, reason: 'no benchmark yet: no estimates, Quick benchmark says so');
+    expect(find.textContaining('not run yet'), findsOneWidget, reason: 'no benchmark yet: no estimates, Quick benchmark says so');
     expect(find.textContaining('≈'), findsNothing);
     await tester.tapAt(const Offset(5, 880));
     await tester.pump(const Duration(milliseconds: 400));
@@ -122,8 +122,7 @@ void main() {
     final menu = tester.getRect(find.ancestor(of: find.textContaining('Fast set ('), matching: find.byType(Material)).first);
     expect(menu.width, lessThanOrEqualTo(230));
     final rows = tester.getRect(find.textContaining('Every supported (')).top - tester.getRect(find.textContaining('Fast set (')).top;
-    expect(rows, lessThanOrEqualTo(38));
-    expect(find.text('slow on this adapter'), findsNothing);
+    expect(rows, inInclusiveRange(40, 56), reason: 'two lines a row: name, then detail');
     await tester.tapAt(const Offset(5, 880));
     await tester.pump(const Duration(milliseconds: 400));
     await done(tester, v);
@@ -136,7 +135,7 @@ void main() {
     await tester.pump();
     await openMenu(tester);
     expect(find.textContaining('≈'), findsWidgets);
-    expect(find.text('slow'), findsWidgets);
+    expect(find.textContaining('slow on this adapter'), findsWidgets);
     await tester.tap(find.textContaining('Every supported ('));
     for (var i = 0; i < 100 && !v.logging; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -206,5 +205,50 @@ void main() {
       expect(systemMbPerHour(hz: 10, sensors: 10), 29);
       expect(systemMbPerHour(hz: 10, sensors: perCycle(fast: 4, slow: 30, slowPerCycle: 3)), 20);
     });
+  });
+
+  testWidgets('menu rows explain themselves on a second line', (tester) async {
+    final (s, v) = await boot(tester);
+    await connectDemo(tester, v);
+    s.saveBench(bench(v.currentAdapterKey));
+    await tester.pump();
+    await openMenu(tester);
+    expect(find.textContaining('every cycle'), findsOneWidget);
+    expect(find.textContaining('adapter traffic'), findsOneWidget);
+    expect(find.text('Stop after'), findsOneWidget);
+    expect(find.text('Off'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 880));
+    await tester.pump(const Duration(milliseconds: 400));
+    await done(tester, v);
+  });
+
+  testWidgets('Stop after is picked from the menu and kept', (tester) async {
+    final (s, v) = await boot(tester);
+    await connectDemo(tester, v);
+    await openMenu(tester);
+    await tester.tap(find.text('Stop after'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('15 min'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(s.stopAfterMin, 15);
+    await done(tester, v);
+  });
+
+  testWidgets('the marker flag shows only while recording with markers on', (tester) async {
+    final (s, v) = await boot(tester);
+    await connectDemo(tester, v);
+    expect(find.byKey(const ValueKey('rec-marker')), findsNothing);
+    await tester.runAsync(() => v.startLog([pidById[0x0C]!], const Units(UnitSystem.metric)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('rec-marker')), findsNothing, reason: 'markers off');
+    s.setMarkers(true);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('rec-marker')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(v.markerCount, 1);
+    await done(tester, v);
+    expect(find.byKey(const ValueKey('rec-marker')), findsNothing);
   });
 }

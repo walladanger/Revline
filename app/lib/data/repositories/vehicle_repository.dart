@@ -1177,6 +1177,7 @@ class VehicleRepository extends ChangeNotifier {
       }
       _writeLogRow(timeouts: _cycleTimeouts);
       _linkSnapshot();
+      checkAutoStart(speed: values[0x0D]);
       onFrame?.call({
         't': 'frame',
         'at': DateTime.now().millisecondsSinceEpoch,
@@ -1361,6 +1362,18 @@ class VehicleRepository extends ChangeNotifier {
         }
       }
       await _startLog(pids, u, system);
+      if (readAtStart && logging) {
+        // Read-only: codes + freeze frame, then identity and readiness. Both
+        // land in the drive as snapshots at the moment they're read.
+        unawaited(() async {
+          try {
+            await readCodes();
+            await refreshIdentity();
+          } catch (e) {
+            _rec.warning('read at start failed: $e');
+          }
+        }());
+      }
     } finally {
       _starting = false;
     }
@@ -1376,6 +1389,7 @@ class VehicleRepository extends ChangeNotifier {
     _lastLinkSnap = null;
     _linkCycles = _linkTimeouts = _linkSlowestMs = 0;
     _quality = QualityTracker(thresholds);
+    markerCount = 0;
     lastQualityLow = null;
     lastSummary = null;
     final sink = createLogSink();
@@ -1798,6 +1812,55 @@ class VehicleRepository extends ChangeNotifier {
 
   Duration autoStopCheckEvery = const Duration(seconds: 10);
 
+  /// Settings → Recording → Stop after (null = off). Checked with the guard.
+  Duration? stopAfter;
+
+  /// Read fresh codes, freeze frame and readiness when a recording starts.
+  bool readAtStart = false;
+
+  /// Start recording when the car moves; [onAutoStart] does the starting.
+  bool startWhenMoving = false;
+  Future<void> Function()? onAutoStart;
+
+  /// After a stop, the car must be still this long before moving starts
+  /// another recording (so stopping mid-drive doesn't restart at once).
+  Duration stillToRearm = const Duration(seconds: 30);
+  bool _armed = true;
+  DateTime? _stillSince;
+
+  /// Markers dropped in this recording.
+  int markerCount = 0;
+
+  /// A numbered marker ("marker 3") in the drive and CSV, now.
+  void addMarker() {
+    if (!logging) return;
+    markerCount++;
+    _writeLogRow(event: 'marker $markerCount');
+    _rec.info('marker $markerCount');
+    notifyListeners();
+  }
+
+  /// Called with each speed reading: start a recording when the car moves.
+  void checkAutoStart({required double? speed}) {
+    final now = DateTime.now();
+    final moving = speed != null && speed > 0.5;
+    if (logging || _starting) {
+      _armed = false;
+      _stillSince = null;
+      return;
+    }
+    if (!moving) {
+      final since = _stillSince ??= now;
+      if (!_armed && now.difference(since) >= stillToRearm) _armed = true;
+      return;
+    }
+    _stillSince = null;
+    if (!startWhenMoving || !_armed || onAutoStart == null || benchmarking || state != ConnState.connected) return;
+    _armed = false;
+    _rec.info('starting: the car moved');
+    unawaited(onAutoStart!());
+  }
+
   Timer? _guard;
   DateTime? _quietSince;
   bool _onScreen = true;
@@ -1835,6 +1898,12 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   void _checkGuard() {
+    final limit = stopAfter;
+    final started = logStarted;
+    if (logging && limit != null && started != null && DateTime.now().difference(started) >= limit) {
+      unawaited(_autoStop('Stop after is set to ${_span(limit)}', 'time'));
+      return;
+    }
     if (!logging || !autoStopRecording) {
       _quietSince = null;
       return;

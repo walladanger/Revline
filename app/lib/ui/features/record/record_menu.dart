@@ -8,6 +8,7 @@ import '../../../data/models/record_set.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
+import '../drives/quality_badge.dart' show qualityAmber;
 import '../logging/logging_view.dart';
 
 /// "≈ 9 Hz", "slow on this adapter", "run a benchmark", "≈ 9 Hz · demo".
@@ -78,34 +79,41 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
     return estimateLabel(bench: bench, fast: fast, slow: slow, slowPerCycle: s.slowPerCycle, staleAfter: staleAfter);
   }
 
-  // Compact rows: ~half a phone wide, 36 px high, the note on the same line.
-  const rowHeight = 36.0;
-  const pad = EdgeInsets.symmetric(horizontal: 12);
-  final labelStyle = TextStyle(color: t.text, fontSize: 13.5);
-  String short(String note) => switch (note) {
-        'slow on this adapter' => 'slow',
-        'run a benchmark' => '',
-        _ => note.replaceFirst('≈ ', '≈'),
-      };
-  Widget noteText(String note) => Text(
-        short(note),
-        style: TextStyle(
-          color: note == 'slow on this adapter' ? t.warn : t.muted,
-          fontSize: 11.5,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
+  // Narrow (~half a phone) and two lines a row: the name, then what it means.
+  const pad = EdgeInsets.symmetric(horizontal: 12, vertical: 5);
+  final nameStyle = TextStyle(color: t.text, fontSize: 13.5, fontWeight: FontWeight.w500);
+  TextStyle detailStyle(bool warn) => TextStyle(
+        color: warn ? qualityAmber : t.muted,
+        fontSize: 11.5,
+        height: 1.25,
+        fontFeatures: const [FontFeature.tabularFigures()],
       );
-  PopupMenuItem<String> row(String value, String label, String note, {Widget? lead}) => PopupMenuItem<String>(
+  PopupMenuItem<String> row(String value, String name, String detail, {Widget? lead, String? trailing, bool warn = false}) =>
+      PopupMenuItem<String>(
         value: value,
-        height: rowHeight,
+        height: 46,
         padding: pad,
         child: Row(children: [
-          if (lead != null) ...[lead, const SizedBox(width: 6)],
-          Expanded(child: Text(label, style: labelStyle, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          const SizedBox(width: 8),
-          noteText(note),
+          if (lead != null) ...[lead, const SizedBox(width: 8)],
+          Expanded(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: nameStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (detail.isNotEmpty)
+                Text(detail, style: detailStyle(warn), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 6),
+            Text(trailing, style: TextStyle(color: t.accent, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            Icon(Icons.chevron_right_rounded, size: 16, color: t.muted),
+          ],
         ]),
       );
+  String setDetail(String lead, List<PidDef> ps) {
+    final e = est(ps);
+    if (e == 'run a benchmark') return lead;
+    return '$lead · ${e.replaceFirst('≈ ', '≈')}';
+  }
 
   final gauges = pids(RecordSet.gauges), fast = pids(RecordSet.fast), all = pids(RecordSet.all), saved = pids(RecordSet.saved);
   final def = pids(s.recordDefault);
@@ -121,32 +129,35 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
               box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay)),
           Offset.zero & overlay.size,
         );
+  bool slow(List<PidDef> ps) => est(ps) == 'slow on this adapter';
   final pick = await showMenu<String>(
     context: context,
     position: pos,
-    constraints: const BoxConstraints(minWidth: 200, maxWidth: 224),
+    constraints: const BoxConstraints(minWidth: 210, maxWidth: 228),
     menuPadding: const EdgeInsets.symmetric(vertical: 4),
     items: [
-      row('set:gauges', RecordSet.gauges.label, est(gauges)),
-      row('set:fast', 'Fast set (${fast.length})', est(fast)),
-      row('set:all', 'Every supported (${all.length})', est(all)),
+      row('set:gauges', RecordSet.gauges.label, setDetail('${gauges.length} sensors', gauges), warn: slow(gauges)),
+      row('set:fast', 'Fast set (${fast.length})', setDetail('every cycle', fast), warn: slow(fast)),
+      row('set:all', 'Every supported (${all.length})', setDetail('${all.length} sensors', all), warn: slow(all)),
       if (saved.isEmpty)
-        row('set:saved', 'Pick sensors…', '')
+        row('set:saved', 'Pick sensors…', 'none picked yet')
       else
-        row('set:saved', 'My saved set (${saved.length})', est(saved)),
+        row('set:saved', 'My saved set (${saved.length})', setDetail('${saved.length} sensors', saved), warn: slow(saved)),
       const PopupMenuDivider(height: 8),
       row(
         'system',
         'System data',
-        mbHz == null ? '' : '~${systemMbPerHour(hz: mbHz, sensors: defCycle)} MB/h',
+        mbHz == null ? 'adapter traffic' : 'adapter traffic · ~${systemMbPerHour(hz: mbHz, sensors: defCycle)} MB/h',
         lead: Icon(
           s.includeSystemData ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
           size: 18,
           color: s.includeSystemData ? t.accent : t.muted,
         ),
       ),
+      row('stopAfter', 'Stop after', 'ends recordings on its own',
+          trailing: s.stopAfterMin == 0 ? 'Off' : '${s.stopAfterMin} min'),
       const PopupMenuDivider(height: 8),
-      row('bench', 'Quick benchmark', bench == null ? 'not run' : _ago(bench.at)),
+      row('bench', 'Quick benchmark', bench == null ? 'not run yet · about 15 s' : 'last run ${_ago(bench.at)} · 15 s'),
     ],
   );
   if (pick == null || !context.mounted) return;
@@ -155,6 +166,23 @@ Future<void> showRecordMenu(BuildContext context, VehicleRepository v) async {
       s.setIncludeSystemData(!s.includeSystemData);
     case 'bench':
       await runQuickBenchmark(context, v);
+    case 'stopAfter':
+      final min = await showMenu<int>(
+        context: context,
+        position: pos,
+        constraints: const BoxConstraints(minWidth: 140, maxWidth: 160),
+        menuPadding: const EdgeInsets.symmetric(vertical: 4),
+        items: [
+          for (final m in SettingsRepository.stopAfterChoices)
+            CheckedPopupMenuItem<int>(
+              value: m,
+              height: 38,
+              checked: s.stopAfterMin == m,
+              child: Text(m == 0 ? 'Off' : '$m min'),
+            ),
+        ],
+      );
+      if (min != null) s.setStopAfterMin(min);
     default:
       final set = RecordSet.values.byName(pick.substring(4));
       await startRecording(context, v, set);

@@ -409,7 +409,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Test plan:
   - [x] `dart analyze` / `flutter analyze` → No issues found.
   - [x] `dart test` (packages/obd_core) → 519 passing.
-  - [x] `flutter test` (app) → 282 passing, 8 skipped (screenshot goldens, run with `--run-skipped --tags shots`).
+  - [x] `flutter test` (app) → 293 passing, 8 skipped (screenshot goldens, run with `--run-skipped --tags shots`).
   - [ ] Real adapter + real car — not run.
 - Acceptance:
   - [x] Spec goals covered by the tests above on the demo car and a simulated native dongle.

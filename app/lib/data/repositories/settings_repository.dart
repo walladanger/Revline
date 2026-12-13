@@ -102,6 +102,16 @@ class SettingsRepository extends ChangeNotifier {
   int greenPct = 90;
   bool qualityPopup = true;
 
+  // Recording extras (Settings → Data logging & diagnostics → Recording).
+  /// Stop each recording after this many minutes; 0 = off.
+  int stopAfterMin = 0;
+  static const stopAfterChoices = [0, 1, 5, 15, 60];
+  bool startWhenMoving = false;
+  bool readAtStart = false;
+
+  /// A flag button beside the record pill drops numbered markers.
+  bool markers = false;
+
   /// Saved benchmark results, newest first, at most [maxBench].
   List<BenchResult> benchResults = const [];
   static const maxBench = 20;
@@ -170,6 +180,10 @@ class SettingsRepository extends ChangeNotifier {
   void setIncludeSystemData(bool v) => _setBool('recSystem', includeSystemData, v, (x) => includeSystemData = x);
   void setCsvQualityCols(bool v) => _setBool('recCsvQ', csvQualityCols, v, (x) => csvQualityCols = x);
   void setQualityPopup(bool v) => _setBool('qPopup', qualityPopup, v, (x) => qualityPopup = x);
+  void setStopAfterMin(int v) => _setInt('recStopAfter', stopAfterMin, v, (x) => stopAfterMin = x);
+  void setStartWhenMoving(bool v) => _setBool('recAutoStart', startWhenMoving, v, (x) => startWhenMoving = x);
+  void setReadAtStart(bool v) => _setBool('recReadStart', readAtStart, v, (x) => readAtStart = x);
+  void setMarkers(bool v) => _setBool('recMarkers', markers, v, (x) => markers = x);
 
   void _loadRecording() {
     int pick(String key, List<int> choices, int dflt) {
@@ -195,6 +209,10 @@ class SettingsRepository extends ChangeNotifier {
     final t = _prefs.getInt('qTimeouts');
     lowTimeouts = t != null && t > 0 ? t : 3;
     qualityPopup = _prefs.getBool('qPopup') ?? true;
+    stopAfterMin = pick('recStopAfter', stopAfterChoices, 0);
+    startWhenMoving = _prefs.getBool('recAutoStart') ?? false;
+    readAtStart = _prefs.getBool('recReadStart') ?? false;
+    markers = _prefs.getBool('recMarkers') ?? false;
     final raw = _prefs.getString('benchResults');
     if (raw != null) {
       try {

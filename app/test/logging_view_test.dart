@@ -78,17 +78,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.recordDefault, RecordSet.fast);
     expect(settings.autoStopRecording, isTrue);
-    await tester.ensureVisible(find.byKey(const ValueKey('rec:autoStop')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('rec:autoStop')), 200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rec:autoStop')));
     await tester.pumpAndSettle();
     expect(settings.autoStopRecording, isFalse);
-    await tester.ensureVisible(find.byKey(const ValueKey('rec:system')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('rec:system')), 200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rec:system')));
     await tester.pumpAndSettle();
     expect(settings.includeSystemData, isTrue);
-    await tester.ensureVisible(find.byKey(const ValueKey('rec:slow:6')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('rec:slow:6')), -200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rec:slow:6')));
     await tester.pumpAndSettle();
@@ -128,5 +128,19 @@ void main() {
   testWidgets('Settings: auto-stop moved out of Behaviour', (tester) async {
     await pump(tester, const Scaffold(body: SettingsView()));
     expect(find.text('Stop recording when the engine is off'), findsNothing);
+  });
+
+  testWidgets('Recording: the extras', (tester) async {
+    await pump(tester, const LoggingView());
+    for (final k in ['rec:stopAfter:5', 'rec:autoStart', 'rec:readAtStart', 'rec:markers']) {
+      await tester.scrollUntilVisible(find.byKey(ValueKey(k)), 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey(k)));
+      await tester.pumpAndSettle();
+    }
+    expect(settings.stopAfterMin, 5);
+    expect(settings.startWhenMoving, isTrue);
+    expect(settings.readAtStart, isTrue);
+    expect(settings.markers, isTrue);
   });
 }

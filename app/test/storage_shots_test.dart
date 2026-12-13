@@ -222,6 +222,7 @@ void main() {
       await shoot(tester, 'logging_${name}_phone', size: _phone, preset: 'studioNight', home: LoggingView(initialTab: i));
     }
     await shoot(tester, 'logging_recording_desktop', size: _desktop, preset: 'garage', home: const LoggingView());
+    await shoot(tester, 'logging_recording_extras_desktop', size: const Size(1280, 2000), preset: 'studioNight', home: const LoggingView());
   });
 
   testWidgets('sidebar mark is the Flutter logo for now', (tester) async {
