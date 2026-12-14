@@ -37,6 +37,7 @@
 - [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
 - [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
 - [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
+- [ ] PROD-040.17 — ISO-TP sequence checks and per-ECU PID reads (ported from obd2_kit) — IMPLEMENTING
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
