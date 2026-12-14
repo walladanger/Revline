@@ -38,8 +38,16 @@
 - [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
 - [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
 - [ ] PROD-040.17 — ISO-TP sequence checks and per-ECU PID reads (ported from obd2_kit) — IMPLEMENTING
+- [ ] PROD-040.24 — Verify the TP2.0 read-only module scan on a real car (A5, then CC) — BLOCKED (owner hardware run)
+- [ ] PROD-040.18 — TP2.0 scan & record in Settings → Debugging & logging — REVIEW (Claude)
+- [ ] PROD-040.19 — Settings → Debugging & logging page (debug log, diagnostics, terminal, recording) — REVIEW (Claude)
+- [ ] PROD-040.20 — TP2.0 live data: KWP2000 measuring blocks (`21 xx`) — BACKLOG (unassigned)
+- [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
+- [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
+- [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG

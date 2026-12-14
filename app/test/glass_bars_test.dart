@@ -41,7 +41,10 @@ void main() {
 
   testWidgets('on by default: page scrolls under blurred bars and starts below them', (tester) async {
     await boot(tester);
-    await tester.tap(find.text('Care').last);
+    // Care has no phone bar slot since 2026-12-13: More → Maintenance.
+    await tester.tap(find.text('More').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Maintenance').last);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -66,7 +69,10 @@ void main() {
   testWidgets('turned off: solid bars, page between them', (tester) async {
     final settings = await boot(tester, glass: false);
     expect(settings.glassBars, isFalse);
-    await tester.tap(find.text('Care').last);
+    // Care has no phone bar slot since 2026-12-13: More → Maintenance.
+    await tester.tap(find.text('More').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Maintenance').last);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(EdgeBlur), findsNothing);
     final list = find.byType(ListView).first;
