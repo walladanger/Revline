@@ -42,7 +42,8 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.14 — Verify VasyaDiagnost wake-up — BLOCKED (unassigned)
 - [ ] PROD-040.15 — Pilot read-only BMW and MINI diagnostics — BLOCKED (unassigned)
 - [ ] PROD-040.16 — Pilot preOBD custom telemetry — BLOCKED (unassigned)
-- [ ] PROD-040.17 — Verify the TP2.0 read-only module scan on a real car (A5, then CC) — BLOCKED (owner hardware run)
+- [ ] PROD-040.17 — ISO-TP sequence checks and per-ECU PID reads (ported from obd2_kit) — IMPLEMENTING
+- [ ] PROD-040.24 — Verify the TP2.0 read-only module scan on a real car (A5, then CC) — BLOCKED (owner hardware run)
 - [ ] PROD-040.18 — TP2.0 scan & record in Settings → Debugging & logging — REVIEW (Claude)
 - [ ] PROD-040.19 — Settings → Debugging & logging page (debug log, diagnostics, terminal, recording) — REVIEW (Claude)
 - [ ] PROD-040.20 — TP2.0 live data: KWP2000 measuring blocks (`21 xx`) — BACKLOG (unassigned)
@@ -307,6 +308,33 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: bit-banged break timing over USB-serial is probabilistic on real hardware; retries are not implemented.
 - Handover: next action — real-cable timing check, then the monitor/scan UI wiring.
 
+### PROD-040.17 — ISO-TP sequence checks and per-ECU PID reads
+- ID note (2026-12-12): renumbered from PROD-040.5 after main assigned that ID to Ford MS-CAN, GM SW-CAN and ELM329 support.
+- Parent / requirement / issue: PROD-040; owner request (2026-12-12) to bring the useful parts of `obd2_kit` (github.com/AbdeldjalilChougui/obd2_kit @ `24a3016f3cf88ea394b43182b71733ea91be7908`, v0.1.0) into Revline. Owner chose porting the gains into `obd_core` over adding the package, because `obd_core` already has the multi-transport layer and runs UDS / K-line / TP20 that `obd2_kit` (J1979-only) cannot.
+- Priority / owner / status / dependencies: P2 / agent (obd2_kit-gains session) / IMPLEMENTING / none.
+- Branch / base SHA / latest remote checkpoint / PR: `feat/prod-040.5-obd2-kit-gains` / `c4a001a` / see PR / draft PR (this change).
+- Scope: (1) reject ISO 15765-2 consecutive frames whose sequence number is wrong (gap, repeat, reorder; F→0 wrap allowed) and the ELM headerless `0:`/`1:` segment-index equivalent; (2) `ObdClient.readPidAll(PidDef)` returning one reading per ECU, engine ECU first, plus an optional `PidReading.ecu`. Non-goals: adding `obd2_kit` as a dependency, changing `readPids` (still first answer per PID), UI changes, any transport change.
+- Current behavior and reproduction: `_reassembleIsoTp` appended every consecutive frame regardless of its sequence nibble, so a lost or repeated frame produced a full-length but corrupt message (e.g. a wrong VIN). `readPids` keeps only the first ECU's answer, so a second module's value for the same PID was unreachable.
+- Expected behavior and measurable acceptance: a broken sequence drops that ECU's message only (logged at WARNING on `revline.elm`), other ECUs in the same reply are unaffected, a later first frame starts clean, the F→0 wrap reassembles; incomplete CAN messages are dropped as on main; `readPidAll` returns `{ecu: reading}` sorted 11-bit before 29-bit then by id, `{}` on `NO DATA`, skips malformed ECUs, throws non-benign `ElmException`, refuses computed PIDs without sending anything.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/elm/elm_response.dart`, `packages/obd_core/lib/src/obd_client.dart` (additive: `PidReading.ecu`, `compareEcuIds`, `readPidAll`), `test/isotp_sequence_test.dart`, `test/read_pid_all_test.dart`, `docs/obd2_kit-comparison.md`.
+- Implementation:
+  - [x] Verified `obd2_kit`'s frame parser behaviour and API at the pinned commit.
+  - [x] Sequence tests written first: 6 of 12 failed on `c4a001a` for the intended reason (corrupt message returned).
+  - [x] Implemented sequence checks (headered and headerless) and `readPidAll`.
+- Test plan:
+  - [x] `dart test` in `packages/obd_core` → 491 passing; `dart analyze` clean.
+  - [ ] `flutter analyze` and `flutter test --exclude-tags shots` in `app/` — see PR.
+  - [ ] Real adapter on a multi-ECU CAN car — not run (no hardware available to this agent).
+- Acceptance:
+  - [x] Sequence and per-ECU criteria covered by unit tests.
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Risks / rollback: an adapter that reorders or duplicates frames on the wire will now lose that message instead of returning garbage; callers already handle a missing reply. Rollback: revert the two `elm_response.dart` hunks.
+- Blockers / open defects: none known.
+- Handover: next action — owner review; hardware check on a car with more than one emissions ECU.
+- Merge checkpoint (2026-12-12 UTC): reconciled with main `54ffb31`; main's rejection of incomplete CAN messages is retained. Targeted `dart test test/isotp_sequence_test.dart test/read_pid_all_test.dart test/handshake_test.dart`, `dart analyze`, and app `flutter analyze` could not run (SDKs unavailable, exit 127); CI and independent review remain pending.
+- Verification of merge head `4550880` (2026-12-12 UTC, Linux, Flutter 3.50.1 / Dart 3.14.0): `dart test` in `packages/obd_core` → 518 passing; `dart analyze` clean; app `flutter analyze` clean; `flutter test --exclude-tags shots` → 230 passing, 1 skipped. Independent review and hardware checks remain pending.
+
 ### PROD-040.5 — Ford MS-CAN, GM SW-CAN and ELM329 protocol support
 - Owner: Codex · Status: BLOCKED · Dependencies: existing ELM session and transport support. The production baseline gates remain open.
 - Branch: codex/can-adapter-support · Base: 8bbdf513b94d36f2992a88df9d87c1e6b2769945.
@@ -320,7 +348,8 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence (2026-12-08 UTC, Windows, code revision `6ac2b91`): `dart analyze` and `flutter analyze --no-pub` passed. `dart test` passed 448 tests. `flutter test --no-pub --exclude-tags shots` passed 226 tests with 3 skipped. `git diff --check` passed. `flutter build windows --no-pub` stopped because Flutter requires symlink support.
 - Handover: [draft PR #29](https://github.com/walladanger/Revline/pull/29). Bench or vehicle checks for both secondary buses and representative ELM327/ELM329 hardware, plus independent review, remain pending.
 
-### PROD-040.17 — Verify the TP2.0 read-only module scan on a real car
+### PROD-040.24 — Verify the TP2.0 read-only module scan on a real car
+- ID note (2026-12-14): renumbered from PROD-040.17, which main gave to the ISO-TP work when PR #36 merged first.
 - Parent / requirement / issue: PROD-040; owner question 2026-12-13 "Do we have full TP 2.0 fully working?"; `Revline-iCarsoft-FINDINGS` (A5: 13 TP2.0 modules, CC: 13).
 - Priority / owner / status / dependencies: P1 / Warwick (hardware run), Claude (analysis) / BLOCKED / PROD-040.18 (capture tool) optional.
 - Scope / non-goals: run the read-only module scan (UDS then TP2.0: `1A 9B` / `22 F187…`, `18 00 FF 00`, close) on the A5 and the CC with an ELM327 (USB first, then the BLE IOS-Vlink); compare with the iCarsoft scans. Non-goals: any write, live data.
@@ -349,15 +378,15 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Rollback: revert the branch.
 
 ### PROD-040.20 — TP2.0 live data (measuring blocks)
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.17.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.24.
 - Scope: KWP2000 `21 xx` measuring groups over TP2.0 as live data for a chosen module; the CC engine's 30+ groups are in the replay fixture. Acceptance: values match VCDS/iCarsoft on the same group on a real car.
 
 ### PROD-040.21 — Clear fault memory over TP2.0
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.17.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.24.
 - Scope: KWP `14 FF 00` on a TP2.0 module behind the write gates (ignition, engine off, battery) and a confirmation. Acceptance: codes cleared on a real module, re-read shows the result.
 
 ### PROD-040.22 — TP2.0 service functions
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.17, PROD-040.21, a verified procedure per function.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.24, PROD-040.21, a verified procedure per function.
 - Scope: CC electronic parking brake (TP2.0 0x19), battery regulation (0x33). Only `verified` procedures run on a real car; no copied paid or SecurityAccess sequences.
 
 ### PROD-040.23 — TP2.0 adaptations and coding

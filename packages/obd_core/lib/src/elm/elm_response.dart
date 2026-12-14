@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
+import '../log/rev_log.dart';
 import 'protocols.dart';
+
+final _log = RevLog.of('elm');
 
 /// Status/error strings an ELM327 (or STN11xx/clone) can return instead of data.
 /// Order matters: longer phrases first so `contains` matches the most specific.
@@ -196,7 +199,10 @@ List<ObdMessage> _reassembleIsoTp(List<ObdFrame> frames) {
       case 2: // consecutive frame
         final buf = pending[f.ecu];
         if (buf == null) continue;
-        if (f.data.length < 2 || (f.data[0] & 0x0F) != buf.nextSequence) {
+        final seq = f.data[0] & 0x0F;
+        if (f.data.length < 2 || seq != buf.nextSequence) {
+          _log.warning('ISO-TP from ${f.ecu}: expected sequence ${buf.nextSequence}, got $seq; '
+              'dropping ${buf.length}-byte message');
           pending.remove(f.ecu);
           continue;
         }
@@ -245,8 +251,11 @@ List<ObdMessage> _parseHeaderless(List<String> lines, ObdProtocol protocol) {
     final seg = RegExp(r'^([0-9A-F]):\s*(.*)$').firstMatch(line);
     if (seg != null) {
       final hex = seg.group(2)!.replaceAll(RegExp(r'\s+'), '');
-      if (can && (multi == null || int.parse(seg.group(1)!, radix: 16) != nextRow ||
-          !_isHex(hex) || hex.length.isOdd)) {
+      final index = int.parse(seg.group(1)!, radix: 16);
+      if (can && (multi == null || index != nextRow || !_isHex(hex) || hex.length.isOdd)) {
+        if (multi != null && index != nextRow) {
+          _log.warning('multi-frame reply: expected segment $nextRow, got $index; dropping message');
+        }
         multi = null;
         continue;
       }

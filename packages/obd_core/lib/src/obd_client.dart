@@ -15,10 +15,23 @@ final _log = RevLog.of('elm');
 
 /// One decoded reading.
 class PidReading {
-  PidReading(this.pid, this.value, this.at);
+  PidReading(this.pid, this.value, this.at, {this.ecu});
   final PidDef pid;
   final double value;
   final DateTime at;
+
+  /// The module that answered ("7E8", "18DAF110", "10"…), when known.
+  /// Set by [ObdClient.readPidAll]; null for readings from [ObdClient.readPids],
+  /// which keep one value per PID.
+  final String? ecu;
+}
+
+/// Orders ECU ids the way J1979 tools usually list them: shorter ids first
+/// (11-bit CAN before 29-bit), then by value, so the engine ECU (7E8 /
+/// 18DAF110) comes first.
+int compareEcuIds(String a, String b) {
+  final c = a.length.compareTo(b.length);
+  return c != 0 ? c : a.compareTo(b);
 }
 
 /// A batch of readings from one polling cycle.
@@ -163,6 +176,42 @@ class ObdClient {
       }
     }
     return out;
+  }
+
+  /// Reads Mode 01 [pid] once and returns one reading per ECU that answered,
+  /// in [compareEcuIds] order (engine ECU first).
+  ///
+  /// [readPids] keeps only the first answer for each PID, which hides the
+  /// others when several modules report the same PID (for example vehicle
+  /// speed from both the engine and the transmission). Use this when you
+  /// need to see every module's value.
+  ///
+  /// Returns an empty map when no ECU supports the PID (`NO DATA`). An ECU
+  /// whose reply is malformed is left out. Other adapter errors are thrown
+  /// as [ElmException].
+  Future<Map<String, PidReading>> readPidAll(PidDef pid) async {
+    if (pid.pid > 0xFF) {
+      throw ArgumentError.value(pid.pid, 'pid', 'computed PIDs are derived locally and cannot be requested');
+    }
+    List<ObdMessage> msgs;
+    try {
+      msgs = await session.request(pid.request);
+    } on ElmException catch (e) {
+      if (e.isBenign) return {};
+      rethrow;
+    }
+    final now = DateTime.now();
+    final byEcu = <String, PidReading>{};
+    for (final m in msgs) {
+      if (byEcu.containsKey(m.ecu)) continue;
+      final data = splitMode01(m.data)[pid.pid];
+      if (data == null) continue;
+      try {
+        byEcu[m.ecu] = PidReading(pid, pid.decode(data), now, ecu: m.ecu);
+      } catch (_) {/* malformed frame from this ECU; skip it */}
+    }
+    final ids = byEcu.keys.toList()..sort(compareEcuIds);
+    return {for (final id in ids) id: byEcu[id]!};
   }
 
   /// Continuous polling. Fast PIDs every cycle, others every [slowEvery] cycles.
