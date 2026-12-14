@@ -40,6 +40,7 @@ export 'src/tp20/elm_can_port.dart';
 export 'src/tp20/kwp2000.dart';
 export 'src/tp20/tp20_channel.dart';
 export 'src/transport.dart';
+export 'src/uds/brand_live.dart';
 export 'src/uds/brand_pack.dart';
 export 'src/uds/generic_scan.dart';
 export 'src/uds/module_scan.dart';

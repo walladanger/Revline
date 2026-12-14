@@ -109,6 +109,9 @@ class DemoElm327 {
 
   // Simulated service state (demo identifiers, not real VW values).
   final _sessions = <String, int>{}; // module tx → active UDS session
+
+  /// Test hook: the UDS session the simulated module at [tx] is in (1 = default).
+  int udsSession(String tx) => _sessions[tx] ?? 1;
   int oilServiceKm = 640;
   int inspectionKm = 2150;
   String epbState = 'closed';
@@ -558,6 +561,9 @@ class DemoElm327 {
       '2203' when txHeader == '714' => u16(oilServiceKm),
       '2204' when txHeader == '714' => u16(inspectionKm),
       '04F2' when txHeader == '710' => batteryData,
+      // Engine oil temperature, (A*256+B-2731)/10 °C: only in the extended
+      // session, like many VAG measuring values. 0x0E2F = 90.0 °C.
+      '11BE' when txHeader == '7E0' && extended => const [0x0E, 0x2F],
       _ => null,
     };
     if (data == null) return _isoTp(m.rx, [0x7F, 0x22, 0x31]); // requestOutOfRange

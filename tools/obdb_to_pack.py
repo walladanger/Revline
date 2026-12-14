@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Build a Revline data pack of manufacturer live values from OBDb signal sets.
+
+OBDb (https://github.com/OBDb) publishes one repository per model with a
+`signalsets/v3/default.json` describing mode 22 requests and how to decode
+them. This tool turns one or more of those repositories into a `revline-pack`
+JSON file whose `uds.live` rows `obd_core`'s `BrandLivePid` reads.
+
+OBDb data is licensed CC BY-SA 4.0. The generated pack keeps that licence and
+its credit in `meta.notice`; it is installed by the user like any other pack and
+must not be committed to this repository or bundled in the app build.
+
+Only what Revline reads safely today is converted: 11-bit CAN, normal
+addressing, service 22. J1979 (service 01) rows are skipped because `obd_core`
+already has them; 29-bit, extended-address and K-line commands are skipped and
+counted in the summary.
+
+Usage:
+  python3 tools/obdb_to_pack.py --year 2014 --id vag-audi-a5-2014 \\
+      --title "Audi A5 2014 live values (OBDb)" --out audi-a5-2014.revpack.json \\
+      path/to/OBDb/Audi-A5 [path/to/OBDb/Audi ...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import sys
+from pathlib import Path
+
+NOTICE = (
+    "Live-value definitions from the Open Vehicle Database (OBDb, https://github.com/OBDb), "
+    "licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). "
+    "Converted to the Revline pack format by tools/obdb_to_pack.py; this pack is shared "
+    "under the same licence. Sources: {sources}."
+)
+
+UNITS = {
+    "celsius": "°C",
+    "fahrenheit": "°F",
+    "percent": "%",
+    "degrees": "°",
+    "newtonMeters": "Nm",
+    "milliseconds": "ms",
+    "seconds": "s",
+    "minutes": "min",
+    "hours": "h",
+    "bars": "bar",
+    "kilopascal": "kPa",
+    "psi": "psi",
+    "kilometers": "km",
+    "miles": "mi",
+    "meters": "m",
+    "centimeters": "cm",
+    "millimeters": "mm",
+    "volts": "V",
+    "millivolts": "mV",
+    "amps": "A",
+    "milliamps": "mA",
+    "ampereHours": "Ah",
+    "kilowattHours": "kWh",
+    "watts": "W",
+    "milliohms": "mΩ",
+    "rpm": "rpm",
+    "kilometersPerHour": "km/h",
+    "liters": "l",
+    "metersPerSecondSquared": "m/s²",
+    "radians": "rad",
+    "gravity": "g",
+}
+
+STATE_UNITS = {
+    "offon": {0: "Off", 1: "On"},
+    "noyes": {0: "No", 1: "Yes"},
+}
+
+
+def matches_year(flt: dict | None, year: int) -> bool:
+    """OBDb's model-year filter: a missing filter applies to every year;
+    `from` > `to` means "outside the gap" (year >= from or year <= to)."""
+    if not flt:
+        return True
+    lo, hi, years = flt.get("from"), flt.get("to"), flt.get("years") or []
+    if lo is not None and hi is not None:
+        if lo < hi and lo <= year <= hi:
+            return True
+        if lo >= hi and (year >= lo or year <= hi):
+            return True
+    elif hi is not None:
+        if year <= hi:
+            return True
+    elif lo is not None:
+        if year >= lo:
+            return True
+    return year in years
+
+
+def convert_signal(cmd: dict, sig: dict) -> dict:
+    fmt = sig.get("fmt") or {}
+    unit_key = fmt.get("unit") or ""
+    row: dict = {
+        "id": sig["id"],
+        "did": cmd["cmd"]["22"].upper(),
+        "name": sig.get("name") or sig["id"],
+        "unit": UNITS.get(unit_key, ""),
+        "tx": cmd["hdr"].upper(),
+    }
+    if "rax" in cmd:
+        row["rx"] = cmd["rax"].upper()
+    if sig.get("path"):
+        row["group"] = sig["path"]
+    row["len"] = int(fmt["len"])
+    if fmt.get("bix"):
+        row["bix"] = int(fmt["bix"])
+    if fmt.get("sign"):
+        row["signed"] = True
+    if fmt.get("blsb"):
+        row["lsbFirst"] = True
+    for key in ("mul", "div", "add"):
+        if key in fmt:
+            row[key] = fmt[key]
+    if "max" in fmt:
+        # OBDb clamps to [min, max] with min defaulting to 0.
+        row["min"] = fmt.get("min", 0)
+        row["max"] = fmt["max"]
+    if "map" in fmt:
+        texts = {}
+        for raw, v in fmt["map"].items():
+            texts[str(int(raw))] = (v.get("description") or v.get("value")) if isinstance(v, dict) else str(v)
+        row["map"] = texts
+    elif unit_key in STATE_UNITS and row["len"] == 1:
+        row["map"] = {str(k): t for k, t in STATE_UNITS[unit_key].items()}
+    return row
+
+
+def convert(repos: list[Path], year: int) -> tuple[list[dict], dict]:
+    rows: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    skipped = {"other_service": 0, "not_11bit": 0, "extended_address": 0, "kline": 0, "year": 0, "duplicate": 0}
+    for repo in repos:
+        path = repo / "signalsets" / "v3" / "default.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for cmd in data.get("commands", []):
+            service = cmd.get("cmd") or {}
+            if set(service) != {"22"}:
+                skipped["other_service"] += 1
+                continue
+            if len(cmd.get("hdr", "")) != 3:
+                skipped["not_11bit"] += 1
+                continue
+            if "eax" in cmd or "tst" in cmd:
+                skipped["extended_address"] += 1
+                continue
+            if "proto" in cmd:
+                skipped["kline"] += 1
+                continue
+            if not matches_year(cmd.get("filter"), year):
+                skipped["year"] += 1
+                continue
+            for sig in cmd.get("signals", []):
+                key = (cmd["hdr"].upper(), service["22"].upper(), sig["id"])
+                if key in seen:
+                    skipped["duplicate"] += 1
+                    continue
+                seen.add(key)
+                rows.append(convert_signal(cmd, sig))
+    return rows, skipped
+
+
+def build_pack(repos: list[Path], year: int, pack_id: str, title: str, make: str, today: _dt.date) -> tuple[dict, dict]:
+    rows, skipped = convert(repos, year)
+    sources = ", ".join(f"OBDb/{r.name}" for r in repos)
+    pack = {
+        "meta": {
+            "format": "revline-pack",
+            "schema": 1,
+            "id": pack_id,
+            "make": make,
+            "title": title,
+            "version": today.strftime("%Y.%m.%d"),
+            "built": _dt.datetime(today.year, today.month, today.day, tzinfo=_dt.timezone.utc).isoformat(),
+            "counts": {"live": len(rows)},
+            "notice": NOTICE.format(sources=sources),
+        },
+        "uds": {"live": rows},
+    }
+    return pack, skipped
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("repos", nargs="+", type=Path, help="checked-out OBDb model repositories")
+    ap.add_argument("--year", type=int, required=True, help="model year; OBDb filters rows by year")
+    ap.add_argument("--id", required=True, help="pack id, e.g. vag-audi-a5-2014")
+    ap.add_argument("--title", required=True)
+    ap.add_argument("--make", default="Volkswagen Group")
+    ap.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args(argv)
+
+    pack, skipped = build_pack(args.repos, args.year, args.id, args.title, args.make, _dt.date.today())
+    args.out.write_text(json.dumps(pack, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    live = pack["uds"]["live"]
+    modules = sorted({r["tx"] for r in live})
+    print(f"{args.out}: {len(live)} live values on {len(modules)} modules ({', '.join(modules)})")
+    print("skipped: " + ", ".join(f"{k} {v}" for k, v in skipped.items() if v))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -22,6 +22,21 @@ int? _asInt(Object? v) {
 }
 
 /// One manufacturer live value, read with `22 <did>`.
+///
+/// Two row shapes decode the payload (the bytes after the `62 DID` echo):
+///
+/// * byte rows: `bytes` big-endian bytes from the start, `raw * scale + offset`
+///   (the original pack shape);
+/// * bit rows, the open OBDb signal format: `bix` (bit offset, counted
+///   MSB-first from the first data byte), `len` (bits), optional `signed`,
+///   `lsbFirst` (little-endian bytes), `mul`, `div`, `add`, `min`/`max` (the
+///   scaled value is clamped when both are given) and `map` (raw value →
+///   text, for states).
+///
+/// A row may name its own control module (`tx`/`rx`), the diagnostic session
+/// it needs (`session`, e.g. `03` extended), a display `group`, a stable `id`
+/// and the model `years` it applies to. All of these are optional, so packs
+/// written before them still parse and decode the same.
 class BrandLivePid {
   const BrandLivePid({
     required this.did,
@@ -30,24 +45,116 @@ class BrandLivePid {
     this.bytes = 1,
     this.scale = 1,
     this.offset = 0,
-  });
+    this.id,
+    this.tx,
+    int? rx,
+    this.session,
+    this.group,
+    this.bitOffset,
+    this.bitLength,
+    this.signed = false,
+    this.lsbFirst = false,
+    this.min,
+    this.max,
+    this.enumTexts = const {},
+    this.fromYear,
+    this.toYear,
+  }) : _rx = rx;
 
   final int did;
   final String name;
   final String unit;
 
-  /// Width of the payload, big-endian, starting at the first data byte.
+  /// Width of the payload, big-endian, starting at the first data byte
+  /// (byte rows; ignored when [bitLength] is set).
   final int bytes;
+
+  /// `raw * scale + offset`. Bit rows store `mul / div` and `add` here.
   final double scale;
   final double offset;
 
-  double? decode(List<int> payload) {
-    if (payload.length < bytes || bytes <= 0) return null;
-    var raw = 0;
-    for (var i = 0; i < bytes; i++) {
-      raw = (raw << 8) | payload[i];
+  /// Stable identifier (OBDb signal id), unique within a pack.
+  final String? id;
+
+  /// Physical request id of the control module; null = the caller's default.
+  final int? tx;
+  final int? _rx;
+
+  /// Response id; defaults to `tx + 8` like the rest of the pack format.
+  int? get rx => _rx ?? (tx == null ? null : tx! + 8);
+
+  /// UDS session sub-function the module must be in (`0x03` = extended);
+  /// null = the default session.
+  final int? session;
+  final String? group;
+
+  /// Bit-level layout (null = byte row).
+  final int? bitOffset;
+  final int? bitLength;
+  final bool signed;
+  final bool lsbFirst;
+  final double? min;
+  final double? max;
+
+  /// Raw value → text, for state signals.
+  final Map<int, String> enumTexts;
+  final int? fromYear;
+  final int? toYear;
+
+  bool get isEnum => enumTexts.isNotEmpty;
+
+  /// Whether this row applies to a car of [modelYear] (unknown year: yes).
+  bool appliesTo(int? modelYear) {
+    if (modelYear == null) return true;
+    if (fromYear != null && modelYear < fromYear!) return false;
+    if (toYear != null && modelYear > toYear!) return false;
+    return true;
+  }
+
+  int? _raw(List<int> payload) {
+    final len = bitLength;
+    if (len == null) {
+      if (payload.length < bytes || bytes <= 0) return null;
+      var raw = 0;
+      for (var i = 0; i < bytes; i++) {
+        raw = (raw << 8) | payload[i];
+      }
+      return raw;
     }
-    return raw * scale + offset;
+    final start = bitOffset ?? 0;
+    if (len <= 0 || len > 52 || start < 0 || start + len > payload.length * 8) return null;
+    var data = payload;
+    if (lsbFirst && len > 8) {
+      final first = start ~/ 8;
+      final count = (len + 7) ~/ 8;
+      data = [...payload];
+      data.setRange(first, first + count, payload.sublist(first, first + count).reversed);
+    }
+    var raw = 0;
+    for (var i = start; i < start + len; i++) {
+      final bit = (data[i ~/ 8] >> (7 - i % 8)) & 1;
+      raw = (raw << 1) | bit;
+    }
+    if (signed && raw & (1 << (len - 1)) != 0) raw -= 1 << len;
+    return raw;
+  }
+
+  /// The scaled value, or null when the payload is too short.
+  double? decode(List<int> payload) {
+    final raw = _raw(payload);
+    if (raw == null) return null;
+    var v = raw * scale + offset;
+    final lo = min, hi = max;
+    if (lo != null && hi != null && hi > lo) v = v.clamp(lo, hi).toDouble();
+    return v;
+  }
+
+  /// The state text of an enumeration row (null: not an enum, too short, or
+  /// a raw value the pack does not name).
+  String? decodeText(List<int> payload) {
+    if (!isEnum) return null;
+    final raw = _raw(payload);
+    return raw == null ? null : enumTexts[raw];
   }
 
   static BrandLivePid? parse(Object? row) {
@@ -55,13 +162,37 @@ class BrandLivePid {
       final did = _asInt(row['did']);
       final name = row['name']?.toString();
       if (did == null || name == null) return null;
+      double? num_(String k) => (row[k] as num?)?.toDouble();
+      final mul = num_('mul');
+      final div = num_('div');
+      final bitLength = (row['len'] as num?)?.toInt();
+      final years = row['years'];
+      final map = row['map'];
       return BrandLivePid(
         did: did,
         name: name,
         unit: row['unit']?.toString() ?? '',
         bytes: (row['bytes'] as num?)?.toInt() ?? 1,
-        scale: (row['scale'] as num?)?.toDouble() ?? 1,
-        offset: (row['offset'] as num?)?.toDouble() ?? 0,
+        scale: num_('scale') ?? (mul ?? 1) / (div == null || div == 0 ? 1 : div),
+        offset: num_('offset') ?? num_('add') ?? 0,
+        id: row['id']?.toString(),
+        tx: _asInt(row['tx']),
+        rx: _asInt(row['rx']),
+        session: _asInt(row['session']),
+        group: row['group']?.toString(),
+        bitOffset: (row['bix'] as num?)?.toInt(),
+        bitLength: bitLength,
+        signed: row['signed'] == true,
+        lsbFirst: row['lsbFirst'] == true,
+        min: num_('min'),
+        max: num_('max'),
+        enumTexts: {
+          if (map is Map)
+            for (final e in map.entries)
+              if (int.tryParse('${e.key}') case final k?) k: '${e.value}',
+        },
+        fromYear: years is List && years.isNotEmpty ? (years[0] as num?)?.toInt() : null,
+        toYear: years is List && years.length > 1 ? (years[1] as num?)?.toInt() : null,
       );
     }
     if (row is List && row.length >= 2) {
@@ -77,6 +208,32 @@ class BrandLivePid {
       );
     }
     return null;
+  }
+
+  /// The row as pack JSON; [parse] reads it back.
+  Map<String, Object?> toJson() {
+    String h(int v, int w) => v.toRadixString(16).toUpperCase().padLeft(w, '0');
+    return {
+      if (id != null) 'id': id,
+      'did': h(did, 4),
+      'name': name,
+      'unit': unit,
+      if (tx != null) 'tx': h(tx!, 3),
+      if (_rx != null) 'rx': h(_rx, 3),
+      if (session != null) 'session': h(session!, 2),
+      if (group != null) 'group': group,
+      if (bitLength == null) 'bytes': bytes,
+      if (bitOffset != null) 'bix': bitOffset,
+      if (bitLength != null) 'len': bitLength,
+      if (signed) 'signed': true,
+      if (lsbFirst) 'lsbFirst': true,
+      'scale': scale,
+      'offset': offset,
+      if (min != null) 'min': min,
+      if (max != null) 'max': max,
+      if (enumTexts.isNotEmpty) 'map': {for (final e in enumTexts.entries) '${e.key}': e.value},
+      if (fromYear != null || toYear != null) 'years': [fromYear, toYear],
+    };
   }
 }
 
@@ -198,18 +355,7 @@ class UdsProfile {
         if (dtcChain.isNotEmpty) 'dtc_read_chain': dtcChain,
         if (identDids.isNotEmpty)
           'ident_dids': [for (final d in identDids) d.toRadixString(16).toUpperCase().padLeft(4, '0')],
-        if (livePids.isNotEmpty)
-          'live': [
-            for (final p in livePids)
-              {
-                'did': p.did.toRadixString(16).toUpperCase().padLeft(4, '0'),
-                'name': p.name,
-                'unit': p.unit,
-                'bytes': p.bytes,
-                'scale': p.scale,
-                'offset': p.offset,
-              },
-          ],
+        if (livePids.isNotEmpty) 'live': [for (final p in livePids) p.toJson()],
         if (targets.isNotEmpty)
           'targets': [
             for (final t in targets) [t.txHex, t.rxHex, t.name],

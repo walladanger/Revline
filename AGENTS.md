@@ -50,6 +50,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
 - [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
 - [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
+- [ ] PROD-040.25 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
@@ -394,6 +395,33 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.23 — TP2.0 adaptations and coding
 - Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.22.
 - Scope: read adaptation channels and long coding over TP2.0 first; any write behind the agent/coding write toggle and a verified procedure.
+
+### PROD-040.25 — VAG live values from an OBDb-derived pack
+- Parent / requirement / issue: PROD-040, PROD-040.2 (pack-driven UDS profile); owner request 2026-12-14 (project thread "Survey VW/OBD repos for Revline": survey of 21 reference repos, owner chose "VAG PID catalogue" first). Survey and plan: project files `repo-survey/vag-obd-repo-survey.md`, `repo-survey/vag-pid-catalogue-plan.md`.
+- Priority / owner / status / dependencies: P2 / Claude / REVIEW / PROD-040.2.
+- Branch / base SHA / PR: `feat/prod-040.25-vag-pack-live` / `227359f` / draft PR (this change).
+- Scope: (a) `BrandLivePid` gains optional per-row `tx`/`rx`, `session`, `group`, `id`, `years` and the OBDb bit layout (`bix` MSB-first, `len`, `signed`, `lsbFirst`, `mul`/`div`/`add`, `min`/`max` clamp, `map` state texts); old `{bytes, scale, offset}` rows decode as before. (b) `readBrandLive` reads rows module by module with `22 DID`; `10 03` … `10 01` only around rows that declare session 03; NRCs reported per row; adapter restored to 7DF. Only services `10` and `22` (`readBrandLiveServices`). (c) `tools/obdb_to_pack.py` converts OBDb model repos (`signalsets/v3/default.json`) for one model year into a `revline-pack` with `uds.live` rows and the CC BY-SA 4.0 credit in `meta.notice`. Non-goals: app UI (follow-up), bundling or committing OBDb data, TP2.0/K-line live values (PROD-040.20), nullmin/nullmax.
+- Licensing: Revline is MIT; OBDb data is CC BY-SA 4.0, so it lives only in generated packs (installed by the user, kept out of the repo and app build as `data_pack.dart` already requires). The converter's test fixture is synthetic. ConnorHowell/vag-uds-ids (no licence) was not used.
+- Expected behavior and measurable acceptance: OBDb test vectors decode to OBDb's expected values; legacy rows unchanged; per-row session bracket and restore proven on the demo car; converter applies OBDb's model-year filter, skips 29-bit / extended-address / K-line / non-22 commands and duplicates.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/uds/brand_pack.dart` (`BrandLivePid` fields, `decodeText`, `appliesTo`, `toJson`), `lib/src/uds/brand_live.dart` (new: `readBrandLive`, `BrandLiveReading`), `lib/obd_core.dart`, `lib/src/demo/demo_elm.dart` (extended-session-only DID `11BE` on 7E0, `udsSession` test hook), `test/brand_live_test.dart` (new), `tools/obdb_to_pack.py`, `tools/test_obdb_to_pack.py`, `tools/testdata/obdb_sample/`.
+- Implementation:
+  - [x] Tests written first (`brand_live_test.dart`); failed to compile on `227359f` for the missing API.
+  - [x] `BrandLivePid` bit-level decode and new row fields; `readBrandLive`; converter with unit tests.
+  - [ ] App surface for pack live values (live data screen) — not started; proposed follow-up.
+- Test plan:
+  - [x] `dart test` in `packages/obd_core` → 532 passing; `dart analyze` clean (Dart 3.14.3, Linux).
+  - [x] `python3 -m unittest discover -s tools -p test_obdb_to_pack.py` → 4 passing.
+  - [x] Off-repo cross-check: all 7,717 OBDb mode 22 test cases for Audi-A5, Volkswagen-CC and Volkswagen-Golf decoded with `BrandLivePid` → 9,649 values match OBDb's expected value, 22 differ (one CC dash ambient-temperature signal whose test cases disagree with its own definition, one A5 post-injection signal), 107 expected nulls come from OBDb nullmin/nullmax (not supported yet), 69 vectors unusable.
+  - [x] Sample packs generated: Audi A5 2014 → 580 live values on 11 modules; VW CC 2012 → 850 on 5 modules (not committed).
+  - [ ] `flutter analyze` / `flutter test` in `app/` — no Flutter SDK in this session; CI.
+  - [ ] Real car: read engine oil temperature, gearbox temperature and battery values on the A5 and the CC against VCDS/iCarsoft — owner hardware run.
+- Acceptance:
+  - [x] Decode and read-path criteria covered by unit tests.
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Risks / rollback: read-only; a wrong row costs one request and shows an NRC. `10 03` changes the module's session briefly and is always followed by `10 01`. Rollback: revert the branch; packs without the new keys are unaffected.
+- Blockers / open defects: OBDb asks products shipping its data to contact obdb@clutch.engineering before launch — owner decision before any public pack source.
+- Handover: next action — owner review; then the live-data screen for pack values and a real-car check.
 
 ### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
 - Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).

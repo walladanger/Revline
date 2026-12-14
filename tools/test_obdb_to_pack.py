@@ -1,0 +1,62 @@
+import datetime as dt
+import unittest
+from pathlib import Path
+
+from obdb_to_pack import build_pack, matches_year
+
+SAMPLE = Path(__file__).parent / "testdata" / "obdb_sample"
+
+
+class ObdbToPackTest(unittest.TestCase):
+    def build(self, year):
+        return build_pack([SAMPLE], year, "test-pack", "Test", "VAG", dt.date(2026, 12, 14))
+
+    def test_year_filter_follows_obdb(self):
+        self.assertTrue(matches_year(None, 2014))
+        self.assertTrue(matches_year({"from": 2010, "to": 2015}, 2014))
+        self.assertFalse(matches_year({"from": 2010, "to": 2015}, 2016))
+        self.assertFalse(matches_year({"to": 2009, "from": 2016}, 2014))
+        self.assertTrue(matches_year({"to": 2009, "from": 2016}, 2017))
+        self.assertTrue(matches_year({"years": [2014]}, 2014))
+
+    def test_rows_and_skips(self):
+        pack, skipped = self.build(2014)
+        live = pack["uds"]["live"]
+        self.assertEqual([r["id"] for r in live], ["SAMPLE_OIL_T", "SAMPLE_CABIN_T", "SAMPLE_AC_ON", "SAMPLE_GEAR"])
+        self.assertEqual(skipped["duplicate"], 1)
+        self.assertEqual(skipped["year"], 1)
+        self.assertEqual(skipped["other_service"], 1)
+        self.assertEqual(skipped["not_11bit"], 1)
+        self.assertEqual(skipped["extended_address"], 1)
+        _, later = self.build(2017)
+        self.assertEqual(later["year"], 1, "the 2010-2015 command drops out instead")
+
+    def test_row_format(self):
+        live = {r["id"]: r for r in self.build(2014)[0]["uds"]["live"]}
+        oil = live["SAMPLE_OIL_T"]
+        self.assertEqual(oil["tx"], "7E0")
+        self.assertEqual(oil["rx"], "7E8")
+        self.assertEqual(oil["did"], "ABCD")
+        self.assertEqual(oil["unit"], "°C")
+        self.assertEqual(oil["group"], "Engine")
+        self.assertEqual((oil["len"], oil["div"], oil["add"]), (16, 10, -273.1))
+        cabin = live["SAMPLE_CABIN_T"]
+        self.assertTrue(cabin["signed"])
+        self.assertEqual((cabin["min"], cabin["max"]), (-64, 63.5))
+        ac = live["SAMPLE_AC_ON"]
+        self.assertEqual((ac["bix"], ac["len"]), (15, 1))
+        self.assertEqual(ac["map"], {"0": "Off", "1": "On"})
+        self.assertEqual(live["SAMPLE_GEAR"]["map"], {"1": "Reverse", "3": "First gear"})
+        self.assertNotIn("min", live["SAMPLE_GEAR"], "enumerations have no max, so no clamp")
+
+    def test_meta_carries_the_licence(self):
+        meta = self.build(2014)[0]["meta"]
+        self.assertEqual(meta["format"], "revline-pack")
+        self.assertEqual(meta["version"], "2026.12.14")
+        self.assertEqual(meta["counts"], {"live": 4})
+        self.assertIn("CC BY-SA 4.0", meta["notice"])
+        self.assertIn("OBDb/obdb_sample", meta["notice"])
+
+
+if __name__ == "__main__":
+    unittest.main()
