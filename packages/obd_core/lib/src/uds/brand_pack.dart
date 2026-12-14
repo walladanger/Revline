@@ -30,6 +30,7 @@ class BrandLivePid {
     this.bytes = 1,
     this.scale = 1,
     this.offset = 0,
+    this.models = const [],
   });
 
   final int did;
@@ -40,6 +41,16 @@ class BrandLivePid {
   final int bytes;
   final double scale;
   final double offset;
+
+  /// VIN model codes (characters 7–8) this signal is known to apply to, e.g.
+  /// `['AN']` for the US-market CC. Empty means every car the pack covers —
+  /// use this for a signal confirmed (or only plausible) on one platform,
+  /// such as a pre-MQB PQ35/PQ46 identifier that may read differently, or not
+  /// at all, on a newer VW-group car sharing the same brand pack.
+  final List<String> models;
+
+  bool appliesToVin(String? vin) =>
+      models.isEmpty || (vin != null && vin.length >= 8 && models.contains(vin.substring(6, 8).toUpperCase()));
 
   double? decode(List<int> payload) {
     if (payload.length < bytes || bytes <= 0) return null;
@@ -62,6 +73,7 @@ class BrandLivePid {
         bytes: (row['bytes'] as num?)?.toInt() ?? 1,
         scale: (row['scale'] as num?)?.toDouble() ?? 1,
         offset: (row['offset'] as num?)?.toDouble() ?? 0,
+        models: [for (final x in (row['models'] as List? ?? const [])) '$x'.toUpperCase()],
       );
     }
     if (row is List && row.length >= 2) {
@@ -78,6 +90,16 @@ class BrandLivePid {
     }
     return null;
   }
+
+  Map<String, Object?> toJson() => {
+        'did': did.toRadixString(16).toUpperCase().padLeft(4, '0'),
+        'name': name,
+        'unit': unit,
+        'bytes': bytes,
+        'scale': scale,
+        'offset': offset,
+        if (models.isNotEmpty) 'models': models,
+      };
 }
 
 /// A pack's UDS read profile.
@@ -96,6 +118,10 @@ class UdsProfile {
   final List<BrandLivePid> livePids;
 
   bool get isEmpty => targets.isEmpty && dtcChain.isEmpty && identDids.isEmpty && livePids.isEmpty;
+
+  /// Live PIDs that apply to this VIN's model code, e.g. CC-only identifiers
+  /// stay off every other VW-group car sharing the same brand pack.
+  List<BrandLivePid> livePidsFor(String? vin) => [for (final p in livePids) if (p.appliesToVin(vin)) p];
 
   /// Options for [scanGenericUdsModules], with pack values taking precedence
   /// over the standard defaults only where the pack actually says something.
@@ -198,18 +224,7 @@ class UdsProfile {
         if (dtcChain.isNotEmpty) 'dtc_read_chain': dtcChain,
         if (identDids.isNotEmpty)
           'ident_dids': [for (final d in identDids) d.toRadixString(16).toUpperCase().padLeft(4, '0')],
-        if (livePids.isNotEmpty)
-          'live': [
-            for (final p in livePids)
-              {
-                'did': p.did.toRadixString(16).toUpperCase().padLeft(4, '0'),
-                'name': p.name,
-                'unit': p.unit,
-                'bytes': p.bytes,
-                'scale': p.scale,
-                'offset': p.offset,
-              },
-          ],
+        if (livePids.isNotEmpty) 'live': [for (final p in livePids) p.toJson()],
         if (targets.isNotEmpty)
           'targets': [
             for (final t in targets) [t.txHex, t.rxHex, t.name],
