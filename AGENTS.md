@@ -53,6 +53,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
+- [ ] PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -406,7 +407,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake
 - Parent / requirement / issue: PROD-060; [issue #30](https://github.com/walladanger/Revline/issues/30) (P0: Live eight-stage diagnostic connection screen driven by actual ECU handshake).
 - Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / none.
-- Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.2-eight-stage-connect` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / local uncommitted worktree / PR pending.
+- Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.2-eight-stage-connect` / `227359fec058d50c81f8b844ec062776ee5aaa2b` (main has since moved to `80ede1f`; no rebase performed on this tracker refresh) / `4b125b2` + this tracker-refresh commit / [PR #41](https://github.com/walladanger/Revline/pull/41) (open, CI Auditor: code and tests approved).
 - Scope: shared pure-Dart per-attempt stage contract (8 ordered stages, statuses, monotonic timestamps, redacted evidence, recovery, attempted vs confirmed protocol, simulated/reconnect flags), real operation-boundary instrumentation in ELM/native dongle/repository, vertical checklist in ConnectSheet + details summary, cancel/retry/copy diagnostics/done controls, read-only optional identity probes. Non-goals: scripted/timer progress, duplicate handshake logic, ECU writes, invented firmware/protocol/VIN, changing the existing 13-command ELM initial wire sequence.
 - Current behavior and reproduction: ConnectSheet popped immediately on adapter selection and only showed coarse status text; `ElmSession.initialize`/`probeCar`, `ObdClient`, `DongleClient` and `VehicleRepository` exposed no per-attempt stage events, evidence, recovery, or attempt fencing.
 - Expected behavior and measurable acceptance: exact 8 ordered stages render live; stage 6 passes only after a valid parsed Mode 01 PID 00 (`41 00`, >=6 bytes) ECU frame; `NO DATA`/silent car leaves stages 7–8 pending and `waitingForCar`; wake-up moves 5–8 to passed; malformed/echo-only never reaches stage 8; unsupported optional adapter commands are non-fatal; native dongle passes stages 3–4 from protocol ACK/CAN-id config; terminal-only profiles pass stage 5 and skip 6–8; reconnect starts a new attempt id resetting/revalidating 2–8; stale/cancelled events cannot mutate state; VIN/secrets redacted in evidence and copied diagnostics.
@@ -416,7 +417,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
   - [x] Added shared pure-Dart `HandshakeStageId`/`HandshakeStageStatus`/`HandshakeStageEvent`/`HandshakeEvidenceLine`/`HandshakeStageSnapshot`/`HandshakeAttemptSnapshot`/`HandshakeAttemptTracker` and redaction/report formatting.
   - [x] Instrumented ELM initialize/probeCar, ObdClient connect/waitForCar, DongleClient connect/discoverSupportedPids and VehicleRepository at real operation boundaries with `(gen, attemptId)` fencing.
   - [x] Rendered vertical checklist with expandable evidence/recovery, simulated banner, cancel/retry/copy diagnostics/done and details summary.
-  - [ ] Commit and push checkpoint; update final evidence and PR link.
+  - [x] Commit and push checkpoint; update final evidence and PR link (`4b125b2`, PR #41 open).
 - Test plan:
   - [x] `packages/obd_core`: `dart pub get` (exit 0), `dart analyze` (No issues found, exit 0), `dart test` (531 passed, exit 0).
   - [x] `app`: `flutter pub get` (exit 0), `flutter analyze` (No issues found, exit 0), `flutter test --exclude-tags shots` (264 passed, 3 skipped, exit 0).
@@ -425,7 +426,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
   - [x] Criterion 1: all eight exact stages/statuses and per-attempt contract are exported from `obd_core` for Track C #31 reuse.
   - [x] Criterion 2: stage 6/8 only pass from evaluated ECU response + capability discovery; adapter-only stays `waitingForCar`; no invented firmware/protocol/VIN; read-only probes only.
   - [x] Criterion 3 (local): analyzer/test gates green; independent review and CI pending.
-  - [x] Tracker and README mirror updated in this change.
+  - [x] Tracker and README mirror updated in this change — roadmap checklist row added and this record refreshed against current main `80ede1f` and open PR #41 (2026-12-15).
 - Evidence: 2026-12-14 local Windows worktree `C:\Users\Warwick\OpenBot\Shared\revline-wt-issue30`; `packages/obd_core`: `dart pub get` exit 0, `dart analyze` "No issues found!" exit 0, `dart test` "+531: All tests passed!" exit 0; `app`: `flutter pub get` exit 0, `flutter analyze` "No issues found!" exit 0, `flutter test --exclude-tags shots` "+264 ~3: All tests passed!" exit 0; added `connection_stages_test.dart` (13 core + 13 app repository) and `connection_stages_widget_test.dart` (3 widget); also fixed a pre-existing Windows path-separator assertion in `app/test/tp20_scan_record_test.dart` so the local full suite passes.
 - Risks / rollback: stage events are additive optional callbacks; rollback reverts the new contract/UI/instrumentation files without touching transport or polling behavior. Timers are never used for progress; only real ACK/parse/connection boundaries emit events. Radio cleanup no longer awaits traffic-stream cancellation; generation/attempt fencing drops late events.
 - Blockers / open defects: independent review, CI, and physical hardware verification remain pending; VIN/optional identity availability depends on ECU support.
