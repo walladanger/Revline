@@ -33,7 +33,10 @@ class AlarmSettings extends StatelessWidget {
         for (var i = 0; i < s.alarmRules.length; i++)
           ListTile(
             title: Text(pidById[s.alarmRules[i].pid]?.label ?? 'PID ${s.alarmRules[i].pid}', style: TextStyle(color: t.text)),
-            subtitle: Text('Alert when ${_limitText(s.alarmRules[i], u)}', style: TextStyle(color: t.muted)),
+            subtitle: Text(
+              'Alert when ${_limitText(s.alarmRules[i], u)}${s.alarmRules[i].delayMs > 0 ? ' for ${s.alarmRules[i].delayMs / 1000}s' : ''}',
+              style: TextStyle(color: t.muted),
+            ),
             onTap: () => showAlarmEditor(context, index: i),
             trailing: Switch(
               value: s.alarmRules[i].enabled,
@@ -75,6 +78,7 @@ class _AlarmEditor extends StatefulWidget {
 
 class _AlarmEditorState extends State<_AlarmEditor> {
   late int pid;
+  int delayMs = 0;
   final above = TextEditingController();
   final below = TextEditingController();
   late final Units u;
@@ -89,6 +93,7 @@ class _AlarmEditorState extends State<_AlarmEditor> {
       ..sort((a, b) => a.label.compareTo(b.label));
     final r = widget.index == null ? null : s.alarmRules[widget.index!];
     pid = r?.pid ?? 0x05;
+    delayMs = r?.delayMs ?? 0;
     final p = pidById[pid]!;
     if (r?.above != null) above.text = u.format(p, r!.above);
     if (r?.below != null) below.text = u.format(p, r!.below);
@@ -145,6 +150,16 @@ class _AlarmEditorState extends State<_AlarmEditor> {
             ),
           ]),
           const SizedBox(height: 8),
+          DropdownButtonFormField<int>(
+            initialValue: delayMs,
+            decoration: const InputDecoration(labelText: 'Activation delay'),
+            items: [
+              for (final ms in ({0, 1000, 2000, 5000, 10000, delayMs}.toList()..sort()))
+                DropdownMenuItem(value: ms, child: Text(ms == 0 ? 'Immediate' : '${ms / 1000}s')),
+            ],
+            onChanged: (ms) { if (ms != null) setState(() => delayMs = ms); },
+          ),
+          const SizedBox(height: 8),
           Text('Leave a box empty to ignore that side. Alarms vibrate, show a banner, and clear themselves when the value recovers.',
               style: TextStyle(color: t.muted, fontSize: 12.5)),
         ]),
@@ -167,7 +182,8 @@ class _AlarmEditorState extends State<_AlarmEditor> {
                   final old = widget.index == null ? null : s.alarmRules[widget.index!];
                   s.upsertAlarm(
                     widget.index,
-                    AlarmRule(pid: pid, above: _parse(above), below: _parse(below), enabled: old?.enabled ?? true),
+                    AlarmRule(pid: pid, above: _parse(above), below: _parse(below),
+                        enabled: old?.enabled ?? true, delayMs: delayMs),
                   );
                   Navigator.pop(context);
                 },

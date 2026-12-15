@@ -281,6 +281,30 @@ class ObdClient {
   Future<String?> readCalibrationId() => _readMode09String('04', null);
   Future<String?> readEcuName() => _readMode09String('0A', null);
 
+  /// Read the supported Mode 09 information types, preserving ECU identity.
+  /// Only request the next bitmap when at least one ECU advertises it.
+  Future<Map<String, Set<int>>> discoverVehicleInfoTypes() async {
+    final result = <String, Set<int>>{};
+    var more = true;
+    for (var base = 0; base <= 0xE0 && more; base += 0x20) {
+      final List<ObdMessage> messages;
+      try {
+        messages = await session.request('09${_hex2(base)}');
+      } on ElmException catch (e) {
+        if (e.isBenign) break;
+        rethrow;
+      }
+      more = false;
+      for (final m in messages) {
+        if (m.data.length < 6 || m.data[0] != 0x49 || m.data[1] != base) continue;
+        final types = decodeSupportedPids(base, m.data.sublist(2, 6));
+        result.putIfAbsent(m.ecu, () => <int>{}).addAll(types);
+        if (types.contains(base + 0x20)) more = true;
+      }
+    }
+    return result;
+  }
+
   /// Mode 09 info type 06: Calibration Verification Number (CVN). Used with
   /// the VIN for emissions and recall lookups.
   Future<String?> readCvn() => _readMode09String('06', null);

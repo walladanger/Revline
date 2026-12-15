@@ -6,9 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../data/models/terminal_traffic.dart';
 import '../../../data/repositories/vehicle_repository.dart';
+import '../../../data/services/drives/drive_io.dart' show isDesktopPlatform;
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import 'presets.dart';
+import 'can_trace_view.dart';
 
 /// The raw ELM327 console. Commands go to the adapter exactly as typed. The
 /// command palette (Presets) carries the full ELM327 + VW command set, each
@@ -142,6 +144,12 @@ class _TerminalViewState extends State<TerminalView> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(child: Text(v.adapterReady ? 'Raw ELM327 console' : 'Connect to use the console', style: TextStyle(color: t.muted))),
+          if (isDesktopPlatform)
+            IconButton(
+              tooltip: 'Analyze saved CAN trace',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CanTraceView())),
+              icon: const Icon(Icons.query_stats),
+            ),
           IconButton(
             tooltip: 'Save transcript',
             onPressed: v.adapterReady ? () => _save(v) : null,

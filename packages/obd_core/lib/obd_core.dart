@@ -3,6 +3,7 @@
 library;
 
 export 'src/care/service_schedule.dart';
+export 'src/can/can_trace.dart';
 export 'src/computed/alarms.dart';
 export 'src/computed/trip_computer.dart';
 export 'src/demo/demo_elm.dart';
