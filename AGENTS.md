@@ -403,6 +403,34 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Test plan: `flutter test test/tp20_scan_record_test.dart test/glass_bars_test.dart`.
 - Rollback: revert the branch.
 
+### PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake
+- Parent / requirement / issue: PROD-060; [issue #30](https://github.com/walladanger/Revline/issues/30) (P0: Live eight-stage diagnostic connection screen driven by actual ECU handshake).
+- Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / none.
+- Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.2-eight-stage-connect` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / local uncommitted worktree / PR pending.
+- Scope: shared pure-Dart per-attempt stage contract (8 ordered stages, statuses, monotonic timestamps, redacted evidence, recovery, attempted vs confirmed protocol, simulated/reconnect flags), real operation-boundary instrumentation in ELM/native dongle/repository, vertical checklist in ConnectSheet + details summary, cancel/retry/copy diagnostics/done controls, read-only optional identity probes. Non-goals: scripted/timer progress, duplicate handshake logic, ECU writes, invented firmware/protocol/VIN, changing the existing 13-command ELM initial wire sequence.
+- Current behavior and reproduction: ConnectSheet popped immediately on adapter selection and only showed coarse status text; `ElmSession.initialize`/`probeCar`, `ObdClient`, `DongleClient` and `VehicleRepository` exposed no per-attempt stage events, evidence, recovery, or attempt fencing.
+- Expected behavior and measurable acceptance: exact 8 ordered stages render live; stage 6 passes only after a valid parsed Mode 01 PID 00 (`41 00`, >=6 bytes) ECU frame; `NO DATA`/silent car leaves stages 7–8 pending and `waitingForCar`; wake-up moves 5–8 to passed; malformed/echo-only never reaches stage 8; unsupported optional adapter commands are non-fatal; native dongle passes stages 3–4 from protocol ACK/CAN-id config; terminal-only profiles pass stage 5 and skip 6–8; reconnect starts a new attempt id resetting/revalidating 2–8; stale/cancelled events cannot mutate state; VIN/secrets redacted in evidence and copied diagnostics.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/handshake/connection_stages.dart` (new + export), `elm/elm_session.dart`, `obd_client.dart`, `dongle/dongle_client.dart`, `app/lib/data/repositories/vehicle_repository.dart`, `app/lib/ui/features/connect/{connection_stages_view.dart,connect_sheet.dart,connection_details.dart,last_adapter.dart}`, tests under `packages/obd_core/test/` and `app/test/`.
+- Implementation:
+  - [x] Inspected AGENTS.md, README.md, docs/SPEC.md, connection engine, repository, UI and existing tests.
+  - [x] Added shared pure-Dart `HandshakeStageId`/`HandshakeStageStatus`/`HandshakeStageEvent`/`HandshakeEvidenceLine`/`HandshakeStageSnapshot`/`HandshakeAttemptSnapshot`/`HandshakeAttemptTracker` and redaction/report formatting.
+  - [x] Instrumented ELM initialize/probeCar, ObdClient connect/waitForCar, DongleClient connect/discoverSupportedPids and VehicleRepository at real operation boundaries with `(gen, attemptId)` fencing.
+  - [x] Rendered vertical checklist with expandable evidence/recovery, simulated banner, cancel/retry/copy diagnostics/done and details summary.
+  - [ ] Commit and push checkpoint; update final evidence and PR link.
+- Test plan:
+  - [x] `packages/obd_core`: `dart pub get` (exit 0), `dart analyze` (No issues found, exit 0), `dart test` (531 passed, exit 0).
+  - [x] `app`: `flutter pub get` (exit 0), `flutter analyze` (No issues found, exit 0), `flutter test --exclude-tags shots` (264 passed, 3 skipped, exit 0).
+  - [x] Added deterministic unit/widget tests covering success, adapter-only `NO DATA` + wake-up, malformed/echo-only, unsupported optional command, slow timeout, mid-handshake disconnect, retry, cancel + late completion, optional VIN, native dongle, BLE/Classic/Wi-Fi/USB/Demo transports, reconnect reset/revalidation, VIN redaction, widget rendering + expand/cancel/retry/copy/accessibility/ConnectionDetails summary.
+- Acceptance:
+  - [x] Criterion 1: all eight exact stages/statuses and per-attempt contract are exported from `obd_core` for Track C #31 reuse.
+  - [x] Criterion 2: stage 6/8 only pass from evaluated ECU response + capability discovery; adapter-only stays `waitingForCar`; no invented firmware/protocol/VIN; read-only probes only.
+  - [x] Criterion 3 (local): analyzer/test gates green; independent review and CI pending.
+  - [x] Tracker and README mirror updated in this change.
+- Evidence: 2026-12-14 local Windows worktree `C:\Users\Warwick\OpenBot\Shared\revline-wt-issue30`; `packages/obd_core`: `dart pub get` exit 0, `dart analyze` "No issues found!" exit 0, `dart test` "+531: All tests passed!" exit 0; `app`: `flutter pub get` exit 0, `flutter analyze` "No issues found!" exit 0, `flutter test --exclude-tags shots` "+264 ~3: All tests passed!" exit 0; added `connection_stages_test.dart` (13 core + 13 app repository) and `connection_stages_widget_test.dart` (3 widget); also fixed a pre-existing Windows path-separator assertion in `app/test/tp20_scan_record_test.dart` so the local full suite passes.
+- Risks / rollback: stage events are additive optional callbacks; rollback reverts the new contract/UI/instrumentation files without touching transport or polling behavior. Timers are never used for progress; only real ACK/parse/connection boundaries emit events. Radio cleanup no longer awaits traffic-stream cancellation; generation/attempt fencing drops late events.
+- Blockers / open defects: independent review, CI, and physical hardware verification remain pending; VIN/optional identity availability depends on ECU support.
+- Handover: next action — Github Ops commit/push/open PR and CI Auditor verify; Track C #31 reuses exported handshake stage contract.
+
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
 - [ ] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.

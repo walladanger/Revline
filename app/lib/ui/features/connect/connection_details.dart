@@ -91,6 +91,7 @@ List<DetailGroup> connectionDetails(VehicleRepository v, {DateTime? now}) {
         ('Chip', _or(info?.version)),
         if ((info?.description ?? '').trim().isNotEmpty) ('Device', info!.description.trim()),
         ('Serial speed', baud != null ? '$baud baud' : (kind != null ? 'none (${kind.label} link)' : _none)),
+        if (v.handshake != null) ('Handshake', _handshakeSummary(v.handshake!)),
       ],
       warning: (info?.isClone ?? false)
           ? 'Looks like a clone ELM327: refresh rate and long messages are often worse.'
@@ -110,6 +111,16 @@ List<DetailGroup> connectionDetails(VehicleRepository v, {DateTime? now}) {
       ('Calibration ID', _or(v.calId)),
     ]),
   ];
+}
+
+String _handshakeSummary(HandshakeAttemptSnapshot snap) {
+  final failed = snap.stages.where((s) => s.status == HandshakeStageStatus.failed).firstOrNull;
+  final state = failed == null
+      ? '${snap.passedCount}/8 passed'
+      : '${snap.passedCount}/8 passed · blocked at ${failed.id.order}. ${failed.id.title}';
+  return '${snap.isSimulated ? 'SIMULATED / DEMO · ' : ''}$state'
+      '${snap.skippedCount > 0 ? ' · ${snap.skippedCount} skipped' : ''}'
+      '${snap.isReconnect ? ' · reconnect' : ''}';
 }
 
 /// The drop-down under the top bar: [connectionDetails] in blocks, plus the

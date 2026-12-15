@@ -19,6 +19,7 @@ export 'src/elm/adapter_test.dart';
 export 'src/elm/elm_response.dart';
 export 'src/elm/elm_session.dart';
 export 'src/elm/protocols.dart';
+export 'src/handshake/connection_stages.dart';
 export 'src/kline/kline_measurements.dart';
 export 'src/kline/kline_port.dart';
 export 'src/kline/kline_scan.dart';

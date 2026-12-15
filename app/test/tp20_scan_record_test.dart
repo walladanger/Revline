@@ -142,9 +142,10 @@ void main() {
       await v.connect(_demo());
       final r = await ScanRecorder(vehicle: v, debug: log, dir: () async => tmp.path).run();
       final left = tmp.listSync().whereType<File>().map((f) => f.path).toList();
+      String nameOf(String path) => path.split(RegExp(r'[\\/]')).last;
       expect(left.length, ScanRecorder.keep);
-      expect(left, contains(r.path));
-      expect(left, isNot(contains('${tmp.path}/tp20-scan-20261201-000000.log')), reason: 'oldest went');
+      expect(left.map(nameOf), contains(nameOf(r.path)));
+      expect(left.map(nameOf), isNot(contains('tp20-scan-20261201-000000.log')), reason: 'oldest went');
     });
 
     test('result lines say how each module answered', () {

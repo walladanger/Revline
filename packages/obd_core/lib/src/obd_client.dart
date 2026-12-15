@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'dtc.dart';
 import 'elm/elm_response.dart';
+import 'handshake/connection_stages.dart';
 import 'elm/elm_session.dart';
 import 'elm/protocols.dart';
 import 'log/rev_log.dart';
@@ -69,18 +70,96 @@ class ObdClient {
   /// The car answered Mode 01 (ignition on, bus found).
   bool get carConnected => session.info?.carConnected ?? false;
 
-  Future<AdapterInfo> connect({ObdProtocol? forceProtocol}) async {
-    await transport.connect();
-    final info = await session.initialize(forceProtocol: forceProtocol);
-    if (info.carConnected) supportedPids = await discoverSupportedPids();
+  Future<AdapterInfo> connect({
+    ObdProtocol? forceProtocol,
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+  }) async {
+    final sw = Stopwatch()..start();
+    void emit(
+      HandshakeStageId stage,
+      HandshakeStageStatus? status, {
+      String? summary,
+      String? error,
+      String? recovery,
+      String? attemptedProtocol,
+      String? confirmedProtocol,
+    }) {
+      onStage?.call(HandshakeStageEvent(
+        attemptId: attemptId,
+        stage: stage,
+        status: status,
+        at: sw.elapsed,
+        summary: summary,
+        error: error,
+        recovery: recovery,
+        attemptedProtocol: attemptedProtocol,
+        confirmedProtocol: confirmedProtocol,
+      ));
+    }
+
+    emit(HandshakeStageId.establishTransport, HandshakeStageStatus.running,
+        summary: 'Opening ${transport.kind.label} transport (${transport.name})…');
+    try {
+      await transport.connect();
+      emit(HandshakeStageId.establishTransport, HandshakeStageStatus.passed,
+          summary: '${transport.kind.label} transport connected (${transport.name}).');
+    } catch (e) {
+      emit(HandshakeStageId.establishTransport, HandshakeStageStatus.failed,
+          summary: 'Could not open ${transport.kind.label} transport.',
+          error: '$e',
+          recovery: 'Check the adapter is powered, in range, and not used by another app, then retry.');
+      rethrow;
+    }
+    final info = await session.initialize(
+      forceProtocol: forceProtocol,
+      onStage: onStage,
+      attemptId: attemptId,
+    );
+    if (info.carConnected) {
+      emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.running,
+          summary: 'Reading supported PIDs and vehicle identity (read-only)…');
+      supportedPids = await discoverSupportedPids();
+      emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.passed,
+          summary: '${supportedPids.length} supported PIDs discovered (read-only).');
+      emit(HandshakeStageId.vehicleReady, HandshakeStageStatus.passed,
+          summary: 'Validated ECU response and capability discovery complete.');
+    }
     return info;
   }
 
   /// Retry the car while only the adapter is up (ignition was off). Returns
   /// true once the car answers and its supported PIDs are known.
-  Future<bool> waitForCar({Duration timeout = const Duration(seconds: 10)}) async {
-    if (!await session.probeCar(timeout: timeout)) return false;
+  Future<bool> waitForCar({
+    Duration timeout = const Duration(seconds: 10),
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+  }) async {
+    final sw = Stopwatch()..start();
+    void emit(
+      HandshakeStageId stage,
+      HandshakeStageStatus? status, {
+      String? summary,
+    }) {
+      onStage?.call(HandshakeStageEvent(
+        attemptId: attemptId,
+        stage: stage,
+        status: status,
+        at: sw.elapsed,
+        summary: summary,
+      ));
+    }
+
+    if (!await session.probeCar(timeout: timeout, onStage: onStage, attemptId: attemptId)) {
+      return false;
+    }
+    emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.running,
+        summary: 'Reading supported PIDs and vehicle identity (read-only)…');
     supportedPids = await discoverSupportedPids();
+    emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.passed,
+        summary: '${supportedPids.length} supported PIDs discovered (read-only).');
+    emit(HandshakeStageId.vehicleReady, HandshakeStageStatus.passed,
+        summary: 'Validated ECU response and capability discovery complete.');
     return true;
   }
 
