@@ -54,15 +54,16 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.26 - Add configurable alarm activation delay - TESTING (Codex)
 - [ ] PROD-040.27 - Add KW1281 pilot decoding regression tests - TESTING (Codex)
 - [ ] PROD-040.28 - Review desktop offline CAN trace analysis - TESTING (Codex)
-- [ ] PROD-040.29 - Add supported passive CAN collection - BACKLOG
+- [ ] PROD-040.29 - Add supported CAN collection and active diagnostic capabilities - BACKLOG
 - [ ] PROD-040.30 - Transfer phone captures and connect a live desktop link - BACKLOG
 - [ ] PROD-040.31 - Add optional automatic drive recording and home sync - BACKLOG
 - [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
-- [ ] PROD-040.33 - Embed the themed SmolAgent diagnostic workspace - BACKLOG
+- [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
+- [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
@@ -565,6 +566,15 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.29 through PROD-040.34 - Desktop-first follow-up work
 
 See [desktop-first roadmap](docs/research/desktop-first-roadmap.md) for scope, dependencies and verification. All remain BACKLOG and unassigned. OpenBot dispatch was attempted through a local bridge status check and was unavailable because the automation directory was missing. No task was delivered. Create individual implementation records before starting each task.
+
+### PROD-060.3 - Unified desktop CAN workspace
+
+- Parent / priority / owner / status / dependencies: PROD-060 / P2 / Codex / TESTING / existing adapter traffic and trace parser.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Put live adapter traffic, offline trace analysis and the existing console in one desktop workspace. Preserve the phone terminal.
+- Acceptance: Verify navigation, selected ID payload inspection, traffic filtering and pause/resume, and desktop layout at multiple widths.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH. Compilation and UI tests remain pending.
+- Risks / handover: Live traffic is buffered adapter text. Raw physical capture and transmission require supported interfaces. Revert the workspace change if needed.
 
 ## 6. Evidence and change history
 

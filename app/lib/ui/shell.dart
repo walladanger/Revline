@@ -38,6 +38,7 @@ import 'features/service/service_view.dart';
 import 'features/settings/settings_view.dart';
 import 'features/storage/storage_view.dart' show moveDataFolder;
 import 'features/terminal/terminal_view.dart';
+import 'features/terminal/can_workspace_view.dart';
 import 'features/vehicle/car_panel.dart' show carTitle;
 import 'features/vehicle/vehicle_view.dart';
 import 'features/settings/alarm_settings.dart';
@@ -53,7 +54,7 @@ extension SectionX on Section {
         Section.care => 'Care',
         Section.drives => 'Drives',
         Section.dash => 'Dash',
-        Section.terminal => 'Terminal',
+        Section.terminal => isDesktopPlatform ? 'CAN workspace' : 'Terminal',
         Section.link => 'Link',
         Section.settings => 'Settings',
         Section.more => 'More',
@@ -66,7 +67,7 @@ extension SectionX on Section {
         Section.care => Icons.build_rounded,
         Section.drives => Icons.stacked_line_chart_rounded,
         Section.dash => Icons.dashboard_customize_rounded,
-        Section.terminal => Icons.terminal_rounded,
+        Section.terminal => isDesktopPlatform ? Icons.hub_rounded : Icons.terminal_rounded,
         Section.link => Icons.devices_rounded,
         Section.settings => Icons.tune_rounded,
         Section.more => Icons.apps_rounded,
@@ -81,7 +82,7 @@ extension SectionX on Section {
         Section.care => Icons.build_outlined,
         Section.drives => Icons.stacked_line_chart_outlined,
         Section.dash => Icons.dashboard_outlined,
-        Section.terminal => Icons.terminal_outlined,
+        Section.terminal => isDesktopPlatform ? Icons.hub_outlined : Icons.terminal_outlined,
         Section.link => Icons.devices_outlined,
         Section.settings => Icons.tune_outlined,
         Section.more => Icons.apps_outlined,
@@ -419,7 +420,7 @@ class _ShellState extends State<Shell> {
         Section.care => const CareView(),
         Section.drives => const DrivesView(),
         Section.dash => const DashView(),
-        Section.terminal => const TerminalView(),
+        Section.terminal => isDesktopPlatform ? const CanWorkspaceView() : const TerminalView(),
         Section.link => const LinkView(),
         Section.settings => const SettingsView(),
         Section.more => const MoreView(),

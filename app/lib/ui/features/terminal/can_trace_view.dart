@@ -18,6 +18,7 @@ class _CanTraceViewState extends State<CanTraceView> {
   final _paste = TextEditingController();
   final _filter = TextEditingController();
   CanTraceSummary? _summary;
+  CanTraceChannel? _selected;
   String? _source, _error;
   bool _reading = false;
 
@@ -32,7 +33,13 @@ class _CanTraceViewState extends State<CanTraceView> {
     try {
       final result = analyzeCanTrace(text);
       if (!mounted) return;
-      setState(() { _summary = result; _source = source; _error = null; });
+      setState(() {
+        _summary = result;
+        _selected = result.channels.isEmpty ? null : result.channels.first;
+        _source = source;
+        _error = null;
+        _filter.clear();
+      });
     } on FormatException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -60,12 +67,10 @@ class _CanTraceViewState extends State<CanTraceView> {
     final t = context.rev;
     final query = _filter.text.trim().toUpperCase();
     final channels = _summary?.channels.where((c) => '${c.interface} ${c.id}'.toUpperCase().contains(query)).toList() ?? [];
-    return Scaffold(
-      appBar: AppBar(title: const Text('CAN trace analysis')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+    return ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: [
         RevCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Saved CAN traces', style: TextStyle(color: t.text, fontSize: 20, fontWeight: FontWeight.w700)),
-          Text('Open or paste classic SocketCAN candump -L data. This workspace reads files offline.',
+          Text('Trace analysis', style: TextStyle(color: t.text, fontSize: 18, fontWeight: FontWeight.w700)),
+          Text('Open or paste classic SocketCAN candump -L data for offline analysis.',
               style: TextStyle(color: t.muted)),
           const SizedBox(height: 12),
           Wrap(spacing: 10, runSpacing: 8, children: [
@@ -88,18 +93,66 @@ class _CanTraceViewState extends State<CanTraceView> {
             TextField(controller: _filter, onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: 'Filter by interface or ID', prefixIcon: Icon(Icons.search))),
             const SizedBox(height: 10),
-            for (final c in channels.take(500))
-              ListTile(
-                title: Text('${c.interface}  ${c.id}  ${c.extended ? '29-bit' : '11-bit'}', style: TextStyle(color: t.text)),
-                subtitle: Text('${c.count} frames, ${c.changed} payload changes, last ${c.lastData.isEmpty ? '(empty)' : c.lastData}',
-                    style: TextStyle(color: t.muted)),
-                trailing: Text(c.meanIntervalMs == null ? '-' : '${c.meanIntervalMs!.toStringAsFixed(1)} ms',
-                    style: TextStyle(color: t.accent)),
-              ),
+            LayoutBuilder(builder: (context, constraints) {
+              final list = SizedBox(
+                height: 380,
+                child: channels.isEmpty ? Center(child: Text('No matching IDs', style: TextStyle(color: t.muted))) :
+                  ListView.builder(
+                    itemCount: channels.length > 500 ? 500 : channels.length,
+                    itemBuilder: (context, i) {
+                      final c = channels[i];
+                      return ListTile(
+                        selected: identical(_selected, c),
+                        onTap: () => setState(() => _selected = c),
+                        title: Text('${c.interface}  ${c.id}', style: TextStyle(color: t.text, fontFamily: 'monospace')),
+                        subtitle: Text('${c.count} frames · ${c.changed} changes', style: TextStyle(color: t.muted)),
+                        trailing: Text(c.meanIntervalMs == null ? '-' : '${c.meanIntervalMs!.toStringAsFixed(1)} ms',
+                            style: TextStyle(color: t.accent)),
+                      );
+                    },
+                  ),
+              );
+              final inspector = _TraceInspector(channel: _selected);
+              if (constraints.maxWidth < 680) return Column(children: [list, const SizedBox(height: 12), inspector]);
+              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(flex: 3, child: list), const SizedBox(width: 16), Expanded(flex: 2, child: inspector),
+              ]);
+            }),
             if (channels.length > 500) Text('Showing the first 500 IDs. Refine the filter to see more.', style: TextStyle(color: t.muted)),
           ])),
         ],
-      ]),
+      ]);
+  }
+}
+
+class _TraceInspector extends StatelessWidget {
+  const _TraceInspector({required this.channel});
+  final CanTraceChannel? channel;
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final c = channel;
+    if (c == null) return Text('Select an ID to inspect its payload.', style: TextStyle(color: t.muted));
+    final bytes = <String>[
+      for (var i = 0; i + 1 < c.lastData.length; i += 2) c.lastData.substring(i, i + 2),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(color: t.surfaceHigh, borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Frame inspector', style: TextStyle(color: t.text, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text('${c.interface} · ${c.id} · ${c.extended ? '29-bit' : '11-bit'}', style: TextStyle(color: t.muted)),
+          Text('Last payload (${bytes.length} bytes)', style: TextStyle(color: t.muted)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (var i = 0; i < bytes.length; i++)
+              Chip(label: Text('$i  ${bytes[i]}', style: const TextStyle(fontFamily: 'monospace'))),
+            if (bytes.isEmpty) Text('Empty payload', style: TextStyle(color: t.muted)),
+          ]),
+        ]),
+      ),
     );
   }
 }
