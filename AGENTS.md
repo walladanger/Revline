@@ -24,7 +24,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
-- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — REVIEW (OpenBot)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
@@ -214,8 +214,9 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Acceptance and dependencies: Need an exact board and firmware with verified encodings and reuse permission if importing upstream material.
 
 ### PROD-010.1 — Track remaining diagnostic research opportunities
-- Owner: unassigned · Status: BACKLOG
+- Owner: Lead Programmer (OpenBot) · Status: REVIEW
 - Acceptance and dependencies: MIB2 read-only inventory, ODIS/VCP dataset rights and use case, offline replay, and driver-ID trip-level validation.
+- Evidence: `docs/research/prod-010-1-research-opportunities.md` on branch `prod-010.1-research-tracking` (stacked; merge after #45 and #47): all four opportunities tracked with existing related infrastructure, gaps, and the decision/access each needs. No repo source exists for the item names (repo-wide grep 2026-12-15 — stated in the doc); ODIS/VCP rights and the driver-ID meaning need owner input via the Lead, MIB2 needs hardware/access, offline replay largely exists as test infrastructure pending a productize decision. Nothing implemented.
 
 ### PROD-040.1 — Brand-agnostic UDS module scan
 - Parent / requirement / issue: PROD-040; "any dongle or cable, like Car Scanner" (README promise, `REVLINE_JustWorks_Plan.md`); `docs/SPEC.md` P2 multi-module scan.
