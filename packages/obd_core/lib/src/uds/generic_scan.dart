@@ -1,4 +1,4 @@
-/// Brand-agnostic UDS scan over 11-bit CAN.
+/// Brand-agnostic UDS scan over 11-bit or 29-bit CAN.
 ///
 /// Unlike [scanUdsModules], this needs no per-make address table: it probes
 /// the eight standard OBD request/response pairs (7E0→7E8 … 7E7→7EF), reads
@@ -11,6 +11,13 @@
 /// responder inside the standard 7E8–7EF range; makes that answer on other
 /// ids (Toyota 7Ax, BMW 6xx …) need their own [GenericUdsTarget] list from a
 /// brand pack.
+///
+/// On 29-bit CAN (ELM protocols 7 and 9) the same scan uses ISO 15765-4
+/// normal-fixed addressing: requests go to `18 DA <ecu> F1`, answers come
+/// back on `18 DA F1 <ecu>`, and the functional broadcast is `18 DB 33 F1`.
+/// That is how Honda, and many GM, Toyota and Hyundai cars, address their
+/// modules. The header is set as `ATCP 18` + `ATSH DA xx F1` rather than one
+/// 4-byte `ATSH`, because genuine ELM327 v1.x answers `?` to the 4-byte form.
 library;
 
 import '../elm/elm_response.dart';
@@ -24,13 +31,57 @@ final _log = RevLog.of('modules');
 /// One request/response pair, with the label shown in the scan list.
 class GenericUdsTarget {
   const GenericUdsTarget(this.tx, this.rx, this.name);
+
+  /// A 29-bit normal-fixed pair for module [ecu]: request `18DA<ecu>F1`,
+  /// answer `18DAF1<ecu>` (ISO 15765-4, tester address F1).
+  const GenericUdsTarget.normalFixed(int ecu, this.name)
+      : tx = 0x18DA00F1 | (ecu << 8),
+        rx = 0x18DAF100 | ecu;
+
   final int tx;
   final int rx;
   final String name;
 
-  String get txHex => _id3(tx);
-  String get rxHex => _id3(rx);
+  /// True for a 29-bit CAN pair (anything above the 11-bit range).
+  bool get is29Bit => tx > 0x7FF || rx > 0x7FF;
+
+  /// The module's own byte of a normal-fixed 29-bit pair (`10` in 18DA10F1).
+  int? get normalFixedEcu => is29Bit && tx & 0xFFFF00FF == 0x18DA00F1 ? (tx >> 8) & 0xFF : null;
+
+  String get txHex => is29Bit ? _id8(tx) : _id3(tx);
+  String get rxHex => is29Bit ? _id8(rx) : _id3(rx);
 }
+
+/// AT commands that point the adapter at one module: request header,
+/// receive filter and ISO-TP flow-control header. Flow-control mode
+/// (`ATFCSM1`) and data (`ATFCSD`) are set once by the caller.
+///
+/// 29-bit headers are split into `ATCP` (priority byte) and a 3-byte `ATSH`,
+/// which every ELM327 since v1.0 accepts; the 4-byte `ATSH` form only works
+/// on v2.x and STN chips. `ATCRA` and `ATFCSH` take all 8 hex digits.
+List<String> physicalAddressing(GenericUdsTarget t) => t.is29Bit
+    ? [
+        'ATCP${_hex2(t.tx >> 24)}',
+        'ATSH${(t.tx & 0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0')}',
+        'ATCRA${t.rxHex}',
+        'ATFCSH${t.txHex}',
+      ]
+    : ['ATSH${t.txHex}', 'ATCRA${t.rxHex}', 'ATFCSH${t.txHex}'];
+
+/// AT commands for the functional (broadcast) OBD request address: `7DF` on
+/// 11-bit CAN, `18DB33F1` on 29-bit. The receive filter is cleared, so the
+/// adapter's default OBD filter (7E8–7EF or 18DAF1xx) applies again.
+List<String> functionalAddressing({required bool is29Bit}) =>
+    is29Bit ? ['ATCP18', 'ATSHDB33F1', 'ATCRA', 'ATFCSH18DB33F1'] : ['ATSH7DF', 'ATCRA', 'ATFCSH7DF'];
+
+/// Put the adapter back on normal OBD addressing after a scan, so Mode 01
+/// polling keeps working.
+List<String> restoreObdAddressing({required bool is29Bit}) => [
+      if (is29Bit) ...['ATCP18', 'ATSHDB33F1'] else 'ATSH7DF',
+      'ATCRA',
+      'ATFCSM0',
+      'ATAR',
+    ];
 
 const genericObdTargets = <GenericUdsTarget>[
   GenericUdsTarget(0x7E0, 0x7E8, 'Engine control'),
@@ -42,6 +93,39 @@ const genericObdTargets = <GenericUdsTarget>[
   GenericUdsTarget(0x7E6, 0x7EE, 'Control module 7E6'),
   GenericUdsTarget(0x7E7, 0x7EF, 'Control module 7E7'),
 ];
+
+/// The 29-bit counterpart of [genericObdTargets]: the ISO 15765-4 engine
+/// (10) and transmission (18) addresses. Anything else on the car is found by
+/// the functional broadcast or comes from a pack.
+const genericObd29Targets = <GenericUdsTarget>[
+  GenericUdsTarget.normalFixed(0x10, 'Engine control'),
+  GenericUdsTarget.normalFixed(0x18, 'Transmission control'),
+];
+
+/// Honda / Acura modules on 29-bit CAN, from commaai/opendbc (MIT), see
+/// `docs/research/opendbc-diagnostic-addresses.md`. Facts only: no table
+/// from a commercial tool (HDS) is used.
+const hondaUdsTargets = <GenericUdsTarget>[
+  GenericUdsTarget.normalFixed(0x10, 'PGM-FI (engine)'),
+  GenericUdsTarget.normalFixed(0x18, 'Transmission control'),
+  GenericUdsTarget.normalFixed(0x60, 'Combination meter'),
+  GenericUdsTarget.normalFixed(0xB0, 'Camera'),
+  GenericUdsTarget.normalFixed(0xB3, 'Camera (radarless)'),
+];
+
+/// True when [vin]'s manufacturer code (WMI, first three characters) is
+/// Honda's or Acura's. Covers the common Japanese, US, Canadian, Mexican
+/// and UK plants; an unknown WMI just falls back to the generic targets.
+bool isHondaVin(String? vin) {
+  if (vin == null || vin.length < 3) return false;
+  return const {
+    'JHM', 'JHL', 'JHG', 'JH4', 'JH2', 'JH3', // Japan (Honda, Acura, motorcycles)
+    '1HG', '1HF', '19X', '19U', '19V', '5FN', '5FP', '5FR', '5FS', '5J6', '5J8', // USA
+    '2HG', '2HJ', '2HK', '2HN', '2HU', // Canada
+    '3HG', '3CZ', '3H1', // Mexico
+    'SHH', 'SHS', // UK (Swindon)
+  }.contains(vin.substring(0, 3).toUpperCase());
+}
 
 /// What the generic scan should ask. Defaults are the public ISO 14229
 /// identifiers plus the common UDS/KWP fault-memory requests.
@@ -90,6 +174,11 @@ class GenericScanOptions {
 }
 
 String _id3(int id) => id.toRadixString(16).toUpperCase().padLeft(3, '0');
+String _id8(int id) => id.toRadixString(16).toUpperCase().padLeft(8, '0');
+String _hex2(int b) => (b & 0xFF).toRadixString(16).toUpperCase().padLeft(2, '0');
+
+/// Engine ECU: its fault codes are SAE P-codes even when read over KWP.
+bool _isEngine(GenericUdsTarget t) => t.tx == 0x7E0 || t.normalFixedEcu == 0x10;
 
 String _ascii(List<int> b) =>
     String.fromCharCodes([for (final x in b) if (x >= 0x20 && x < 0x7F) x]).trim();
@@ -119,6 +208,11 @@ bool _isDtcAnswer(List<int> data) =>
 /// [GenericScanOptions.presenceTimeout] each. The adapter is restored to
 /// functional OBD addressing at the end unless [GenericScanOptions.restore]
 /// is false.
+///
+/// On a 29-bit CAN car only 29-bit targets are probed: when [options] still
+/// holds the 11-bit defaults, [genericObd29Targets] is used instead. Targets
+/// of the other width are skipped (an 11-bit header can't be sent on a
+/// 29-bit bus through an ELM327, nor the other way round).
 Future<List<ModuleResult>> scanGenericUdsModules(
   ElmSession s, {
   GenericScanOptions options = const GenericScanOptions(),
@@ -127,14 +221,19 @@ Future<List<ModuleResult>> scanGenericUdsModules(
   if (!s.protocol.isCan) {
     throw StateError('Generic UDS scan needs CAN; ${s.protocol.description} is not');
   }
-  if (s.protocol.is29Bit) {
-    throw StateError('Generic UDS scan supports 11-bit CAN cars only');
-  }
+  final wide = s.protocol.is29Bit;
 
   Future<void> at(String c) => s.send(c, checkErrors: false, timeout: const Duration(seconds: 2));
+  Future<void> all(List<String> cs) async {
+    for (final c in cs) {
+      await at(c);
+    }
+  }
 
+  final wanted = wide && identical(options.targets, genericObdTargets) ? genericObd29Targets : options.targets;
   final targets = <int, GenericUdsTarget>{
-    for (final t in options.targets) t.tx: t,
+    for (final t in wanted)
+      if (t.is29Bit == wide) t.tx: t,
   };
 
   try {
@@ -142,18 +241,25 @@ Future<List<ModuleResult>> scanGenericUdsModules(
       try {
         await at('ATFCSD300000');
         await at('ATFCSM1');
-        await at('ATSH7DF');
-        await at('ATCRA');
-        await at('ATFCSH7DF');
+        await all(functionalAddressing(is29Bit: wide));
         final msgs = await s.request('3E00', timeout: options.presenceTimeout);
         for (final m in msgs) {
           final src = int.tryParse(m.ecu, radix: 16);
-          if (src == null || src < 0x7E8 || src > 0x7EF) continue;
-          final tx = src - 8;
-          targets.putIfAbsent(
-            tx,
-            () => GenericUdsTarget(tx, src, tx == 0x7E0 ? 'Engine control' : tx == 0x7E1 ? 'Transmission control' : 'Control module ${_id3(tx)}'),
-          );
+          if (src == null) continue;
+          if (wide) {
+            // 18DAF1xx: module xx answering the tester (F1).
+            if (m.ecu.length != 8 || src & 0xFFFFFF00 != 0x18DAF100) continue;
+            final ecu = src & 0xFF;
+            final t = GenericUdsTarget.normalFixed(ecu, ecu == 0x10 ? 'Engine control' : ecu == 0x18 ? 'Transmission control' : 'Control module ${_hex2(ecu)}');
+            targets.putIfAbsent(t.tx, () => t);
+          } else {
+            if (src < 0x7E8 || src > 0x7EF) continue;
+            final tx = src - 8;
+            targets.putIfAbsent(
+              tx,
+              () => GenericUdsTarget(tx, src, tx == 0x7E0 ? 'Engine control' : tx == 0x7E1 ? 'Transmission control' : 'Control module ${_id3(tx)}'),
+            );
+          }
         }
       } on ElmException {
         // No functional UDS: fall back to the physical pairs.
@@ -164,14 +270,15 @@ Future<List<ModuleResult>> scanGenericUdsModules(
     final results = <ModuleResult>[];
 
     for (final t in list) {
-      final r = ModuleResult(UdsModule(t.txHex, t.name, t.tx, t.rx))
+      // 29-bit modules are labelled by their own byte ("10", "60"), like a
+      // workshop address; the full ids stay in tx/rx.
+      final label = switch (t.normalFixedEcu) { final e? => _hex2(e), null => t.txHex };
+      final r = ModuleResult(UdsModule(label, t.name, t.tx, t.rx))
         ..note = null;
       var answered = false;
 
       try {
-        await at('ATSH${t.txHex}');
-        await at('ATCRA${t.rxHex}');
-        await at('ATFCSH${t.txHex}');
+        await all(physicalAddressing(t));
 
         // Presence: tester-present is the cheapest request every UDS ECU knows.
         try {
@@ -232,7 +339,7 @@ Future<List<ModuleResult>> scanGenericUdsModules(
                 }
               }
               if (reply != null) {
-                r.dtcs.addAll(parseGenericDtcs(reply, saeCodes: t.tx == 0x7E0));
+                r.dtcs.addAll(parseGenericDtcs(reply, saeCodes: _isEngine(t)));
                 break;
               }
             } on ElmException {
@@ -252,11 +359,6 @@ Future<List<ModuleResult>> scanGenericUdsModules(
 
     return results;
   } finally {
-    if (options.restore) {
-      await at('ATSH7DF');
-      await at('ATCRA');
-      await at('ATFCSM0');
-      await at('ATAR');
-    }
+    if (options.restore) await all(restoreObdAddressing(is29Bit: wide));
   }
 }

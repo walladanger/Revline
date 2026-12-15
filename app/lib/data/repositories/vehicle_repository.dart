@@ -287,7 +287,20 @@ class VehicleRepository extends ChangeNotifier {
       if (d != null) {
         moduleScan = await _dongleExclusive(d, (d) => d.scanModules(onProgress: onProgress));
       } else {
-        moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: onProgress));
+        moduleScan = await exclusive((c) {
+          // 29-bit CAN cars (Honda, many GM/Toyota/Hyundai) use normal-fixed
+          // addressing (18DA<ecu>F1): the brand-agnostic scan, with Honda's
+          // module list when the VIN says Honda/Acura. 11-bit cars keep the
+          // VAG UDS + TP2.0 scan.
+          if (c.session.protocol.is29Bit) {
+            return scanGenericUdsModules(
+              c.session,
+              options: GenericScanOptions(targets: isHondaVin(vin) ? hondaUdsTargets : genericObd29Targets),
+              onProgress: onProgress,
+            );
+          }
+          return scanUdsModules(c.session, onProgress: onProgress);
+        });
       }
       moduleScanAt = DateTime.now();
       final found = moduleScan!.where((r) => r.present).length;

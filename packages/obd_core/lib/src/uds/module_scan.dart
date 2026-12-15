@@ -34,8 +34,8 @@ class UdsModule {
   final int tx;
   final int rx;
 
-  String get txHex => tx.toRadixString(16).toUpperCase().padLeft(3, '0');
-  String get rxHex => rx.toRadixString(16).toUpperCase().padLeft(3, '0');
+  String get txHex => tx.toRadixString(16).toUpperCase().padLeft(tx > 0x7FF ? 8 : 3, '0');
+  String get rxHex => rx.toRadixString(16).toUpperCase().padLeft(rx > 0x7FF ? 8 : 3, '0');
 }
 
 /// Common VW-group UDS addresses (request → response CAN id).
