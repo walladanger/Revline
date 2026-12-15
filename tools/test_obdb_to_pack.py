@@ -56,6 +56,27 @@ class ObdbToPackTest(unittest.TestCase):
         pack, _ = build_pack([SAMPLE], 2014, "p", "T", "VAG", dt.date(2026, 12, 14), ["wau", "WUA"])
         self.assertEqual(pack["meta"]["wmi"], ["WAU", "WUA"])
 
+    def test_one_pack_for_two_cars_tags_rows_that_differ(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / "Other-Car"
+            sets = other / "signalsets" / "v3"
+            sets.mkdir(parents=True)
+            data = json.loads((SAMPLE / "signalsets" / "v3" / "default.json").read_text(encoding="utf-8"))
+            data["commands"][0]["signals"][0]["fmt"]["div"] = 100  # same DID, different scaling
+            for cmd in data["commands"][2:]:
+                for sig in cmd["signals"]:
+                    sig["id"] = sig["id"].replace("SAMPLE_", "OTHER_")  # OBDb ids name the model
+            (sets / "default.json").write_text(json.dumps(data), encoding="utf-8")
+            pack, _ = build_pack([(SAMPLE, ["WAU"]), (other, ["wvw"])], 2014, "p", "T", "VAG", dt.date(2026, 12, 14))
+        live = pack["uds"]["live"]
+        self.assertEqual(pack["meta"]["wmi"], ["WAU", "WVW"])
+        oil = [r for r in live if r["id"] == "SAMPLE_OIL_T"]
+        self.assertEqual(sorted((r["div"], r["wmi"]) for r in oil), [(10, ["WAU"]), (100, ["WVW"])])
+        shared = [r for r in live if r["id"] != "SAMPLE_OIL_T"]
+        self.assertTrue(all(r["id"].startswith("SAMPLE_") for r in shared), "the first car's id is kept")
+        self.assertEqual(len(shared), 3, "identical rows are kept once")
+        self.assertTrue(all("wmi" not in r for r in shared), "rows every car has need no tag")
+
     def test_dot_pack_files_are_gzipped_json(self):
         pack, _ = self.build(2014)
         with tempfile.TemporaryDirectory() as d:

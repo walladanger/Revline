@@ -59,6 +59,7 @@ class BrandLivePid {
     this.enumTexts = const {},
     this.fromYear,
     this.toYear,
+    this.wmi = const [],
   }) : _rx = rx;
 
   final int did;
@@ -101,10 +102,19 @@ class BrandLivePid {
   final int? fromYear;
   final int? toYear;
 
+  /// VIN prefixes (WMI, e.g. `WAU`) this row is for; empty means every car the
+  /// pack covers. Lets one pack hold rows for several models.
+  final List<String> wmi;
+
   bool get isEnum => enumTexts.isNotEmpty;
 
-  /// Whether this row applies to a car of [modelYear] (unknown year: yes).
-  bool appliesTo(int? modelYear) {
+  /// Whether this row applies to a car of [modelYear] and [vin] (unknown
+  /// year or VIN: yes).
+  bool appliesTo(int? modelYear, {String? vin}) {
+    if (wmi.isNotEmpty && vin != null && vin.length >= 3) {
+      final w = vin.substring(0, 3).toUpperCase();
+      if (!wmi.any((x) => x.toUpperCase() == w)) return false;
+    }
     if (modelYear == null) return true;
     if (fromYear != null && modelYear < fromYear!) return false;
     if (toYear != null && modelYear > toYear!) return false;
@@ -193,6 +203,10 @@ class BrandLivePid {
         },
         fromYear: years is List && years.isNotEmpty ? (years[0] as num?)?.toInt() : null,
         toYear: years is List && years.length > 1 ? (years[1] as num?)?.toInt() : null,
+        wmi: [
+          if (row['wmi'] case final List w)
+            for (final x in w) '$x',
+        ],
       );
     }
     if (row is List && row.length >= 2) {
@@ -233,6 +247,7 @@ class BrandLivePid {
       if (max != null) 'max': max,
       if (enumTexts.isNotEmpty) 'map': {for (final e in enumTexts.entries) '${e.key}': e.value},
       if (fromYear != null || toYear != null) 'years': [fromYear, toYear],
+      if (wmi.isNotEmpty) 'wmi': wmi,
     };
   }
 }

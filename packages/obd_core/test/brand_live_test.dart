@@ -113,6 +113,13 @@ void main() {
       expect(oil.appliesTo(2014), isTrue);
       expect(oil.appliesTo(2017), isFalse);
       expect(oil.appliesTo(null), isTrue, reason: 'unknown year: keep the row');
+      expect(oil.appliesTo(2014, vin: 'WAUZZZ8T0EA000000'), isTrue, reason: 'no wmi: every car');
+
+      final tagged = BrandLivePid.parse({'did': '11BE', 'name': 'x', 'wmi': ['WAU', 'TRU']})!;
+      expect(tagged.appliesTo(2014, vin: 'WAUZZZ8T0EA000000'), isTrue);
+      expect(tagged.appliesTo(2014, vin: 'wvwzzz3cze0000000'), isFalse, reason: 'CC VIN, A5-only row');
+      expect(tagged.appliesTo(2014), isTrue, reason: 'unknown VIN: keep the row');
+      expect(BrandLivePid.parse(tagged.toJson())!.wmi, ['WAU', 'TRU']);
       expect(live.last.rx, 0x7B0);
       expect(live.last.session, isNull);
 

@@ -105,7 +105,7 @@ class _LiveViewState extends State<LiveView> {
     final year = v.vin == null ? null : decodeVin(v.vin!).modelYear;
     final packRows = [
       for (final r in pack?.data.uds?.livePids ?? const <BrandLivePid>[])
-        if (r.appliesTo(year)) r,
+        if (r.appliesTo(year, vin: v.vin)) r,
     ];
     if (tab == LiveTab.pack && packRows.isEmpty) tab = LiveTab.gauges;
 

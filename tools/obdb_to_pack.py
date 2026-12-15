@@ -19,6 +19,11 @@ Usage:
   python3 tools/obdb_to_pack.py --year 2014 --id vag-audi-a5-2014 --wmi WAU --wmi WUA \\
       --title "Audi A5 2014 live values (OBDb)" --out revline-vag-audi-a5-2014.pack \\
       path/to/OBDb/Audi-A5 [path/to/OBDb/Audi ...]
+
+  One pack for several cars (rows that differ between them are tagged with
+  that car's VIN prefixes, so the app only shows a car its own rows):
+  python3 tools/obdb_to_pack.py --year 2014 --id vag-2014 --title "VAG 2014 (OBDb)" \\
+      --out revline-vag-2014.pack path/to/OBDb/Audi-A5=WAU,WUA,TRU path/to/OBDb/Volkswagen-CC=WVW,WVG,3VW
 """
 
 from __future__ import annotations
@@ -169,9 +174,53 @@ def convert(repos: list[Path], year: int) -> tuple[list[dict], dict]:
     return rows, skipped
 
 
-def build_pack(repos: list[Path], year: int, pack_id: str, title: str, make: str, today: _dt.date, wmi: list[str] | None = None) -> tuple[dict, dict]:
-    rows, skipped = convert(repos, year)
-    sources = ", ".join(f"OBDb/{r.name}" for r in repos)
+def parse_repo_arg(arg: str) -> tuple[Path, list[str]]:
+    """`path` or `path=WAU,WUA`: a repo, and the VIN prefixes its rows are for."""
+    path, _, wmi = arg.partition("=")
+    return Path(path), [w.strip().upper() for w in wmi.split(",") if w.strip()]
+
+
+def merge_cars(per_car: list[tuple[list[dict], list[str]]]) -> list[dict]:
+    """Combine rows from several cars. A row that decodes the same way on
+    every car that has it is kept once; it is tagged with those cars' WMIs
+    unless every car has it. Rows that differ stay separate, each tagged
+    with its own car's WMIs."""
+    all_wmi = sorted({w for _, wmi in per_car for w in wmi})
+    merged: dict[str, dict] = {}
+    for rows, wmi in per_car:
+        for row in rows:
+            # OBDb ids carry the model (A5_…, CC_…), so they don't count.
+            key = json.dumps({k: v for k, v in row.items() if k != "id"}, sort_keys=True)
+            if key in merged:
+                merged[key].setdefault("_wmi", set()).update(wmi)
+            else:
+                merged[key] = dict(row, _wmi=set(wmi))
+    out = []
+    for row in merged.values():
+        wmi = row.pop("_wmi")
+        if wmi and sorted(wmi) != all_wmi:
+            row["wmi"] = sorted(wmi)
+        out.append(row)
+    return out
+
+
+def build_pack(repos: list, year: int, pack_id: str, title: str, make: str, today: _dt.date, wmi: list[str] | None = None) -> tuple[dict, dict]:
+    """`repos` holds paths, or `(path, [wmi…])` pairs to combine several cars
+    into one pack with rows tagged per car."""
+    pairs = [(Path(r[0]), [w.upper() for w in r[1]]) if isinstance(r, tuple) else (Path(r), []) for r in repos]
+    skipped: dict = {}
+    if any(w for _, w in pairs):
+        per_car = []
+        for path, car_wmi in pairs:
+            rows, sk = convert([path], year)
+            per_car.append((rows, car_wmi))
+            for k, v in sk.items():
+                skipped[k] = skipped.get(k, 0) + v
+        rows = merge_cars(per_car)
+        wmi = sorted({w.upper() for w in (wmi or [])} | {w for _, cw in pairs for w in cw})
+    else:
+        rows, skipped = convert([p for p, _ in pairs], year)
+    sources = ", ".join(f"OBDb/{p.name}" for p, _ in pairs)
     pack = {
         "meta": {
             "format": "revline-pack",
@@ -199,7 +248,9 @@ def write_pack(pack: dict, out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("repos", nargs="+", type=Path, help="checked-out OBDb model repositories")
+    ap.add_argument("repos", nargs="+", type=parse_repo_arg,
+                    help="checked-out OBDb model repositories; write PATH=WAU,WUA to combine several cars "
+                         "into one pack, tagging car-specific rows with those VIN prefixes")
     ap.add_argument("--year", type=int, required=True, help="model year; OBDb filters rows by year")
     ap.add_argument("--id", required=True, help="pack id, e.g. vag-audi-a5-2014")
     ap.add_argument("--title", required=True)
