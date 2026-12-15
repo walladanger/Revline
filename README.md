@@ -17,7 +17,7 @@
 **All agents must read [AGENTS.md — Production operating standard and live tracker](AGENTS.md) before starting work.** Claim a task ID, follow its detailed implementation/test/verification checklist, commit and push each meaningful checkpoint, update the tracker and hand over the exact remote revision. No task is complete until verified and integrated. This visible list mirrors the canonical tracker; existing functionality is not assumed incomplete simply because its verification gate is open.
 
 <!-- PRODUCTION-ROADMAP:START -->
-- [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
+- [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
@@ -55,6 +55,10 @@
 - [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
 - [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.42 — Live data picker quick sets (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
