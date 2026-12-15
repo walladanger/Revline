@@ -19,7 +19,7 @@
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
-- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — REVIEW (OpenBot)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
