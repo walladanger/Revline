@@ -26,7 +26,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — REVIEW (OpenBot)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
-- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — REVIEW (OpenBot)
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
 - [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
@@ -148,11 +148,11 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: exact commands and outputs from a clean checkout/runner. Acceptance: required baseline checks pass, or gate remains blocked with linked failure tasks.
 
 ### PROD-030 — Architecture and resilience
-- Owner: unassigned · Dependencies: PROD-010, PROD-020 · Status: BACKLOG
-- [ ] Map modules, interfaces, data flows, boundaries, concurrency and error ownership.
-- [ ] Inspect failure paths, lifecycle, cleanup, input validation and state transitions; create targeted defect tasks.
-- [ ] Test contracts, malformed input, timeout/cancellation, retries, restart and resource cleanup as applicable.
-- Evidence: architecture notes, contract tests and failure-path evidence. Acceptance: approved interfaces and resilience requirements verified with no unresolved blocking defect.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-010, PROD-020 · Status: REVIEW
+- [x] Map modules, interfaces, data flows, boundaries, concurrency and error ownership.
+- [x] Inspect failure paths, lifecycle, cleanup, input validation and state transitions; create targeted defect tasks.
+- [x] Test contracts, malformed input, timeout/cancellation, retries, restart and resource cleanup as applicable.
+- Evidence: `docs/research/prod-030-architecture.md` on branch `prod-030-architecture` (stacked on `prod-010.1-research-tracking`; merge #45 → #47 → #48 → this): module map and boundaries (obd_core imports nothing from the app; public surface via `obd_core.dart`), core interfaces verified (`ObdTransport`, `ElmSession` command chain/timeouts/prompt recovery/`dispose` cleanup, dongle path, `ServiceStep.isRead` service-id gate, `VehicleRepository` `ConnState` machine + bounded reconnect), failure-path table with test evidence, defect sweep (no new blocking defect; ScanRecorder prune fixed in PROD-020 `76f5aee`; PROD-030.1/.2 resilience items are Codex-owned PR #33, REVIEW — referenced, not duplicated), contract-test coverage map over the 518 obd_core tests. Acceptance: interfaces and resilience requirements verified with no unresolved blocking defect — full closure pending Lead review of PR #33.
 
 ### PROD-040 — Functional implementation
 - Owner: agent (feature/native-dongle session) · Dependencies: PROD-010, PROD-020, PROD-030 · Status: IMPLEMENTING
