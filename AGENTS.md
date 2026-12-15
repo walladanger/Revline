@@ -64,7 +64,9 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
-- [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-060 - Verify UI/UX and supported platform behavior - REVIEW (OpenBot)
+- [ ] PROD-060.4 - Accessibility audit and semantics pass - BACKLOG (unassigned)
+- [ ] PROD-060.5 - Golden-screenshot comparison in CI - BACKLOG (unassigned)
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
@@ -445,11 +447,27 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: `docs/research/prod-050-integration.md` on branch `prod-050-integration` (stacked on `prod-030-architecture`; merge #45 → #47 → #48 → #49 → this): endpoint inventory (transports, Link WS server io_bits_io.dart:221–249, packs, drives/export/capture), SharedPreferences stores + Android permission manifest review, protocol versions, failure-mode/recovery table mapped to tests (reconnect, prompt recovery, hard timeouts, corrupt CSV, stubs, ScanRecorder fix), and the owner-gated remainder (prior-data migration, backup/restore, real-adapter disconnect). Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit — final closure after PROD-040 lands and the owner runs the hardware/prior-data pass.
 
 ### PROD-060 — UI and platform acceptance
-- Owner: unassigned · Dependencies: PROD-040 · Status: BACKLOG
-- [ ] Map approved user journeys, layouts, platform targets and accessibility requirements into child tasks.
-- [ ] Verify navigation, state changes, loading/empty/error states, responsive layouts, keyboard/touch and accessibility where applicable.
-- [ ] Build and exercise each supported target on an appropriate runner/device; record screenshots or test outputs and platform limitations.
-- Evidence: platform matrix and journey results. Acceptance: each supported journey and target passes its specified criteria.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-040 · Status: REVIEW
+- [x] Map approved user journeys, layouts, platform targets and accessibility requirements into child tasks. (Journey map, platform matrix and states/screenshot policy in `docs/research/prod-060-ui.md`; accessibility split out as PROD-060.4, golden comparison as PROD-060.5.)
+- [ ] Verify navigation, state changes, loading/empty/error states, responsive layouts, keyboard/touch and accessibility where applicable. (Local evidence: connect sheet detection states, live `--` placeholders, error surfacing verified by the app suite, 248+ pass on `prod-020-baseline`; full accessibility audit deferred to PROD-060.4.)
+- [ ] Build and exercise each supported target on an appropriate runner/device; record screenshots or test outputs and platform limitations. (Local Windows build blocked by the Developer Mode symlink constraint — PROD-020 evidence doc; on-device matrix and CI artifact inspection owner/CI-gated; 97 shot captures in `app/test/shots` are excluded from CI by design, builds.yml:95–102.)
+- Evidence: `docs/research/prod-060-ui.md` (platform matrix android/ios/linux/macos/web/windows, SPEC §4 journey map, states, screenshot policy). Acceptance: each supported journey and target passes its specified criteria — remainder gated on PROD-040 completion, owner hardware and the merge/CI policy.
+
+### PROD-060.4 — Accessibility audit and semantics pass
+- Parent / requirement / issue: PROD-060; gap found by the 2026-12-15 UI acceptance pass (`docs/research/prod-060-ui.md` §3–§4).
+- Priority / owner / status / dependencies: P2 / unassigned / BACKLOG / PROD-060 (acceptance gate context).
+- Scope: screen-reader labels, contrast ratios and touch-target sizes across the phone bar, live view and codes view; current state is sparse — `Semantics`/tooltip usage exists in 15 lib files (e.g. `shell.dart:952`, `rec_pill.dart:200`) with no audit.
+- Steps: owner picks the WCAG level → audit the three primary surfaces → file fixes per finding → verify with a screen reader pass and record results.
+- Test plan: widget tests asserting semantics labels on primary controls; manual TalkBack/VoiceOver/NVDA pass recorded in the task evidence.
+- Risks / rollback: documentation/test-only until fixes land; fixes touch widget trees and need UI review.
+
+### PROD-060.5 — Golden-screenshot comparison in CI
+- Parent / requirement / issue: PROD-060; gap found by the 2026-12-15 UI acceptance pass — 97 golden PNGs exist in `app/test/shots` but CI runs `flutter test --exclude-tags shots` ("screenshots are captures, not checks", builds.yml:95–102) and no golden *comparison* is enforced anywhere.
+- Priority / owner / status / dependencies: P3 / unassigned / BACKLOG / PROD-060; owner decision required (accepted baseline images + stable runner policy — font/render differences make goldens runner-sensitive).
+- Scope: decide whether to enforce `app/test/shots` diffs on a stable runner; if yes, add the comparison job and an owner-blessed baseline.
+- Steps: owner decision → if approved, pin runner + Flutter version → generate accepted baselines → add CI job → document the bless workflow.
+- Test plan: the golden job itself; verify a deliberate UI change fails the job and a blessed baseline passes.
+- Risks / rollback: flaky goldens across platforms would block merges — keep opt-in until baselines are accepted.
 
 ### PROD-070 — Security and compliance
 - Owner: Lead Programmer (OpenBot) · Dependencies: PROD-020, PROD-040, PROD-050 · Status: REVIEW
