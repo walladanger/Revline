@@ -46,6 +46,7 @@
 - [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
 - [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
 - [ ] PROD-040.25 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
+- [ ] PROD-040.25.1 — App: Live → Pack tab shows values from an installed pack (per-group Read, NRC texts); converter writes installable `.pack` with `--wmi` — REVIEW (Claude)
 - [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)

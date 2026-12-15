@@ -1,8 +1,11 @@
 import datetime as dt
+import gzip
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from obdb_to_pack import build_pack, matches_year
+from obdb_to_pack import build_pack, matches_year, write_pack
 
 SAMPLE = Path(__file__).parent / "testdata" / "obdb_sample"
 
@@ -48,6 +51,18 @@ class ObdbToPackTest(unittest.TestCase):
         self.assertEqual(ac["map"], {"0": "Off", "1": "On"})
         self.assertEqual(live["SAMPLE_GEAR"]["map"], {"1": "Reverse", "3": "First gear"})
         self.assertNotIn("min", live["SAMPLE_GEAR"], "enumerations have no max, so no clamp")
+
+    def test_wmi_lets_the_app_match_the_car(self):
+        pack, _ = build_pack([SAMPLE], 2014, "p", "T", "VAG", dt.date(2026, 12, 14), ["wau", "WUA"])
+        self.assertEqual(pack["meta"]["wmi"], ["WAU", "WUA"])
+
+    def test_dot_pack_files_are_gzipped_json(self):
+        pack, _ = self.build(2014)
+        with tempfile.TemporaryDirectory() as d:
+            write_pack(pack, Path(d) / "x.pack")
+            self.assertEqual(json.loads(gzip.decompress((Path(d) / "x.pack").read_bytes())), pack)
+            write_pack(pack, Path(d) / "x.json")
+            self.assertEqual(json.loads((Path(d) / "x.json").read_text(encoding="utf-8")), pack)
 
     def test_meta_carries_the_licence(self):
         meta = self.build(2014)[0]["meta"]

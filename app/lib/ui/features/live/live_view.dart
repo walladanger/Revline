@@ -3,6 +3,7 @@ import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../data/repositories/pack_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../core/tokens.dart';
@@ -13,10 +14,11 @@ import '../../core/widgets/surfaces.dart';
 import '../connect/connect_sheet.dart';
 import '../connect/last_adapter.dart';
 import 'hud_view.dart';
+import 'pack_live_view.dart';
 import 'telemetry_picker.dart';
 import 'trip_view.dart';
 
-enum LiveTab { gauges, all, trip }
+enum LiveTab { gauges, all, trip, pack }
 
 GaugeData gaugeData(PidDef p, VehicleRepository v, Units u, RevTokens t) {
   final raw = v.values[p.pid];
@@ -96,6 +98,15 @@ class _LiveViewState extends State<LiveView> {
       );
     }
 
+    final packs = context.watch<PackRepository>();
+    final pack = packs.active;
+    final year = v.vin == null ? null : decodeVin(v.vin!).modelYear;
+    final packRows = [
+      for (final r in pack?.data.uds?.livePids ?? const <BrandLivePid>[])
+        if (r.appliesTo(year)) r,
+    ];
+    if (tab == LiveTab.pack && packRows.isEmpty) tab = LiveTab.gauges;
+
     final computed = availableComputed(v.supported);
     final supportedDefs = [...?v.client?.supportedDefs, ...computed];
     return LayoutBuilder(builder: (context, c) {
@@ -109,6 +120,7 @@ class _LiveViewState extends State<LiveView> {
                 ButtonSegment(value: LiveTab.gauges, label: Text(t.label('Gauges'))),
                 ButtonSegment(value: LiveTab.all, label: Text(t.label('All (${supportedDefs.length})'))),
                 ButtonSegment(value: LiveTab.trip, label: Text(t.label('Trip'))),
+                if (packRows.isNotEmpty) ButtonSegment(value: LiveTab.pack, label: Text(t.label('Pack'))),
               ],
               selected: {tab},
               onSelectionChanged: (x) {
@@ -139,6 +151,20 @@ class _LiveViewState extends State<LiveView> {
           ),
         if (tab == LiveTab.trip)
           TripView(v: v, u: u)
+        else if (tab == LiveTab.pack)
+          PackLiveView(
+            title: pack!.meta.title,
+            notice: pack.meta.notice,
+            rows: packRows,
+            readings: v.packLive,
+            readAt: v.packLiveAt,
+            readingGroup: v.packLiveGroup,
+            error: v.packLiveError,
+            onRead: (g) => v.readPackLive(g, [
+              for (final r in packRows)
+                if ((r.group == null || r.group!.trim().isEmpty ? PackLiveView.other : r.group!.trim()) == g) r,
+            ]),
+          )
         else if (!all) ...[
           if (s.showRpmBar && (v.supported.isEmpty || v.supported.contains(0x0C))) ...[
             RevCard(

@@ -16,8 +16,8 @@ already has them; 29-bit, extended-address and K-line commands are skipped and
 counted in the summary.
 
 Usage:
-  python3 tools/obdb_to_pack.py --year 2014 --id vag-audi-a5-2014 \\
-      --title "Audi A5 2014 live values (OBDb)" --out audi-a5-2014.revpack.json \\
+  python3 tools/obdb_to_pack.py --year 2014 --id vag-audi-a5-2014 --wmi WAU --wmi WUA \\
+      --title "Audi A5 2014 live values (OBDb)" --out revline-vag-audi-a5-2014.pack \\
       path/to/OBDb/Audi-A5 [path/to/OBDb/Audi ...]
 """
 
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -168,7 +169,7 @@ def convert(repos: list[Path], year: int) -> tuple[list[dict], dict]:
     return rows, skipped
 
 
-def build_pack(repos: list[Path], year: int, pack_id: str, title: str, make: str, today: _dt.date) -> tuple[dict, dict]:
+def build_pack(repos: list[Path], year: int, pack_id: str, title: str, make: str, today: _dt.date, wmi: list[str] | None = None) -> tuple[dict, dict]:
     rows, skipped = convert(repos, year)
     sources = ", ".join(f"OBDb/{r.name}" for r in repos)
     pack = {
@@ -178,6 +179,7 @@ def build_pack(repos: list[Path], year: int, pack_id: str, title: str, make: str
             "id": pack_id,
             "make": make,
             "title": title,
+            "wmi": [w.upper() for w in (wmi or [])],
             "version": today.strftime("%Y.%m.%d"),
             "built": _dt.datetime(today.year, today.month, today.day, tzinfo=_dt.timezone.utc).isoformat(),
             "counts": {"live": len(rows)},
@@ -188,6 +190,13 @@ def build_pack(repos: list[Path], year: int, pack_id: str, title: str, make: str
     return pack, skipped
 
 
+def write_pack(pack: dict, out: Path) -> None:
+    """A `.pack` file is gzipped JSON, which is what the app installs; any
+    other name gets plain JSON for reading."""
+    data = (json.dumps(pack, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    out.write_bytes(gzip.compress(data, mtime=0) if out.suffix == ".pack" else data)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repos", nargs="+", type=Path, help="checked-out OBDb model repositories")
@@ -195,11 +204,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--id", required=True, help="pack id, e.g. vag-audi-a5-2014")
     ap.add_argument("--title", required=True)
     ap.add_argument("--make", default="Volkswagen Group")
+    ap.add_argument("--wmi", action="append", default=[],
+                    help="VIN prefix (first 3 characters) the pack covers, e.g. WAU; repeat for more. "
+                         "The app picks the pack whose WMI matches the car's VIN.")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
-    pack, skipped = build_pack(args.repos, args.year, args.id, args.title, args.make, _dt.date.today())
-    args.out.write_text(json.dumps(pack, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    pack, skipped = build_pack(args.repos, args.year, args.id, args.title, args.make, _dt.date.today(), args.wmi)
+    write_pack(pack, args.out)
     live = pack["uds"]["live"]
     modules = sorted({r["tx"] for r in live})
     print(f"{args.out}: {len(live)} live values on {len(modules)} modules ({', '.join(modules)})")
