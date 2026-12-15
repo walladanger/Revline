@@ -18,6 +18,7 @@ import '../data/services/frame_stats.dart';
 import '../data/services/storage/data_folder.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
+import '../data/repositories/simulator_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
 import '../data/services/usb_otg.dart';
 import 'core/tokens.dart';
@@ -36,13 +37,14 @@ import 'features/live/live_view.dart';
 import 'features/more/more_view.dart';
 import 'features/service/service_view.dart';
 import 'features/settings/settings_view.dart';
+import 'features/simulator/simulator_view.dart';
 import 'features/storage/storage_view.dart' show moveDataFolder;
 import 'features/terminal/terminal_view.dart';
 import 'features/vehicle/car_panel.dart' show carTitle;
 import 'features/vehicle/vehicle_view.dart';
 import 'features/settings/alarm_settings.dart';
 
-enum Section { live, codes, vehicle, service, care, drives, dash, terminal, link, settings, more }
+enum Section { live, codes, vehicle, service, care, drives, dash, terminal, simulator, link, settings, more }
 
 extension SectionX on Section {
   String get label => switch (this) {
@@ -54,6 +56,7 @@ extension SectionX on Section {
         Section.drives => 'Drives',
         Section.dash => 'Dash',
         Section.terminal => 'Terminal',
+        Section.simulator => 'Simulator',
         Section.link => 'Link',
         Section.settings => 'Settings',
         Section.more => 'More',
@@ -67,6 +70,7 @@ extension SectionX on Section {
         Section.drives => Icons.stacked_line_chart_rounded,
         Section.dash => Icons.dashboard_customize_rounded,
         Section.terminal => Icons.terminal_rounded,
+        Section.simulator => Icons.science_rounded,
         Section.link => Icons.devices_rounded,
         Section.settings => Icons.tune_rounded,
         Section.more => Icons.apps_rounded,
@@ -82,6 +86,7 @@ extension SectionX on Section {
         Section.drives => Icons.stacked_line_chart_outlined,
         Section.dash => Icons.dashboard_outlined,
         Section.terminal => Icons.terminal_outlined,
+        Section.simulator => Icons.science_outlined,
         Section.link => Icons.devices_outlined,
         Section.settings => Icons.tune_outlined,
         Section.more => Icons.apps_outlined,
@@ -241,7 +246,7 @@ class _ShellState extends State<Shell> {
   }
   static const wide = [
     Section.live, Section.codes, Section.vehicle, Section.service, Section.care,
-    Section.drives, Section.dash, Section.link, Section.settings,
+    Section.drives, Section.dash, Section.simulator, Section.link, Section.settings,
   ];
   /// Phone bar: Care opens from the car on Vehicle; the last slot is ← (back).
   static const narrow = [Section.live, Section.codes, Section.vehicle, Section.more];
@@ -306,14 +311,24 @@ class _ShellState extends State<Shell> {
           ..measuring = current == Section.live;
         const scrollers = {
           Section.live, Section.codes, Section.vehicle, Section.care, Section.settings,
-          Section.more, Section.service, Section.link,
+          Section.more, Section.service, Section.simulator, Section.link,
         };
-        final header = current == Section.dash
+        SimulatorRepository? simRepo;
+        try {
+          simRepo = Provider.of<SimulatorRepository?>(context);
+        } catch (_) {
+          simRepo = null;
+        }
+        final simBar = simRepo != null && simRepo.hasActiveWork ? SimulatorSessionBar(repo: simRepo) : null;
+        final header = current == Section.dash && simBar == null
             ? null
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [_Header(key: _headerKey, section: current), const AlarmBanner()],
+                children: [
+                  if (current != Section.dash) ...[_Header(key: _headerKey, section: current), const AlarmBanner()],
+                  ?simBar,
+                ],
               );
         Widget frame({Widget? bottom}) => glass
             ? GlassFrame(header: header, bottom: bottom, body: body, scrollsUnder: scrollers.contains(current))
@@ -420,6 +435,7 @@ class _ShellState extends State<Shell> {
         Section.drives => const DrivesView(),
         Section.dash => const DashView(),
         Section.terminal => const TerminalView(),
+        Section.simulator => const SimulatorView(),
         Section.link => const LinkView(),
         Section.settings => const SettingsView(),
         Section.more => const MoreView(),
