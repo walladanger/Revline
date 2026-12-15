@@ -57,7 +57,6 @@
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
-- [ ] PROD-040.42 — Live data picker quick sets (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG

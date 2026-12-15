@@ -62,7 +62,6 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
-- [ ] PROD-040.42 — Live data picker quick sets (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
@@ -418,10 +417,6 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.41 — PDF health report export
 - Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010.
 - Scope: P1 PDF health report from docs/SPEC.md. No export code on main (only `.pdf` source citations in service-function fixtures). PROD-010 defines scope and acceptance.
-
-### PROD-040.42 — Live data picker quick sets
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010.
-- Scope: P1 picker quick sets (Essentials / Fuel & air / Temperatures / Clear) from docs/SPEC.md. No quick-set implementation found on main (grep 2026-12-15). Verify absence against the live picker, then implement or record a spec change.
 
 ### PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import
 - Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010; overlap check against in-flight PROD-040.28/.29 (codex desktop CAN workspace) before starting.

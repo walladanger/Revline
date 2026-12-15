@@ -89,9 +89,9 @@ Classification: **verified** = code + automated tests present on main; **partial
 | USB serial (Android OTG + desktop) | serial_ffi, usb services, CHANGELOG v0.1.8 | verified |
 | Mode 06 (+ Mode 05 K-line) | `obd_core/lib/src/monitors`, mode_05_06_test | verified in code; tracked PROD-040.3 (merged via #32; tracker stale — see §6) |
 | HUD mirror mode | `app/lib/ui/features/live/hud_view.dart` (+ live_view) | partial — present, **untracked in PROD records** |
-| 8 card styles | GaugeStyle: arc, bar, digital, needle, values (5 found) | partial — **untracked**; confirm count vs spec |
-| Picker quick sets (Essentials/Fuel & air/Temperatures/Clear) | settings_repository match only | partial/**unverified — untracked** |
-| Adapter-speed control in connect sheet | protocol_menu_test exists | likely present — **untracked**; verify |
+| 8 card styles | `GaugeStyle` enum: arc, needle, digital, bar (4 — `ui/core/tokens.dart:4`) | **spec contradiction**: SPEC §6 defines exactly these 4; the P1 line's "8" matches neither §6 nor code — owner decision, no task filed |
+| Picker quick sets (Essentials/Fuel & air/Temperatures/Clear) | `SettingsRepository.groups` (settings_repository.dart:100–103) + the picker's Clear chip (telemetry_picker.dart:90) | verified |
+| Adapter-speed control in connect sheet | `transport_specs.dart` (line speeds offered, null = detect) + "USB / serial speed" field in connect_sheet.dart, remembered per adapter | verified |
 | mDNS discovery for Link | no matches (mdns/bonjour/nsd) | **missing — untracked** |
 | PDF health report | no export code (only .pdf source citations) | **missing — untracked** |
 | CAN bus monitor via ATMA, frame analysis, DBC import | no matches (ATMA/dbc) | **missing — untracked**; check overlap with PROD-040.26–.34 (codex desktop CAN workspace) before filing |
@@ -146,12 +146,14 @@ each record's overlap note.)
 |---|---|---|---|
 | PROD-040.40 | mDNS discovery for Link (P1) | no mdns/bonjour/nsd matches in app/lib or packages | QR/token pairing only today |
 | PROD-040.41 | PDF health report (P1) | no export code; `.pdf` appears only in fixture citations | |
-| PROD-040.42 | Picker quick sets (P1) | no quick-set implementation found | verify against the live picker first |
 | PROD-040.43 | CAN bus monitor via ATMA, frame analysis, DBC import (P1) | no ATMA/DBC matches | overlap check vs in-flight PROD-040.28/.29 first |
 
-HUD mirror mode (`app/lib/ui/features/live/hud_view.dart`) and the extra card-style variants exist but
-are untracked in PROD records; reconcile at PROD-010 rather than filing duplicate work. IDs .25–.39 are
-reserved for in-flight sessions (codex branch PROD-040.25–.34, #39/#44 PROD-040.25/.25d).
+HUD mirror mode (`app/lib/ui/features/live/hud_view.dart`) exists but is untracked in PROD records;
+reconcile at PROD-010 rather than filing duplicate work. Picker quick sets were considered (a
+PROD-040.42 draft) but verified as already implemented — `SettingsRepository.groups` ('Essentials',
+'Fuel & air', 'Temperatures') plus the picker's Clear chip — so no record was filed and **ID .42 stays
+unused**. IDs .25–.39 are reserved for in-flight sessions (codex branch PROD-040.25–.34,
+#39/#44 PROD-040.25/.25d).
 
 ## 8. Structural checks
 
