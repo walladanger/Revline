@@ -22,7 +22,7 @@ Status meanings: `[ ]` = not integrated and verified; `[x]` = integrated and ver
 The README's visible checklist is a short mirror of this section, not a second source of truth. Update both in the same PR whenever status, order, owner, or task list changes. The orchestrator reconciles conflicts by task ID, not by overwriting another agent's changes.
 
 <!-- PRODUCTION-ROADMAP:START -->
-- [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
+- [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
@@ -60,6 +60,9 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
 - [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
@@ -119,14 +122,14 @@ Only one agent owns each task at a time; multiple agents may own separate non-ov
 Every actionable task has a persistent record with a unique stable ID. Use one record per independently testable deliverable. Placeholder values must be replaced before CLAIMED/IMPLEMENTING; do not invent missing paths or test commands. Record relevant paths after inspection. The following bootstrap gates define the minimum roadmap; expand child work based on the actual repository.
 
 ### PROD-000 — Baseline and inventory
-- Owner: unassigned · Dependencies: none · Status: READY
+- Owner: Lead Programmer (OpenBot) · Dependencies: none · Status: REVIEW
 - Objective: determine what exists, what is approved and what is genuinely unfinished.
 - [ ] Fetch remote default branch; record exact SHA, branch, toolchain, worktree state.
 - [ ] Inspect source tree, specifications, README, CI definitions, open issues/PRs, existing task lists and recent releases.
 - [ ] Map each approved requirement to implementation paths, tests, known issues and current evidence; classify verified/partial/unverified/missing without assuming absence.
 - [ ] Add individual child task records for gaps and outstanding obligations, retaining existing IDs/references.
 - [ ] Verify every approved requirement is represented, dependencies have no cycles, no duplicate tasks exist, and README mirror matches tracker.
-- Evidence: inventory and requirement mapping committed, links to sources and baseline SHA. Acceptance: another agent can select a ready task without guessing. Rollback: documentation revert only.
+- Evidence: `docs/research/prod-000-baseline-inventory.md` on branch `prod-000-baseline-inventory` (base `main` `227359fec`, fetched 2026-12-15): baseline record, tree/test inventory, CI state, open PR/issue record, SPEC P0/P1/P2 → code/test map, hardware-block list, tracker reconciliation notes (merged PRs #32/#33/#36/#37 vs stale REVIEW statuses — orchestrator to reconcile), and gap records PROD-040.40–.43 added below. Checkboxes stay unchecked until integration per the status meanings. Acceptance: another agent can select a ready task without guessing. Rollback: documentation revert only.
 
 ### PROD-010 — Scope and acceptance
 - Owner: unassigned · Dependencies: PROD-000 · Status: BACKLOG
@@ -406,6 +409,18 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 ### PROD-040.23 — TP2.0 adaptations and coding
 - Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.22.
 - Scope: read adaptation channels and long coding over TP2.0 first; any write behind the agent/coding write toggle and a verified procedure.
+
+### PROD-040.40 — mDNS discovery for desktop Link pairing
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010 (scope). (PROD-050 integration verification is an acceptance gate, not a dependency — avoids the .40→050→040 cycle.)
+- Scope: P1 mDNS discovery from docs/SPEC.md. No mdns/bonjour/nsd code on main (grep 2026-12-15); Link pairs by QR/token only today. PROD-010 defines inputs, outputs and acceptance.
+
+### PROD-040.41 — PDF health report export
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010.
+- Scope: P1 PDF health report from docs/SPEC.md. No export code on main (only `.pdf` source citations in service-function fixtures). PROD-010 defines scope and acceptance.
+
+### PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010; overlap check against in-flight PROD-040.28/.29 (codex desktop CAN workspace) before starting.
+- Scope: P1 CAN bus monitor via ATMA, frame analysis and DBC import from docs/SPEC.md. No ATMA/DBC code on main (grep 2026-12-15). IDs .25–.39 are reserved for in-flight sessions; do not reuse.
 
 ### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
 - Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).
