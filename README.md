@@ -45,8 +45,20 @@
 - [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
 - [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
 - [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
-- [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
+- [ ] PROD-040.25 - Discover Mode 09 information types by ECU - TESTING (Codex)
+- [ ] PROD-040.26 - Add configurable alarm activation delay - TESTING (Codex)
+- [ ] PROD-040.27 - Add KW1281 pilot decoding regression tests - TESTING (Codex)
+- [ ] PROD-040.28 - Review desktop offline CAN trace analysis - TESTING (Codex)
+- [ ] PROD-040.29 - Add supported CAN collection and active diagnostic capabilities - BACKLOG
+- [ ] PROD-040.30 - Transfer phone captures and connect a live desktop link - BACKLOG
+- [ ] PROD-040.31 - Add optional automatic drive recording and home sync - BACKLOG
+- [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
+- [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
+- [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
+- [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG

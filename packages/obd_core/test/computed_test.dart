@@ -98,6 +98,30 @@ void main() {
   });
 
   group('alarms', () {
+    test('delayed alarms require a continuous threshold crossing', () {
+      final m = AlarmMonitor();
+      const rules = [AlarmRule(pid: 0x05, above: 110, delayMs: 2000)];
+      final t = DateTime(2026);
+      expect(m.check(rules, {0x05: 111}, t), isEmpty);
+      expect(m.check(rules, {0x05: 112}, t.add(const Duration(seconds: 1))), isEmpty);
+      expect(m.check(rules, {0x05: 109}, t.add(const Duration(milliseconds: 1500))), isEmpty);
+      expect(m.check(rules, {0x05: 112}, t.add(const Duration(seconds: 2))), isEmpty);
+      expect(m.check(rules, {0x05: 113}, t.add(const Duration(seconds: 4))), hasLength(1));
+      expect(m.check(rules, {0x05: 112}, t.add(const Duration(seconds: 5))), isEmpty);
+      expect(m.active, hasLength(1));
+    });
+
+    test('missing readings reset pending alarms and delay survives serialization', () {
+      final m = AlarmMonitor();
+      const rule = AlarmRule(pid: 0x42, below: 11.8, delayMs: 3000);
+      final t = DateTime(2026);
+      m.check([rule], {0x42: 11}, t);
+      m.check([rule], {}, t.add(const Duration(seconds: 2)));
+      expect(m.check([rule], {0x42: 11}, t.add(const Duration(seconds: 3))), isEmpty);
+      expect(m.check([rule], {0x42: 11}, t.add(const Duration(seconds: 6))), hasLength(1));
+      expect(AlarmRule.fromJson(rule.toJson()).delayMs, 3000);
+      expect(AlarmRule.fromJson({'pid': 0x42, 'below': 11.8}).delayMs, 0);
+    });
     test('fires once, holds with hysteresis, clears below band', () {
       final m = AlarmMonitor();
       const rules = [AlarmRule(pid: 0x05, above: 110)];

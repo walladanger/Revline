@@ -50,8 +50,20 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
 - [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
 - [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
-- [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
+- [ ] PROD-040.25 - Discover Mode 09 information types by ECU - TESTING (Codex)
+- [ ] PROD-040.26 - Add configurable alarm activation delay - TESTING (Codex)
+- [ ] PROD-040.27 - Add KW1281 pilot decoding regression tests - TESTING (Codex)
+- [ ] PROD-040.28 - Review desktop offline CAN trace analysis - TESTING (Codex)
+- [ ] PROD-040.29 - Add supported CAN collection and active diagnostic capabilities - BACKLOG
+- [ ] PROD-040.30 - Transfer phone captures and connect a live desktop link - BACKLOG
+- [ ] PROD-040.31 - Add optional automatic drive recording and home sync - BACKLOG
+- [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
+- [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
+- [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
+- [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
@@ -502,6 +514,67 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects:
 - Handover: last verified action, exact next action, owner, branch, SHA, PR.
 ```
+
+### PROD-040.25 - Mode 09 information discovery
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / ELM transport.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Read supported Mode 09 information types per ECU and show them in Vehicle Details. Native dongles are excluded from this increment.
+- Acceptance: Follow advertised bitmap pages, retain ECU identity, handle benign errors, and verify with the demo adapter and a supported physical adapter.
+- Files: `obd_client.dart`, `car_panel.dart`, `vehicle_info_types_test.dart`.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH, so tests and compilation remain unverified.
+- Risks / handover: Verify SDK build, adapter responses and UI before integration. Revert the task commit if needed.
+
+### PROD-040.26 - Alarm activation delay
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / alarm monitor.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Persist optional activation delay, expose it in settings, and record alarm activations during logging. Existing rules default to immediate.
+- Acceptance: Verify delay, reset, hysteresis, persistence and missing reads with `computed_test.dart`, plus Flutter settings and logging checks.
+- Files: `alarms.dart`, `alarm_settings.dart`, `vehicle_repository.dart`, `computed_test.dart`.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH. Computed signals may still depend on cached inputs.
+- Risks / handover: Verify with the SDK and replayed polling before integration. Revert the task commit if needed.
+
+### PROD-040.27 - KW1281 pilot decoding regression tests
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / existing pilot decoder.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Test ECU matching, four measurement formats, raw preservation, zero divisor and incomplete groups. No hardware writes.
+- Acceptance: Run `dart test test/kline_measurements_test.dart` in `packages/obd_core` and the full package suite.
+- Verification: `git diff --check` passed. Dart unavailable on PATH, so tests have not run.
+- Risks / handover: Verify against the SDK and independently captured read-only fixtures before expanding the pilot.
+
+### PROD-060.2 - Shared signal overview
+
+- Parent / priority / owner / status / dependencies: PROD-060 / P2 / Codex / TESTING / live dashboard.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Toggle a shared phone and desktop overview of selected signals, units, alarms, missing readings and link loss.
+- Acceptance: Verify narrow and wide layouts, missing values and alarm status with Flutter tests and visual review.
+- Files: `signal_overview.dart`, `live_view.dart`. Read-only K-line regression coverage was also added in `kline_measurements_test.dart` for the existing KW1281 pilot.
+- Verification: `git diff --check` passed. Flutter and Dart unavailable on PATH. Per-signal freshness remains future work.
+- Risks / handover: Run Flutter analysis and tests, then inspect both layouts. Revert the task commit if needed.
+
+### PROD-040.28 - Desktop CAN trace analysis
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / existing Terminal.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Open or paste timestamped classic `candump -L` traces. Group by interface and ID with counts, changes and mean interval. Offline only.
+- Acceptance: Verify parsing, invalid frames, size limits, desktop file selection and filtering. CAN FD, remote and error frames are skipped.
+- Verification: Tests added in `can_trace_test.dart`. Dart and Flutter unavailable on PATH. Run package tests and Flutter analysis before integration.
+- Risks / handover: No physical capture or live link in this increment. Revert the task changes if needed.
+
+### PROD-040.29 through PROD-040.34 - Desktop-first follow-up work
+
+See [desktop-first roadmap](docs/research/desktop-first-roadmap.md) for scope, dependencies and verification. All remain BACKLOG and unassigned. OpenBot dispatch was attempted through a local bridge status check and was unavailable because the automation directory was missing. No task was delivered. Create individual implementation records before starting each task.
+
+### PROD-060.3 - Unified desktop CAN workspace
+
+- Parent / priority / owner / status / dependencies: PROD-060 / P2 / Codex / TESTING / existing adapter traffic and trace parser.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Put live adapter traffic, offline trace analysis and the existing console in one desktop workspace. Preserve the phone terminal.
+- Acceptance: Verify navigation, selected ID payload inspection, traffic filtering and pause/resume, and desktop layout at multiple widths.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH. Compilation and UI tests remain pending.
+- Risks / handover: Live traffic is buffered adapter text. Raw physical capture and transmission require supported interfaces. Revert the workspace change if needed.
 
 ## 6. Evidence and change history
 
