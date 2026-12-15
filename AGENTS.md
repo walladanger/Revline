@@ -25,7 +25,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
 - [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — REVIEW (OpenBot)
-- [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
+- [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — REVIEW (OpenBot)
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — REVIEW (OpenBot)
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
 - [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
@@ -140,12 +140,12 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: `docs/research/prod-010-scope.md` on branch `prod-010-scope` (stacked on `prod-000-baseline-inventory` @ `8a5bf4d`; merge PR #45 first): P0/P1/P2 reconciled against code (quick sets, adapter-speed control, dash skins, grouped picker verified present; diagnostics tabs recorded as superseded by the 0.1.19 owner-directed UI), fleshed-out child records PROD-040.40/.41/.43, issue↔PR mapping (#26→#40, #30→#41, #31→#42, #34→Codex), non-goals reaffirmed, security/data-loss sweep (no new blockers beyond the already-fixed ScanRecorder prune defect), and two owner decisions flagged via the Lead: SPEC "8 card styles" vs §6/code's 4; diagnostics-tabs supersession. Acceptance: no unspecified required behavior or unresolved release-blocking scope ambiguity — the flagged items are owner decisions, not agent-side ambiguity.
 
 ### PROD-020 — Reproducible baseline
-- Owner: unassigned · Dependencies: PROD-000 · Status: BACKLOG
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-000 · Status: REVIEW
 - [ ] Identify pinned toolchains, package managers, lockfiles, CI runners and required environment variables; never record secret values.
 - [ ] Reproduce dependency restore and clean build using documented commands; capture versions and exit status.
 - [ ] Run lint/format/static analysis, unit/integration suites and CI-equivalent checks; record existing failures individually.
 - [ ] Create remediation children for blockers; do not hide failures or relax thresholds.
-- Evidence: exact commands and outputs from a clean checkout/runner. Acceptance: required baseline checks pass, or gate remains blocked with linked failure tasks.
+- Evidence: `docs/research/prod-020-baseline.md` on branch `prod-020-baseline` (base `227359fec`, run 2026-12-15): exact commands, exit codes and counts — obd_core 518 tests + analyze clean, serial_ffi 5 pass/9 skip + analyze clean, app analyze clean + suite 248 pass/3 skip after fix (first run 247+3+1 fail), tools 5 tests OK. The one pre-existing app failure (ScanRecorder hardcoded `/` paths — the 20-capture prune silently disabled on Windows) is fixed in this branch with verification; the only non-zero exit is the documented Windows Developer Mode symlink limitation (`flutter pub get`), which does not affect analyze/test or CI. Acceptance: required baseline checks pass, or gate remains blocked with linked failure tasks.
 
 ### PROD-030 — Architecture and resilience
 - Owner: Lead Programmer (OpenBot) · Dependencies: PROD-010, PROD-020 · Status: REVIEW
