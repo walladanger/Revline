@@ -23,7 +23,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 
 <!-- PRODUCTION-ROADMAP:START -->
 - [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
-- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
+- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
 - [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
 - [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
@@ -132,12 +132,12 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: `docs/research/prod-000-baseline-inventory.md` on branch `prod-000-baseline-inventory` (base `main` `227359fec`, fetched 2026-12-15): baseline record, tree/test inventory, CI state, open PR/issue record, SPEC P0/P1/P2 → code/test map, hardware-block list, tracker reconciliation notes (merged PRs #32/#33/#36/#37 vs stale REVIEW statuses — orchestrator to reconcile), and gap records PROD-040.40–.43 added below. Checkboxes stay unchecked until integration per the status meanings. Acceptance: another agent can select a ready task without guessing. Rollback: documentation revert only.
 
 ### PROD-010 — Scope and acceptance
-- Owner: unassigned · Dependencies: PROD-000 · Status: BACKLOG
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-000 · Status: REVIEW
 - [ ] Compare approved specification, current code, user requests and issue scope; record contradictions and non-goals.
 - [ ] For each deliverable create a child task with inputs, outputs, intended behavior, files/interfaces, ordered implementation steps, exact acceptance tests, dependencies, risk and rollback.
 - [ ] Prioritize security/data-loss blockers before feature work; sequence dependencies and independent tasks.
 - [ ] Review requirements against source evidence; obtain owner decision where scope materially conflicts.
-- Evidence: linked scope decisions and complete child records. Acceptance: no unspecified required behavior or unresolved release-blocking scope ambiguity.
+- Evidence: `docs/research/prod-010-scope.md` on branch `prod-010-scope` (stacked on `prod-000-baseline-inventory` @ `8a5bf4d`; merge PR #45 first): P0/P1/P2 reconciled against code (quick sets, adapter-speed control, dash skins, grouped picker verified present; diagnostics tabs recorded as superseded by the 0.1.19 owner-directed UI), fleshed-out child records PROD-040.40/.41/.43, issue↔PR mapping (#26→#40, #30→#41, #31→#42, #34→Codex), non-goals reaffirmed, security/data-loss sweep (no new blockers beyond the already-fixed ScanRecorder prune defect), and two owner decisions flagged via the Lead: SPEC "8 card styles" vs §6/code's 4; diagnostics-tabs supersession. Acceptance: no unspecified required behavior or unresolved release-blocking scope ambiguity — the flagged items are owner decisions, not agent-side ambiguity.
 
 ### PROD-020 — Reproducible baseline
 - Owner: unassigned · Dependencies: PROD-000 · Status: BACKLOG
@@ -411,16 +411,22 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Scope: read adaptation channels and long coding over TP2.0 first; any write behind the agent/coding write toggle and a verified procedure.
 
 ### PROD-040.40 — mDNS discovery for desktop Link pairing
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010 (scope). (PROD-050 integration verification is an acceptance gate, not a dependency — avoids the .40→050→040 cycle.)
-- Scope: P1 mDNS discovery from docs/SPEC.md. No mdns/bonjour/nsd code on main (grep 2026-12-15); Link pairs by QR/token only today. PROD-010 defines inputs, outputs and acceptance.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010 (scope). (PROD-050 integration verification is an acceptance gate, not a dependency — avoids the .40→050→040 cycle.) Full record: `docs/research/prod-010-scope.md` §6.
+- Inputs/outputs: SPEC P1 mDNS discovery; existing Link stack (features/link, link_repository, desktop WS server + QR + token) → desktop advertises and the phone discovers it on the LAN, pairing without QR; the token check is unchanged.
+- Steps: platform capability + plugin licence survey (SPEC §7 allowed list) → discovery service with a test stub → connect-sheet entry → loopback integration test (CI-safe) → owner-LAN hardware acceptance (gated; never from mocks, §4.C).
+- Acceptance: phone discovers the desktop on the same Wi-Fi and completes a token-checked stream without QR. Risks: iOS multicast entitlements; plugin licence. Rollback: revert the branch; the QR flow is untouched.
 
 ### PROD-040.41 — PDF health report export
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010.
-- Scope: P1 PDF health report from docs/SPEC.md. No export code on main (only `.pdf` source citations in service-function fixtures). PROD-010 defines scope and acceptance.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010. (PROD-060 UI verification is an acceptance gate, not a dependency — avoids the .41→060→040 cycle.) Full record: `docs/research/prod-010-scope.md` §6.
+- Inputs/outputs: codes + readiness + care + computed values + recent drives from the existing repositories (no new data sources) → one shareable PDF health summary with the same redaction as the debug export.
+- Steps: printing/PDF library choice + licence check → report model over the repositories → render + share (share_plus) → fixture-based content/redaction tests → phone + desktop layout review.
+- Acceptance: all sections present with supported/unsupported marked, redaction applied, share smoke on Android + desktop. Risks: plugin licence; cross-platform layout drift. Rollback: revert.
 
 ### PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010; overlap check against in-flight PROD-040.28/.29 (codex desktop CAN workspace) before starting.
-- Scope: P1 CAN bus monitor via ATMA, frame analysis and DBC import from docs/SPEC.md. No ATMA/DBC code on main (grep 2026-12-15). IDs .25–.39 are reserved for in-flight sessions; do not reuse.
+- Owner: unassigned · Status: BACKLOG · Dependencies: reconcile with in-flight PROD-040.28/.29 (codex desktop CAN workspace) before starting; acceptance intentionally TBD until that reconciliation. Full record: `docs/research/prod-010-scope.md` §6.
+- Inputs/outputs: SPEC P1 deferred CAN-monitor line → live frame monitor, decode against user-supplied DBC, capture → analysis.
+- Steps: reconcile scope with the .28/.29 owner + Repo Lead → design note (`docs/superpowers/specs`) → implement per the reconciled scope → fixture-based tests (recorded frames, no hardware in CI) → owner hardware verification gate.
+- Risks: duplicate work; DBC files are user-supplied only (licensing). Rollback: revert. IDs .25–.39 are reserved for in-flight sessions; do not reuse.
 
 ### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
 - Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).
