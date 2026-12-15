@@ -63,7 +63,7 @@
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
+- [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG

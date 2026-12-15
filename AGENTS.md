@@ -68,7 +68,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
+- [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
@@ -452,12 +452,12 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: platform matrix and journey results. Acceptance: each supported journey and target passes its specified criteria.
 
 ### PROD-070 — Security and compliance
-- Owner: unassigned · Dependencies: PROD-020, PROD-040, PROD-050 · Status: BACKLOG
-- [ ] Identify trust boundaries, secrets, permissions, sensitive data, dependency and license obligations.
-- [ ] Run repository-supported security/dependency/secret scans and inspect findings; triage actual severity, exploitability and scope.
-- [ ] Test access controls, injection/input validation, safe logging, insecure defaults and failure behavior as relevant.
-- [ ] Patch or document authorized residual risks; never include private data in public evidence.
-- Evidence: redacted findings, remediation PRs and scan runs. Acceptance: no unresolved release-blocking risks, required scans and approvals satisfied.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-020, PROD-040, PROD-050 · Status: REVIEW
+- [x] Identify trust boundaries, secrets, permissions, sensitive data, dependency and license obligations.
+- [x] Run repository-supported security/dependency/secret scans and inspect findings; triage actual severity, exploitability and scope.
+- [x] Test access controls, injection/input validation, safe logging, insecure defaults and failure behavior as relevant.
+- [x] Patch or document authorized residual risks; never include private data in public evidence.
+- Evidence: `docs/research/prod-070-security.md` on branch `prod-070-security` (stacked on `prod-050-integration`; merge #45 → #47 → #48 → #49 → #50 → this): trust-boundary table (Link token, write gates, redaction, parsing validation, stubs), repo secret scan (no hardcoded secrets; CI signing secrets properly gated, builds.yml:343–361), permission/sensitive-data review (local-only, no telemetry), direct-dependency licence review against SPEC §7, insecure-defaults review (debug-sign warning, release-must-sign gate). Residuals recorded for the owner: transitive dependency licence/version audit on CI (not repo-supported; local `pub get` limited by the Windows Developer Mode symlink constraint), Windows signing (issue #26), ODIS/VCP data rights (PROD-010.1 §2). Acceptance: no unresolved release-blocking risk found in software scope; final re-gate after PROD-040/050 land and the owner schedules the residual audits.
 
 ### PROD-080 — Performance and resource use
 - Owner: unassigned · Dependencies: PROD-040, PROD-050 · Status: BACKLOG
