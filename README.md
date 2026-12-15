@@ -58,7 +58,7 @@
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
-- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)

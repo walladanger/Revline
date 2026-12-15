@@ -63,7 +63,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
-- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
@@ -438,11 +438,11 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
-- Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
-- [ ] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.
-- [ ] Test real supported integrations using authorized fixtures/dev environments; test disconnect/reconnect, timeouts, duplicate events, corrupt data and recovery.
-- [ ] Verify upgrade/migration against representative prior data, backup and restore; check compatibility and cleanup.
-- Evidence: repeatable integration cases, recovery and migration results. Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-030, PROD-040 · Status: REVIEW
+- [x] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.
+- [x] Test real supported integrations using authorized fixtures/dev environments; test disconnect/reconnect, timeouts, duplicate events, corrupt data and recovery. (Software-side: fixtures/simulators + existing suites; real-adapter runs are owner/hardware-gated and remain so.)
+- [ ] Verify upgrade/migration against representative prior data, backup and restore; check compatibility and cleanup. (Needs the owner's prior-release app data/builds; no migration framework exists — keys additive, recorded in the evidence doc §5.)
+- Evidence: `docs/research/prod-050-integration.md` on branch `prod-050-integration` (stacked on `prod-030-architecture`; merge #45 → #47 → #48 → #49 → this): endpoint inventory (transports, Link WS server io_bits_io.dart:221–249, packs, drives/export/capture), SharedPreferences stores + Android permission manifest review, protocol versions, failure-mode/recovery table mapped to tests (reconnect, prompt recovery, hard timeouts, corrupt CSV, stubs, ScanRecorder fix), and the owner-gated remainder (prior-data migration, backup/restore, real-adapter disconnect). Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit — final closure after PROD-040 lands and the owner runs the hardware/prior-data pass.
 
 ### PROD-060 — UI and platform acceptance
 - Owner: unassigned · Dependencies: PROD-040 · Status: BACKLOG
