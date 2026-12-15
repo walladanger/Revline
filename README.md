@@ -17,11 +17,11 @@
 **All agents must read [AGENTS.md — Production operating standard and live tracker](AGENTS.md) before starting work.** Claim a task ID, follow its detailed implementation/test/verification checklist, commit and push each meaningful checkpoint, update the tracker and hand over the exact remote revision. No task is complete until verified and integrated. This visible list mirrors the canonical tracker; existing functionality is not assumed incomplete simply because its verification gate is open.
 
 <!-- PRODUCTION-ROADMAP:START -->
-- [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
-- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
-- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
+- [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
+- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — REVIEW (OpenBot)
 - [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
-- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — REVIEW (OpenBot)
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
 - [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
@@ -45,9 +45,24 @@
 - [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
 - [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
 - [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
-- [ ] PROD-040.25 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
-- [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
+- [ ] PROD-040.25 - Discover Mode 09 information types by ECU - TESTING (Codex)
+- [ ] PROD-040.26 - Add configurable alarm activation delay - TESTING (Codex)
+- [ ] PROD-040.27 - Add KW1281 pilot decoding regression tests - TESTING (Codex)
+- [ ] PROD-040.28 - Review desktop offline CAN trace analysis - TESTING (Codex)
+- [ ] PROD-040.29 - Add supported CAN collection and active diagnostic capabilities - BACKLOG
+- [ ] PROD-040.30 - Transfer phone captures and connect a live desktop link - BACKLOG
+- [ ] PROD-040.31 - Add optional automatic drive recording and home sync - BACKLOG
+- [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
+- [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
+- [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-040.35 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
+- [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
+- [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
