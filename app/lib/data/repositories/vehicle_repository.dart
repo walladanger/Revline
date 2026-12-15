@@ -1136,8 +1136,20 @@ class VehicleRepository extends ChangeNotifier {
           lows[e.key] = lows[e.key] == null ? v : math.min(v, lows[e.key]!);
           highs[e.key] = highs[e.key] == null ? v : math.max(v, highs[e.key]!);
         }
-        final fresh = alarms.check(alarmRules, values, now);
+        // A failed read must interrupt a pending alarm for that PID. Other
+        // signals may be scheduled for a later polling cycle.
+        final alarmValues = Map<int, double>.of(values);
+        for (final p in due) {
+          if (!r.containsKey(p.pid)) alarmValues.remove(p.pid);
+        }
+        final fresh = alarms.check(alarmRules, alarmValues, now);
         silencedAlarms.retainWhere(alarms.active.containsKey);
+        if (logging) {
+          for (final a in fresh) {
+            final name = pidById[a.rule.pid]?.label ?? 'PID ${a.rule.pid}';
+            _logEvent('Alarm: $name ${a.high ? 'above' : 'below'} threshold');
+          }
+        }
         if (fresh.isNotEmpty) onAlarm?.call(fresh);
         final spd = r[0x0D]?.value;
         if (spd != null) {

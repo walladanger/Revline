@@ -931,6 +931,8 @@ class _DetailsTab extends StatelessWidget {
         kv('Reconnects', '${v.reconnects}'),
         const SizedBox(height: 10),
         const AdapterSelfTestCard(),
+        const SizedBox(height: 10),
+        const VehicleInfoTypesCard(),
         if (v.info?.isClone ?? false) ...[
           const SizedBox(height: 10),
           Text(
@@ -946,6 +948,49 @@ class _DetailsTab extends StatelessWidget {
       const SizedBox(height: 8),
       Text('Added ${dateText(car.added)}${car.demo ? ' · built-in demo car' : ''}', style: TextStyle(color: t.muted, fontSize: 11.5)),
     ]);
+  }
+}
+
+/// Read-only Mode 09 capability discovery for the connected adapter.
+class VehicleInfoTypesCard extends StatefulWidget {
+  const VehicleInfoTypesCard({super.key});
+  @override
+  State<VehicleInfoTypesCard> createState() => _VehicleInfoTypesCardState();
+}
+
+class _VehicleInfoTypesCardState extends State<VehicleInfoTypesCard> {
+  Map<String, Set<int>>? results;
+  String? error;
+  bool running = false;
+
+  Future<void> read(VehicleRepository v) async {
+    setState(() { running = true; error = null; results = null; });
+    try {
+      final data = await v.exclusive((c) => c.discoverVehicleInfoTypes());
+      if (mounted) setState(() => results = data);
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => running = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = context.watch<VehicleRepository>();
+    final t = context.rev;
+    return RevCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Vehicle information support', style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+      Text('Discover the Mode 09 information types reported by each ECU.', style: TextStyle(color: t.muted)),
+      TextButton(onPressed: running || !v.isConnected || v.isDongle ? null : () => read(v),
+          child: Text(running ? 'Reading…' : 'Discover')),
+      if (error != null) Text(error!, style: TextStyle(color: t.danger)),
+      if (results != null && results!.isEmpty) const Text('No information types reported.'),
+      if (results != null)
+        for (final entry in results!.entries)
+          Text('${entry.key}: ${(entry.value.toList()..sort()).map((n) => n.toRadixString(16).padLeft(2, '0').toUpperCase()).join(', ')}',
+              style: TextStyle(color: t.text)),
+    ]));
   }
 }
 

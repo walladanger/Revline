@@ -15,6 +15,7 @@ import '../connect/connect_sheet.dart';
 import '../connect/last_adapter.dart';
 import 'hud_view.dart';
 import 'pack_live_view.dart';
+import 'signal_overview.dart';
 import 'telemetry_picker.dart';
 import 'trip_view.dart';
 
@@ -45,6 +46,7 @@ class LiveView extends StatefulWidget {
 
 class _LiveViewState extends State<LiveView> {
   LiveTab tab = LiveTab.gauges;
+  bool showOverview = false;
   bool get all => tab == LiveTab.all;
 
   @override
@@ -130,6 +132,11 @@ class _LiveViewState extends State<LiveView> {
             ),
           ),
           const SizedBox(width: 8),
+          if (c.maxWidth >= 420) IconButton(
+            tooltip: showOverview ? 'Hide signal overview' : 'Show signal overview',
+            onPressed: () => setState(() => showOverview = !showOverview),
+            icon: Icon(showOverview ? Icons.view_list : Icons.fact_check_outlined),
+          ),
           IconButton(
             style: IconButton.styleFrom(backgroundColor: t.surfaceHigh, foregroundColor: t.text),
             tooltip: 'HUD (windshield) mode',
@@ -137,7 +144,20 @@ class _LiveViewState extends State<LiveView> {
             icon: const Icon(Icons.flip_rounded),
           ),
         ]),
+        if (c.maxWidth < 420)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => showOverview = !showOverview),
+              icon: const Icon(Icons.fact_check_outlined),
+              label: Text(showOverview ? 'Hide signal overview' : 'Show signal overview'),
+            ),
+          ),
         const SizedBox(height: 14),
+        if (showOverview) ...[
+          SignalOverview(vehicle: v, units: u, ids: [0x0C, ...s.slots.map((x) => x.pid)]),
+          const SizedBox(height: 12),
+        ],
         if (v.stale)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
