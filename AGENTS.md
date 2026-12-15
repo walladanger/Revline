@@ -54,6 +54,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
+- [ ] PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -431,6 +432,34 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: stage events are additive optional callbacks; rollback reverts the new contract/UI/instrumentation files without touching transport or polling behavior. Timers are never used for progress; only real ACK/parse/connection boundaries emit events. Radio cleanup no longer awaits traffic-stream cancellation; generation/attempt fencing drops late events.
 - Blockers / open defects: independent review, CI, and physical hardware verification remain pending; VIN/optional identity availability depends on ECU support.
 - Handover: next action — Github Ops commit/push/open PR and CI Auditor verify; Track C #31 reuses exported handshake stage contract.
+
+### PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop
+- Parent / requirement / issue: PROD-060; [issue #31](https://github.com/walladanger/Revline/issues/31) (P0: Native Vehicle Simulator workspace inside Revline desktop).
+- Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / shares the PROD-060.2 eight-stage handshake contract.
+- Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.3-desktop-vehicle-simulator` / `227359fec058d50c81f8b844ec062776ee5aaa2b` plus merged #30 checkpoint `4b125b2` / local uncommitted worktree / PR pending.
+- Scope: permanent **Simulator** item in the existing desktop sidebar opening in the main workspace; shared pure-Dart deterministic simulator core, in-process transport and opt-in LAN TCP ELM-compatible endpoint; editable synthetic profiles/modules/sensors/ignition/voltage/DTC/freeze-frame/faults; scenario import/export, seed, runner, results export, reset and emergency stop; all 12 internal sections with real TX/RX console and #30 eight-stage integration; persistent session status/stop across navigation and safe exit shutdown; existing Revline tokens/cards/glass/typography/icons only. Non-goals: separate app/window/installer, independent palette, physical vehicle forwarding or real ECU writes, WAN/public bind, invented hardware validation.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/simulator/{simulator_models.dart,vehicle_simulator.dart}` (new, exported from `obd_core.dart`), `app/lib/data/repositories/simulator_repository.dart` (new), `app/lib/data/services/simulator_server*.dart` (new conditional TCP server), `app/lib/ui/features/simulator/{simulator_view.dart,simulator_forms.dart}` (new), `app/lib/ui/shell.dart`, `app/lib/main.dart`, `app/lib/data/repositories/vehicle_repository.dart`, `app/lib/ui/features/connect/connect_sheet.dart`, tests under `packages/obd_core/test/` and `app/test/`.
+- Implementation:
+  - [x] Inspected AGENTS.md, README.md, docs/SPEC.md, shell/tokens/surfaces/glass, demo ELM/K-line/TP2.0 simulators, #30 handshake contract and issue #31 acceptance criteria.
+  - [x] Added deterministic simulator models/engine in `obd_core`: synthetic `2014 VW CC 2.0T` profile explicitly not hardware-verified; editable profiles/modules/PIDs/sensors/ignition/voltage/DTCs/freeze frame; ELM-compatible AT/OBD emulator (Mode 01/02/03/04/07/09/0A, ISO-TP multi-frame VIN/calibration/ECU name); scripted faults (timeout, malformed, NO DATA, disconnect, unsupported command, multi-frame); repeatable seed; scenario JSON import/export, scenario runner, results export, reset, emergency stop, session history; local in-process transport; real 8-stage handshake runner with timestamped stage events and trace.
+  - [x] Added app repository, conditional loopback/default TCP server (configurable bind/port, one client default, client/session monitor, stop, private-LAN exposure warning, WAN/public/all-interface bind rejection, no forwarding) and persistent shell status/stop bar with safe `main()` exit shutdown.
+  - [x] Added `Section.simulator` native sidebar item + `SimulatorView` and forms covering all 12 sections (Overview, Vehicle Profiles, ECU Modules, Live Sensors, Fault Injection, Adapter Emulator, Network Server, Connection Tests, Command Console, Test Automation, Session History, Settings) using existing Revline components/tokens, `ConnectionStagesChecklist`, real TX/RX console and timestamped stage log.
+  - [x] Marked simulated adapters from `ELM327 v2.2 SIMULATOR`/synthetic metadata in `VehicleRepository` and labelled desktop-local TCP simulator connections in ConnectSheet; simulated banners remain conspicuous everywhere.
+  - [x] Added core `vehicle_simulator_test.dart` (16 tests), app `simulator_repository_test.dart` (4 tests including actual TCP socket + `VehicleRepository` handshake, one-client rejection, malformed/reconnect, bind policy, scenario/emergency stop/shutdown) and `simulator_widget_test.dart` (5 desktop widget tests covering sidebar/all 12 sections, live theme presets, session persistence/stop, #30 checklist/stage events/console, loopback/LAN/WAN warning, scenario run/results).
+- Test plan / evidence (2026-12-14 UTC, local Windows worktree `C:\Users\Warwick\OpenBot\Shared\revline-wt-issue31`, Flutter/Dart `C:\Users\Warwick\flutter\bin`):
+  - [x] `packages/obd_core`: `dart analyze` -> No issues found, exit 0; `dart test` -> 547 passed, exit 0 (includes 16 new simulator tests).
+  - [x] `app`: `flutter analyze` -> No issues found, exit 0; `flutter test --exclude-tags shots` -> 273 passed, 3 skipped, exit 0 (includes 4 new repository/TCP tests and 5 new widget tests).
+  - [ ] Normal Windows build/CI packaging and smoke launch — local `flutter build windows --release` attempt was blocked before compilation by Flutter plugin symlink support (Windows Developer Mode unavailable); CI Builds will verify the normal Windows build and smoke launch.
+  - [ ] Independent review and CI pending; physical Android LAN/device validation is separate and not claimed.
+- Acceptance:
+  - [x] Native sidebar/menu opens simulator in existing desktop workspace; no separate app/window/installer; theme presets propagate through existing tokens/components (widget-tested).
+  - [x] Simulator session persists across navigation with persistent simulated status + stop control; server/transport/handshake shut down safely on stop/exit (repository/core/widget-tested).
+  - [x] Deterministic shared core/ELM emulator/faults/scenario import-export/runner/results/seed/reset/emergency stop + in-process and actual TCP handshake verified; loopback `127.0.0.1` default, one-client default, explicit private-LAN warning, no WAN/public bind, no physical vehicle forwarding or real ECU writes.
+  - [x] All 12 internal sections render via existing Revline components; real TX/RX console and timestamped #30 stage events integrated and simulated labelled.
+  - [ ] Independent review/CI/Windows build and physical Android device validation remain pending.
+- Risks / rollback: simulator data is in-memory and synthetic only; rollback removes new simulator files/exports and the shell/main/connect-sheet hooks without changing real transport behavior or the merged #30 contract.
+- Blockers / open defects: independent review, CI/Windows build and physical Android Wi-Fi validation pending; no hardware validation claim.
+- Handover: next action — Github Ops commit/push/open PR (`Fixes #31`), CI Auditor verify checks and Windows Builds; owner merge; physical Android validation tracked separately.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
