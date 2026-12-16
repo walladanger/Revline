@@ -63,6 +63,9 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.44 — 29-bit CAN module scan (normal-fixed 18DA<ecu>F1, Honda first) — REVIEW (Claude; owner Honda car check pending)
+- [ ] PROD-040.45 — Add nullable min/max to BrandLivePid (match DataObjectSpec) — BACKLOG (unassigned)
+- [ ] PROD-040.46 — Live-data screen for pack values (BrandLivePid/UdsProfile) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
 - [ ] PROD-060 - Verify UI/UX and supported platform behavior - REVIEW (OpenBot)
 - [ ] PROD-060.4 - Accessibility audit and semantics pass - BACKLOG (unassigned)
@@ -275,7 +278,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: no clean-room content yet for any specific make — pack content must be derived from public standards or own measurements, never from Car Scanner/CaRPM tables.
 - Handover: next action — author 3–4 packs (e.g. VAG, Toyota, Ford, Hyundai/Kia) from public address ranges, marking confidence per row.
 - Update 2026-12-07: seed-from-scan added (`fromScan`/`toJson`), so the pack content comes from a measured car. Full suite now 469 passing. Authoring the first real packs still needs a scan of each car; no addresses were invented.
-- Update 2026-12-15: `BrandLivePid`/`UdsProfile` gained a `models` list (VIN chars 7–8) so a live PID can be scoped to one platform instead of every car the pack covers; added `UdsProfile.livePidsFor(vin)`. Merged PR #38, with the first model-gated data (10 CC-only PQ35 signals) in the companion `revline-data-pack#1` (merged). Full `obd_core` suite 528 passing. Not in that PR, tracked separately: PROD-040.44 (an app screen that actually shows these pack-declared live values) and PROD-040.45 (nullable `min`/`max` on `BrandLivePid`, matching `DataObjectSpec`).
+- Update 2026-12-15: `BrandLivePid`/`UdsProfile` gained a `models` list (VIN chars 7–8) so a live PID can be scoped to one platform instead of every car the pack covers; added `UdsProfile.livePidsFor(vin)`. Merged PR #38, with the first model-gated data (10 CC-only PQ35 signals) in the companion `revline-data-pack#1` (merged). Full `obd_core` suite 528 passing. Not in that PR, tracked separately: PROD-040.46 (an app screen that actually shows these pack-declared live values) and PROD-040.45 (nullable `min`/`max` on `BrandLivePid`, matching `DataObjectSpec`).
 
 ### PROD-040.3 — Mode 06 and Mode 05 read-only support
 - Parent / requirement / issue: PROD-040; gap found in the protocol audit (no Mode 05/06 in `obd_client.dart`).
@@ -432,13 +435,23 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Steps: reconcile scope with the .28/.29 owner + Repo Lead → design note (`docs/superpowers/specs`) → implement per the reconciled scope → fixture-based tests (recorded frames, no hardware in CI) → owner hardware verification gate.
 - Risks: duplicate work; DBC files are user-supplied only (licensing). Rollback: revert. IDs .25–.39 are reserved for in-flight sessions; do not reuse.
 
-### PROD-040.44 — Live-data screen for pack values
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.2 (merged — provides `UdsProfile.livePidsFor`).
-- Scope: a Live-screen source that reads a connected car's `uds.live` entries (`DongleVag.readDid`/`readDataObject`, decoded with `BrandLivePid.decode`) alongside the existing standard-PID gauges, filtered through `livePidsFor(vin)` so a model-gated signal (e.g. a CC-only PQ35 identifier) only ever appears on a car whose VIN matches. Acceptance: a pack declaring a model-gated live PID shows as a gauge/row on a matching VIN and never on a non-matching one from the same brand pack; an ungated PID shows on every car the pack covers.
+### PROD-040.44 — 29-bit CAN module scan (Honda first)
+- Owner: Claude · Status: REVIEW · Branch: `feat/prod-040.44-29bit-can-scan` (base `main` `fcb10f8`) · Dependencies: PROD-040.1 (generic scan).
+- Requirement: owner request 2026-12-15 "Create the 29bit can support for Hondas"; survey 2 (`repo-survey/reports/OBD and CAN repo survey 2.md`) found the module scan rejected 29-bit cars.
+- Scope: `scanGenericUdsModules` works on ELM protocols 7/9 with ISO 15765-4 normal-fixed addressing (request `18DA<ecu>F1`, answer `18DAF1<ecu>`, broadcast `18DB33F1`). Header set as `ATCP18` + 3-byte `ATSH` (genuine ELM327 v1.x rejects 4-byte `ATSH`). Honda/Acura targets from commaai/opendbc (MIT): PGM-FI 10, meter 60, camera B0/B3; no HDS-derived data. App module scan uses it on 29-bit cars (Honda list when the VIN WMI is Honda/Acura); 11-bit cars keep the VAG UDS + TP2.0 scan unchanged. On a non-CAN car (J1850, ISO 9141-2, KWP2000; owner request 2026-12-16) both CAN scans throw `NotCanBusException` before sending anything and the app shows "No CAN modules to scan: this car uses …, not CAN" instead of a failure.
+- Evidence: `packages/obd_core/test/uds29_scan_test.dart` against a fake genuine-v1.5 ELM on CAN 29/500 (`test/support/uds29_elm.dart`); obd_core `dart test`, app `flutter analyze` + `flutter test --exclude-tags shots`.
+- Acceptance still open: one read-only scan on a real CAN-era Honda (hardware; mocks can't establish it). Rollback: revert the branch; 11-bit paths are untouched.
 
 ### PROD-040.45 — Add nullable min/max to BrandLivePid
-- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.2 (merged); informs PROD-040.44 (gauge range needs a min/max to show).
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.2 (merged); informs PROD-040.46 (gauge range needs a min/max to show).
 - Scope: add `min`/`max` (both nullable `num?`) to `BrandLivePid`, parsed/serialized the same way `DataObjectSpec` already carries them (validation/display hints only, never range-enforced on write). Acceptance: a pack row with `min`/`max` round-trips through `BrandLivePid.parse`/`toJson`; a row without them stays `null` rather than defaulting to 0.
+- Handover: reconcile with the overlapping min/max implementation in open PR #39 before starting.
+
+### PROD-040.46 — Live-data screen for pack values
+- ID note: renumbered from PROD-040.44 when main assigned that ID to the 29-bit CAN scan.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.2 (merged — provides `UdsProfile.livePidsFor`).
+- Scope: a Live-screen source that reads a connected car's `uds.live` entries (`DongleVag.readDid`/`readDataObject`, decoded with `BrandLivePid.decode`) alongside the existing standard-PID gauges, filtered through `livePidsFor(vin)` so a model-gated signal (e.g. a CC-only PQ35 identifier) only ever appears on a car whose VIN matches. Acceptance: a pack declaring a model-gated live PID shows as a gauge/row on a matching VIN and never on a non-matching one from the same brand pack; an ungated PID shows on every car the pack covers.
+- Handover: reconcile with PR #44 (merged into the branch for open PR #39, not main) before starting.
 
 ### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
 - Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).
