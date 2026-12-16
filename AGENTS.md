@@ -65,12 +65,14 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
-- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - BACKLOG
-- [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
+- [ ] PROD-060 - Verify UI/UX and supported platform behavior - REVIEW (OpenBot)
+- [ ] PROD-060.4 - Accessibility audit and semantics pass - BACKLOG (unassigned)
+- [ ] PROD-060.5 - Golden-screenshot comparison in CI - BACKLOG (unassigned)
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
+- [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
@@ -486,26 +488,42 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
-- Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
-- [ ] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.
-- [ ] Test real supported integrations using authorized fixtures/dev environments; test disconnect/reconnect, timeouts, duplicate events, corrupt data and recovery.
-- [ ] Verify upgrade/migration against representative prior data, backup and restore; check compatibility and cleanup.
-- Evidence: repeatable integration cases, recovery and migration results. Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-030, PROD-040 · Status: REVIEW
+- [x] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.
+- [x] Test real supported integrations using authorized fixtures/dev environments; test disconnect/reconnect, timeouts, duplicate events, corrupt data and recovery. (Software-side: fixtures/simulators + existing suites; real-adapter runs are owner/hardware-gated and remain so.)
+- [ ] Verify upgrade/migration against representative prior data, backup and restore; check compatibility and cleanup. (Needs the owner's prior-release app data/builds; no migration framework exists — keys additive, recorded in the evidence doc §5.)
+- Evidence: `docs/research/prod-050-integration.md` on branch `prod-050-integration` (stacked on `prod-030-architecture`; merge #45 → #47 → #48 → #49 → this): endpoint inventory (transports, Link WS server io_bits_io.dart:221–249, packs, drives/export/capture), SharedPreferences stores + Android permission manifest review, protocol versions, failure-mode/recovery table mapped to tests (reconnect, prompt recovery, hard timeouts, corrupt CSV, stubs, ScanRecorder fix), and the owner-gated remainder (prior-data migration, backup/restore, real-adapter disconnect). Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit — final closure after PROD-040 lands and the owner runs the hardware/prior-data pass.
 
 ### PROD-060 — UI and platform acceptance
-- Owner: unassigned · Dependencies: PROD-040 · Status: BACKLOG
-- [ ] Map approved user journeys, layouts, platform targets and accessibility requirements into child tasks.
-- [ ] Verify navigation, state changes, loading/empty/error states, responsive layouts, keyboard/touch and accessibility where applicable.
-- [ ] Build and exercise each supported target on an appropriate runner/device; record screenshots or test outputs and platform limitations.
-- Evidence: platform matrix and journey results. Acceptance: each supported journey and target passes its specified criteria.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-040 · Status: REVIEW
+- [x] Map approved user journeys, layouts, platform targets and accessibility requirements into child tasks. (Journey map, platform matrix and states/screenshot policy in `docs/research/prod-060-ui.md`; accessibility split out as PROD-060.4, golden comparison as PROD-060.5.)
+- [ ] Verify navigation, state changes, loading/empty/error states, responsive layouts, keyboard/touch and accessibility where applicable. (Local evidence: connect sheet detection states, live `--` placeholders, error surfacing verified by the app suite, 248+ pass on `prod-020-baseline`; full accessibility audit deferred to PROD-060.4.)
+- [ ] Build and exercise each supported target on an appropriate runner/device; record screenshots or test outputs and platform limitations. (Local Windows build blocked by the Developer Mode symlink constraint — PROD-020 evidence doc; on-device matrix and CI artifact inspection owner/CI-gated; 97 shot captures in `app/test/shots` are excluded from CI by design, builds.yml:95–102.)
+- Evidence: `docs/research/prod-060-ui.md` (platform matrix android/ios/linux/macos/web/windows, SPEC §4 journey map, states, screenshot policy). Acceptance: each supported journey and target passes its specified criteria — remainder gated on PROD-040 completion, owner hardware and the merge/CI policy.
+
+### PROD-060.4 — Accessibility audit and semantics pass
+- Parent / requirement / issue: PROD-060; gap found by the 2026-12-15 UI acceptance pass (`docs/research/prod-060-ui.md` §3–§4).
+- Priority / owner / status / dependencies: P2 / unassigned / BACKLOG / PROD-060 (acceptance gate context).
+- Scope: screen-reader labels, contrast ratios and touch-target sizes across the phone bar, live view and codes view; current state is sparse — `Semantics`/tooltip usage exists in 15 lib files (e.g. `shell.dart:952`, `rec_pill.dart:200`) with no audit.
+- Steps: owner picks the WCAG level → audit the three primary surfaces → file fixes per finding → verify with a screen reader pass and record results.
+- Test plan: widget tests asserting semantics labels on primary controls; manual TalkBack/VoiceOver/NVDA pass recorded in the task evidence.
+- Risks / rollback: documentation/test-only until fixes land; fixes touch widget trees and need UI review.
+
+### PROD-060.5 — Golden-screenshot comparison in CI
+- Parent / requirement / issue: PROD-060; gap found by the 2026-12-15 UI acceptance pass — 97 golden PNGs exist in `app/test/shots` but CI runs `flutter test --exclude-tags shots` ("screenshots are captures, not checks", builds.yml:95–102) and no golden *comparison* is enforced anywhere.
+- Priority / owner / status / dependencies: P3 / unassigned / BACKLOG / PROD-060; owner decision required (accepted baseline images + stable runner policy — font/render differences make goldens runner-sensitive).
+- Scope: decide whether to enforce `app/test/shots` diffs on a stable runner; if yes, add the comparison job and an owner-blessed baseline.
+- Steps: owner decision → if approved, pin runner + Flutter version → generate accepted baselines → add CI job → document the bless workflow.
+- Test plan: the golden job itself; verify a deliberate UI change fails the job and a blessed baseline passes.
+- Risks / rollback: flaky goldens across platforms would block merges — keep opt-in until baselines are accepted.
 
 ### PROD-070 — Security and compliance
-- Owner: unassigned · Dependencies: PROD-020, PROD-040, PROD-050 · Status: BACKLOG
-- [ ] Identify trust boundaries, secrets, permissions, sensitive data, dependency and license obligations.
-- [ ] Run repository-supported security/dependency/secret scans and inspect findings; triage actual severity, exploitability and scope.
-- [ ] Test access controls, injection/input validation, safe logging, insecure defaults and failure behavior as relevant.
-- [ ] Patch or document authorized residual risks; never include private data in public evidence.
-- Evidence: redacted findings, remediation PRs and scan runs. Acceptance: no unresolved release-blocking risks, required scans and approvals satisfied.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-020, PROD-040, PROD-050 · Status: REVIEW
+- [x] Identify trust boundaries, secrets, permissions, sensitive data, dependency and license obligations.
+- [x] Run repository-supported security/dependency/secret scans and inspect findings; triage actual severity, exploitability and scope.
+- [x] Test access controls, injection/input validation, safe logging, insecure defaults and failure behavior as relevant.
+- [x] Patch or document authorized residual risks; never include private data in public evidence.
+- Evidence: `docs/research/prod-070-security.md` on branch `prod-070-security` (stacked on `prod-050-integration`; merge #45 → #47 → #48 → #49 → #50 → this): trust-boundary table (Link token, write gates, redaction, parsing validation, stubs), repo secret scan (no hardcoded secrets; CI signing secrets properly gated, builds.yml:343–361), permission/sensitive-data review (local-only, no telemetry), direct-dependency licence review against SPEC §7, insecure-defaults review (debug-sign warning, release-must-sign gate). Residuals recorded for the owner: transitive dependency licence/version audit on CI (not repo-supported; local `pub get` limited by the Windows Developer Mode symlink constraint), Windows signing (issue #26), ODIS/VCP data rights (PROD-010.1 §2). Acceptance: no unresolved release-blocking risk found in software scope; final re-gate after PROD-040/050 land and the owner schedules the residual audits.
 
 ### PROD-080 — Performance and resource use
 - Owner: unassigned · Dependencies: PROD-040, PROD-050 · Status: BACKLOG

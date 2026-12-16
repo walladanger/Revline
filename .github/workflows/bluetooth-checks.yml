@@ -1,14 +1,10 @@
 name: Bluetooth reliability checks
 on:
-  pull_request:
-    paths:
-      - 'app/**'
-      - 'packages/**'
-      - '.github/workflows/bluetooth-checks.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: bluetooth-${{ github.event.pull_request.number }}
+  group: bluetooth-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   core:

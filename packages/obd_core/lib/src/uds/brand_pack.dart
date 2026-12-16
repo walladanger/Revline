@@ -110,9 +110,15 @@ class BrandLivePid {
   /// pack covers. Lets one pack hold rows for several models.
   final List<String> wmi;
 
-  /// VIN model codes (characters 7–8, e.g. `8T` for an A5) this row is for;
-  /// empty means every model. Lets one pack cover a whole make.
+  /// VIN model codes (characters 7–8, e.g. `8T` for an A5, `AN` for the
+  /// US-market CC) this row is for; empty means every model. Lets one pack
+  /// cover a whole make without a platform-specific signal leaking onto
+  /// other cars.
   final List<String> models;
+
+  /// Strict model check: a row scoped to models needs a known VIN.
+  bool appliesToVin(String? vin) =>
+      models.isEmpty || (vin != null && vin.length >= 8 && models.contains(vin.substring(6, 8).toUpperCase()));
 
   /// VIN model codes this row is NOT for: a make-wide fallback row (OBDb's
   /// make repo) is hidden on models that have rows of their own.
@@ -240,7 +246,7 @@ class BrandLivePid {
         ],
         models: [
           if (row['models'] case final List m)
-            for (final x in m) '$x',
+            for (final x in m) '$x'.toUpperCase(),
         ],
         notModels: [
           if (row['notModels'] case final List m)
@@ -317,6 +323,10 @@ class UdsProfile {
   final List<BrandLivePid> livePids;
 
   bool get isEmpty => targets.isEmpty && dtcChain.isEmpty && identDids.isEmpty && livePids.isEmpty;
+
+  /// Live PIDs that apply to this VIN's model code, e.g. CC-only identifiers
+  /// stay off every other VW-group car sharing the same brand pack.
+  List<BrandLivePid> livePidsFor(String? vin) => [for (final p in livePids) if (p.appliesToVin(vin)) p];
 
   /// Options for [scanGenericUdsModules], with pack values taking precedence
   /// over the standard defaults only where the pack actually says something.
