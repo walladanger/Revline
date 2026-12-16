@@ -1,0 +1,191 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
+
+import '../../../data/models/garage_car.dart';
+import '../../../data/repositories/pack_repository.dart';
+import '../../core/tokens.dart';
+
+/// Which car a photo is for: make, model and year, as plain lower-case words.
+class CarPhotoKey {
+  const CarPhotoKey({required this.make, required this.model, this.year});
+  final String make;
+  final String model;
+  final int? year;
+
+  /// Null when the car's make or model isn't known: there is nothing to look up.
+  static CarPhotoKey? of(GarageCar car, {String? packModel}) {
+    if (car.demo) return null;
+    final make = car.makeOrDecoded;
+    final model = (car.model ?? '').isNotEmpty ? car.model : GarageCar.shortModel(packModel);
+    if (make == null || model == null) return null;
+    return CarPhotoKey(make: make, model: model, year: car.yearOrDecoded);
+  }
+
+  static String _slug(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+
+  /// "audi_a5-s5-8t_2014": a file name and a lookup key in one.
+  String get slug => [_slug(make), _slug(model), ?year?.toString()].join('_');
+
+  @override
+  bool operator ==(Object other) => other is CarPhotoKey && other.slug == slug;
+  @override
+  int get hashCode => slug.hashCode;
+}
+
+/// One cut-out car photo (transparent background) and who to credit for it.
+class CarPhoto {
+  const CarPhoto(this.bytes, {this.credit});
+  final Uint8List bytes;
+
+  /// Shown small on the photo when the licence asks for attribution.
+  final String? credit;
+}
+
+/// Where photos come from. The photo pipeline plugs in here, so the page
+/// doesn't care whether a photo came from a free library or a paid service.
+abstract class CarPhotoSource {
+  /// Null when the source has no photo for this car.
+  Future<CarPhoto?> fetch(CarPhotoKey key);
+}
+
+/// Finds and caches car photos. Nothing is bundled with the app: a photo is
+/// fetched the first time a car is opened, kept on disk, and reused after.
+class CarPhotos {
+  CarPhotos({this.source, Future<Directory> Function()? cacheDir}) : _cacheDir = cacheDir ?? _defaultDir;
+
+  /// Null = no source set up yet; every car shows the outline fallback.
+  CarPhotoSource? source;
+  final Future<Directory> Function() _cacheDir;
+  final _memo = <String, Future<CarPhoto?>>{};
+
+  static Future<Directory> _defaultDir() async => Directory(p.join((await getApplicationSupportDirectory()).path, 'car_photos'));
+
+  Future<CarPhoto?> photoFor(CarPhotoKey key) => _memo.putIfAbsent(key.slug, () => _load(key));
+
+  Future<CarPhoto?> _load(CarPhotoKey key) async {
+    try {
+      final dir = await _cacheDir();
+      final img = File(p.join(dir.path, '${key.slug}.png'));
+      final credit = File(p.join(dir.path, '${key.slug}.credit'));
+      final miss = File(p.join(dir.path, '${key.slug}.none'));
+      if (await img.exists()) {
+        return CarPhoto(await img.readAsBytes(), credit: await credit.exists() ? await credit.readAsString() : null);
+      }
+      // A recent "no photo" answer: don't ask the source again for a week.
+      if (await miss.exists() && DateTime.now().difference(await miss.lastModified()).inDays < 7) return null;
+      final src = source;
+      if (src == null) return null;
+      final got = await src.fetch(key);
+      await dir.create(recursive: true);
+      if (got == null) {
+        await miss.writeAsString('');
+        return null;
+      }
+      await img.writeAsBytes(got.bytes, flush: true);
+      if (got.credit != null) await credit.writeAsString(got.credit!);
+      return got;
+    } catch (_) {
+      // Offline or a bad file: show the fallback and try again next launch.
+      _memo.remove(key.slug);
+      return null;
+    }
+  }
+}
+
+CarPhotos? _fallbackPhotos;
+
+CarPhotos _photosOf(BuildContext context) {
+  try {
+    return context.read<CarPhotos>();
+  } on ProviderNotFoundException {
+    return _fallbackPhotos ??= CarPhotos();
+  }
+}
+
+/// The car's photo, filling its box, or a large faded car outline when there
+/// isn't one (unknown model, offline, or no photo source).
+class CarPhotoView extends StatelessWidget {
+  const CarPhotoView({super.key, required this.car, required this.fallbackColor});
+  final GarageCar car;
+  final Color fallbackColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final key = CarPhotoKey.of(car, packModel: context.watch<PackRepository>().modelFor(car.vin));
+    final fallback = _Fallback(color: fallbackColor, demo: car.demo);
+    if (key == null) return fallback;
+    return FutureBuilder<CarPhoto?>(
+      future: _photosOf(context).photoFor(key),
+      builder: (context, snap) {
+        final photo = snap.data;
+        if (photo == null) return fallback;
+        return Stack(fit: StackFit.expand, children: [
+          const _Backdrop(),
+          Padding(
+            // Room at the top for the name laid over the photo.
+            padding: const EdgeInsets.fromLTRB(12, 44, 12, 4),
+            child: Image.memory(photo.bytes, fit: BoxFit.contain, alignment: Alignment.bottomCenter, gaplessPlayback: true),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+/// The photo's credit line, when its licence asks for one.
+class CarPhotoCredit extends StatelessWidget {
+  const CarPhotoCredit({super.key, required this.car});
+  final GarageCar car;
+
+  @override
+  Widget build(BuildContext context) {
+    final key = CarPhotoKey.of(car, packModel: context.watch<PackRepository>().modelFor(car.vin));
+    if (key == null) return const SizedBox.shrink();
+    return FutureBuilder<CarPhoto?>(
+      future: _photosOf(context).photoFor(key),
+      builder: (context, snap) {
+        final c = snap.data?.credit;
+        if (c == null || c.isEmpty) return const SizedBox.shrink();
+        return Text('Photo: $c', style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 9.5));
+      },
+    );
+  }
+}
+
+/// A soft studio-floor glow behind a cut-out car.
+class _Backdrop extends StatelessWidget {
+  const _Backdrop();
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, 0.9),
+          radius: 1.1,
+          colors: [t.surfaceHigh, t.surface],
+        ),
+      ),
+    );
+  }
+}
+
+class _Fallback extends StatelessWidget {
+  const _Fallback({required this.color, required this.demo});
+  final Color color;
+  final bool demo;
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        const _Backdrop(),
+        Align(
+          alignment: const Alignment(0, 0.75),
+          child: Icon(demo ? Icons.science_outlined : Icons.directions_car_filled_rounded, size: 96, color: color.withValues(alpha: 0.35)),
+        ),
+      ]);
+}

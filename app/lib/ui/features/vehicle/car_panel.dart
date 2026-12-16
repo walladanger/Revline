@@ -14,6 +14,7 @@ import '../../shell.dart';
 import '../connect/connect_sheet.dart';
 import '../service/service_view.dart' show ManualGuideBlock;
 import 'car_editor.dart';
+import 'car_photo.dart';
 
 // ── small shared helpers ──
 
@@ -124,7 +125,6 @@ class _CarPanelState extends State<CarPanel> {
             child: _Header(car: car, open: open),
           ),
           if (open) ...[
-            Divider(height: 1, thickness: 1, color: t.outline.withValues(alpha: 0.7)),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -167,49 +167,88 @@ class _Header extends StatelessWidget {
       ?car.engineOrDecoded,
       odo == null ? 'odometer not set' : '${groupThousands(unit.fromKm(odo).round())} ${unit.label}',
     ].join(' · ');
-    final sorted = car.care.sorted();
-    final top = sorted.isEmpty ? null : sorted.first;
+    final title = carTitle(packs, car);
+    final pill = (codes != null && codes.isNotEmpty)
+        ? Pill(label: '${codes.length} code${codes.length == 1 ? '' : 's'}', color: t.danger, icon: Icons.circle)
+        : null;
+    final chevron = Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: open ? Colors.white : t.muted);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
+    // Name, then "Live · Demo · year · engine · odometer".
+    Widget info({required double titleSize, required double subSize, required Color titleColor, required Color subColor, List<Shadow>? shadows}) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: titleColor, fontSize: titleSize, fontWeight: FontWeight.w600, shadows: shadows)),
+          const SizedBox(height: 2),
+          Text.rich(
+            TextSpan(children: [
+              if (live) TextSpan(text: 'Live · ', style: TextStyle(color: t.ok, fontWeight: FontWeight.w600)),
+              if (car.demo) TextSpan(text: 'Demo · ', style: TextStyle(color: t.accent2, fontWeight: FontWeight.w600)),
+              TextSpan(text: sub),
+            ]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: subColor, fontSize: subSize, shadows: shadows),
+          ),
+        ]);
+
+    if (!open) {
+      // Closed: a compact row, so the garage list stays short.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+        child: Row(children: [
           _Avatar(loaded: loaded, live: live, demo: car.demo),
           const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(carTitle(packs, car),
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.text, fontSize: 17, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text.rich(
-                TextSpan(children: [
-                  if (live) TextSpan(text: 'Live · ', style: TextStyle(color: t.ok, fontWeight: FontWeight.w600)),
-                  if (car.demo) TextSpan(text: 'Demo · ', style: TextStyle(color: t.accent2, fontWeight: FontWeight.w600)),
-                  TextSpan(text: sub),
-                ]),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: t.muted, fontSize: 13),
+          Expanded(child: info(titleSize: 17, subSize: 13, titleColor: t.text, subColor: t.muted)),
+          if (pill != null) ...[const SizedBox(width: 8), pill],
+          Padding(padding: const EdgeInsets.only(left: 4), child: chevron),
+        ]),
+      );
+    }
+
+    // Open: the car's photo as a banner, with the name laid over its top
+    // edge. A dark fade keeps the text readable on any photo, and the text
+    // keeps a floor size (15 / 12) so it never gets hard to read.
+    const shadows = [Shadow(color: Color(0xAA000000), blurRadius: 6)];
+    return ClipRRect(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(t.radius)),
+      child: SizedBox(
+        height: 176,
+        child: Stack(fit: StackFit.expand, children: [
+          CarPhotoView(car: car, fallbackColor: loaded ? t.selection : t.muted),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0, 0.45, 1],
+                colors: [Color(0xCC000000), Color(0x33000000), Color(0x00000000)],
               ),
+            ),
+          ),
+          Positioned(
+            left: 14,
+            top: 12,
+            right: 8,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (live || car.demo) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, right: 8),
+                  child: Icon(car.demo ? Icons.science_outlined : Icons.circle, size: car.demo ? 16 : 10, color: car.demo ? t.accent2 : t.ok),
+                ),
+              ],
+              Expanded(
+                child: info(
+                    titleSize: 15.5, subSize: 12, titleColor: Colors.white, subColor: const Color(0xE6FFFFFF), shadows: shadows),
+              ),
+              if (pill != null) ...[const SizedBox(width: 8), pill],
+              Padding(padding: const EdgeInsets.only(left: 4), child: chevron),
             ]),
           ),
-          if (codes != null && codes.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Pill(label: '${codes.length} code${codes.length == 1 ? '' : 's'}', color: t.danger, icon: Icons.circle),
-          ],
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: t.muted),
-          ),
+          Positioned(left: 10, bottom: 6, child: CarPhotoCredit(car: car)),
         ]),
-        const SizedBox(height: 12),
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: top == null
-              ? Text('No service items', style: TextStyle(color: t.muted, fontSize: 13))
-              : _ServiceLine(item: top.$1, status: top.$2, unit: unit, dense: true),
-        ),
-      ]),
+      ),
     );
   }
 }
@@ -251,11 +290,10 @@ class _Avatar extends StatelessWidget {
 
 /// Service name · progress bar · what's due.
 class _ServiceLine extends StatelessWidget {
-  const _ServiceLine({required this.item, required this.status, required this.unit, this.dense = false, this.onTap});
+  const _ServiceLine({required this.item, required this.status, required this.unit, this.onTap});
   final ServiceItem item;
   final ServiceStatus status;
   final DistanceUnit unit;
-  final bool dense;
   final VoidCallback? onTap;
 
   @override
@@ -266,7 +304,7 @@ class _ServiceLine extends StatelessWidget {
       Expanded(
         flex: 5,
         child: Text(item.name,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.text, fontSize: dense ? 13 : 14, fontWeight: FontWeight.w500)),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.text, fontSize: 14, fontWeight: FontWeight.w500)),
       ),
       const SizedBox(width: 10),
       Expanded(
@@ -274,7 +312,7 @@ class _ServiceLine extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(99),
           child: LinearProgressIndicator(
-            minHeight: dense ? 6 : 7,
+            minHeight: 7,
             value: status.state == ServiceState.unknown ? 0 : status.remainingFraction.clamp(0.0, 1.0),
             color: color,
             backgroundColor: t.track,

@@ -70,6 +70,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
+- [ ] PROD-060.6 — Garage car card: car photo banner with the name over it, service line removed — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -437,6 +438,15 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Branch / base SHA / PR: `feature/prod-040.18-tp20-scan-record` / `54ffb31` / PR to be opened.
 - Scope: phone bar Live · Codes · Vehicle · More · ←; Care opens from the car on Vehicle (and More → Maintenance) and lights Vehicle; Vehicle carries Care's badge; section history (20, no repeats); ← and the phone back button go back one section; with nothing to go back to, back asks "Press back again to exit"; More drops Live data, Read & clear faults and Vehicle information. Desktop unchanged (Care kept, no ←). Non-goals: the Agent tab.
 - Test plan: `flutter test test/tp20_scan_record_test.dart test/glass_bars_test.dart`.
+- Rollback: revert the branch.
+
+### PROD-060.6 — Garage car card: car photo banner
+- Parent / requirement / issue: PROD-060; owner request 2026-12-16 (annotated screenshot of the Vehicle tab): remove the service line under the car name, add a stock photo of the car with its background removed, shrink the car's name and details a little and lay them over the photo without making them hard to read; photos fetched automatically for most major makes and models.
+- Priority / owner / status / dependencies: P2 / Claude / IMPLEMENTING / none.
+- Branch / base SHA / PR: `feat/prod-060.6-car-photo-banner` / `46d153c` / draft PR (this change).
+- Scope: `car_panel.dart` header — closed card stays a compact row (service line removed); open card shows a 176 px photo banner with the name (15.5) and details (12) over a dark top fade. `car_photo.dart` — `CarPhotoKey` (make/model/year slug), `CarPhotoSource` (pluggable), `CarPhotos` (on-demand fetch, on-disk cache in app support `car_photos/`, a week's negative cache, offline-safe), credit line when the licence asks for one, outline fallback. Non-goals: bundling photos in the app build; the photo source itself (owner choosing; next slice).
+- Acceptance: no service line in the car header; name/details readable over any photo (floor 15/12 pt, shadowed, faded backdrop); a car without a photo shows the outline; nothing added to the app bundle.
+- Test plan: `flutter analyze`; `flutter test --exclude-tags shots`; visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart` (two pre-existing failures there on `46d153c`: the tests tap a "Care" tab that PROD-060.1 removed).
 - Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
