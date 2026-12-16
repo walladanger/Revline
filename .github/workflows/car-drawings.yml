@@ -1,0 +1,82 @@
+# Traces a real side-view photo of each model in app/lib/data/cars/car_catalogue.dart
+# into an SVG line drawing (tools/car_trace/trace.py).
+#
+# - On a pull request that touches the tracer or the catalogue: traces a few
+#   sample models and attaches them to the run under "Artifacts" for review.
+#   Nothing is published.
+# - Run it by hand (Actions → "Car drawings" → Run workflow): traces every
+#   model. With "publish" ticked, the drawings and their photo credits are
+#   uploaded to the `car-drawings` release, where the app downloads them one
+#   car at a time. They are never committed or bundled with the app: each
+#   drawing keeps its photo's Creative Commons licence and credit.
+name: Car drawings
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Only models whose "make model" contains this (empty = all)'
+        type: string
+        default: ''
+      publish:
+        description: Upload the drawings to the car-drawings release
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/car-drawings.yml'
+      - 'tools/car_trace/**'
+      - 'app/lib/data/cars/car_catalogue.dart'
+
+permissions:
+  contents: read
+
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write # only used by the publish step
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/car_trace/requirements.txt
+      - name: Cache the background-removal model
+        uses: actions/cache@v4
+        with:
+          path: ~/.rembg
+          key: rembg-u2net-v1
+      - run: pip install -r tools/car_trace/requirements.txt
+      - name: Trace
+        env:
+          ONLY: ${{ inputs.only }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            for v in side 34; do
+              for m in "Audi A5" "Volkswagen CC" "Volkswagen Golf" "Ford F-150" "Honda Civic" "Toyota RAV4"; do
+                python tools/car_trace/trace.py --out out --view "$v" --only "$m" --limit 1 || true
+                f=out/index.json; [ "$v" = 34 ] && f=out/index-34.json
+                [ -f "$f" ] && mv "$f" "out/sample-$v-${m// /-}.json"
+              done
+            done
+          else
+            python tools/car_trace/trace.py --out out ${ONLY:+--only "$ONLY"}
+            python tools/car_trace/trace.py --out out --view 34 ${ONLY:+--only "$ONLY"}
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: car-drawings
+          path: out/
+      - name: Publish to the car-drawings release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view car-drawings >/dev/null 2>&1 || gh release create car-drawings --prerelease \
+            --title "Car line drawings" \
+            --notes "Line drawings traced from freely licensed Wikimedia Commons photos. Each drawing keeps its photo's licence; credits are in the matching .json file. Not part of the app's MIT licence."
+          gh release upload car-drawings out/*.svg out/*.json --clobber

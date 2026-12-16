@@ -75,6 +75,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
+- [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -508,6 +509,18 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Branch / base SHA / PR: `feature/prod-040.18-tp20-scan-record` / `54ffb31` / PR to be opened.
 - Scope: phone bar Live · Codes · Vehicle · More · ←; Care opens from the car on Vehicle (and More → Maintenance) and lights Vehicle; Vehicle carries Care's badge; section history (20, no repeats); ← and the phone back button go back one section; with nothing to go back to, back asks "Press back again to exit"; More drops Live data, Read & clear faults and Vehicle information. Desktop unchanged (Care kept, no ←). Non-goals: the Agent tab.
 - Test plan: `flutter test test/tp20_scan_record_test.dart test/glass_bars_test.dart`.
+- Rollback: revert the branch.
+
+### PROD-060.6 — Garage car card: car photo banner
+- Parent / requirement / issue: PROD-060; owner request 2026-12-16 (annotated screenshot of the Vehicle tab): remove the service line under the car name, add a stock photo of the car with its background removed, shrink the car's name and details a little and lay them over the photo without making them hard to read; photos fetched automatically for most major makes and models.
+- Priority / owner / status / dependencies: P2 / Claude / IMPLEMENTING / none.
+- Branch / base SHA / PR: `feat/prod-060.6-car-photo-banner` / `46d153c` / draft PR (this change).
+- Scope: `car_panel.dart` header — closed card stays a compact row (service line removed); the open card is a 212 px picture banner from the name down to the buttons: name (15.5) and details (12) over a dark top fade, codes / Loaded / Connect stacked compact (92 px) down the left, edit and menu bottom right (owner markup 2026-12-16). `car_photo.dart` — `CarPhotoKey`, pluggable `CarPhotoSource`, `CarPhotos` (on-demand fetch, disk cache, a week's negative cache, offline-safe), credit line. `data/cars/` — side-view line drawings: `car_shape.dart` (9 body styles, proportions from each model's length/height/wheelbase, `toSvg()`), `car_catalogue.dart` (~220 rows, major makes), `car_lookup.dart` (make aliases, model word match, year ranges); `tool/car_gallery.dart` renders all of them for review. Order: photo if a source has one → the model's drawing → plain outline. Non-goals: bundling photos.
+- Traced drawings (owner chose 2026-12-16): `tools/car_trace/trace.py` finds a CC0/PD/CC BY/CC BY-SA photo per catalogue row on Wikimedia Commons, removes the background (rembg U²-Net), keeps true side views (cut-out 2–3.8× wider than tall, turned to face left) or front three-quarter views (`--view 34`, 1.25–2×), and traces outline + inner edges into an SVG (≤2,400 points) with a `.json` credit. `.github/workflows/car-drawings.yml`: samples on PRs as an artifact; full run by hand, `publish` uploads to the `car-drawings` release (never committed or bundled — each drawing keeps its photo's licence). App: `traced_drawings.dart` downloads `<slug>.svg` / `<slug>-34.svg` on demand, caches them, shows the credit; rotate button on the banner switches side ↔ angled (traced three-quarter view, else the side view turned 28° in perspective), drag to turn by hand. `tools/car_trace/LOCAL_AGENT_PROMPT.md`: hand-off for the owner's local agent to grow the catalogue to every model and run/check the trace.
+- Local check (2026-12-16): `trace.py --photo` on a synthetic test image → background removed, flipped to face left, 5.0 KB SVG (2.1 KB gzipped). Real Commons photos not reachable from this cloud workspace; first real run is the PR's workflow sample.
+- Acceptance: no service line in the header; name/details readable over the picture (floor 15/12 pt); chips stacked left; every catalogue row draws without NaN; nothing added to the app bundle beyond the table.
+- Test plan: `flutter analyze`; `flutter test --exclude-tags shots` (new: `car_photo_test.dart`, `car_shape_test.dart`, `traced_drawings_test.dart`); visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart` (two pre-existing failures there on `46d153c`: the tests tap a "Care" tab that PROD-060.1 removed).
+- Evidence (2026-12-16 UTC, Linux, Flutter 3.50.1): `flutter analyze` — only the known `signal_overview.dart:41` warning; `flutter test --exclude-tags shots` 257 passed, 1 skipped, 1 failed (`can_workspace_test`, fails on main too). Independent review pending.
 - Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery

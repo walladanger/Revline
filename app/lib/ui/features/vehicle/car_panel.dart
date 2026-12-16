@@ -14,6 +14,7 @@ import '../../shell.dart';
 import '../connect/connect_sheet.dart';
 import '../service/service_view.dart' show ManualGuideBlock;
 import 'car_editor.dart';
+import 'car_photo.dart';
 
 // ── small shared helpers ──
 
@@ -124,12 +125,9 @@ class _CarPanelState extends State<CarPanel> {
             child: _Header(car: car, open: open),
           ),
           if (open) ...[
-            Divider(height: 1, thickness: 1, color: t.outline.withValues(alpha: 0.7)),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _Actions(car: car),
-                const SizedBox(height: 12),
                 _Tabs(labels: const ['Overview', 'Service', 'Codes', 'Details'], index: tab, onTap: (i) => setState(() => tab = i)),
                 const SizedBox(height: 14),
                 switch (tab) {
@@ -167,49 +165,90 @@ class _Header extends StatelessWidget {
       ?car.engineOrDecoded,
       odo == null ? 'odometer not set' : '${groupThousands(unit.fromKm(odo).round())} ${unit.label}',
     ].join(' · ');
-    final sorted = car.care.sorted();
-    final top = sorted.isEmpty ? null : sorted.first;
+    final title = carTitle(packs, car);
+    final pill = (codes != null && codes.isNotEmpty)
+        ? Pill(label: '${codes.length} code${codes.length == 1 ? '' : 's'}', color: t.danger, icon: Icons.circle)
+        : null;
+    final chevron = Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: open ? Colors.white : t.muted);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
+    // Name, then "Live · Demo · year · engine · odometer".
+    Widget info({required double titleSize, required double subSize, required Color titleColor, required Color subColor, List<Shadow>? shadows}) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: titleColor, fontSize: titleSize, fontWeight: FontWeight.w600, shadows: shadows)),
+          const SizedBox(height: 2),
+          Text.rich(
+            TextSpan(children: [
+              if (live) TextSpan(text: 'Live · ', style: TextStyle(color: t.ok, fontWeight: FontWeight.w600)),
+              if (car.demo) TextSpan(text: 'Demo · ', style: TextStyle(color: t.accent2, fontWeight: FontWeight.w600)),
+              TextSpan(text: sub),
+            ]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: subColor, fontSize: subSize, shadows: shadows),
+          ),
+        ]);
+
+    if (!open) {
+      // Closed: a compact row, so the garage list stays short.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+        child: Row(children: [
           _Avatar(loaded: loaded, live: live, demo: car.demo),
           const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(carTitle(packs, car),
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.text, fontSize: 17, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text.rich(
-                TextSpan(children: [
-                  if (live) TextSpan(text: 'Live · ', style: TextStyle(color: t.ok, fontWeight: FontWeight.w600)),
-                  if (car.demo) TextSpan(text: 'Demo · ', style: TextStyle(color: t.accent2, fontWeight: FontWeight.w600)),
-                  TextSpan(text: sub),
-                ]),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: t.muted, fontSize: 13),
+          Expanded(child: info(titleSize: 17, subSize: 13, titleColor: t.text, subColor: t.muted)),
+          if (pill != null) ...[const SizedBox(width: 8), pill],
+          Padding(padding: const EdgeInsets.only(left: 4), child: chevron),
+        ]),
+      );
+    }
+
+    // Open: the car's picture fills a banner that runs from the name down
+    // to the buttons. The name sits over the picture's top edge on a dark
+    // fade; the status chips and Connect stack down the left, the edit and
+    // menu buttons sit bottom right. Text keeps a floor size (15 / 12).
+    const shadows = [Shadow(color: Color(0xAA000000), blurRadius: 6)];
+    return ClipRRect(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(t.radius)),
+      child: SizedBox(
+        height: 212,
+        child: Stack(fit: StackFit.expand, children: [
+          CarPhotoView(car: car, fallbackColor: loaded ? t.selection : t.muted),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0, 0.32, 0.7, 1],
+                colors: [Color(0xCC000000), Color(0x22000000), Color(0x00000000), Color(0x55000000)],
               ),
+            ),
+          ),
+          Positioned(
+            left: 14,
+            top: 12,
+            right: 8,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (live || car.demo) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, right: 8),
+                  child: Icon(car.demo ? Icons.science_outlined : Icons.circle, size: car.demo ? 16 : 10, color: car.demo ? t.accent2 : t.ok),
+                ),
+              ],
+              Expanded(
+                child: info(
+                    titleSize: 15.5, subSize: 12, titleColor: Colors.white, subColor: const Color(0xE6FFFFFF), shadows: shadows),
+              ),
+              Padding(padding: const EdgeInsets.only(left: 4), child: chevron),
             ]),
           ),
-          if (codes != null && codes.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Pill(label: '${codes.length} code${codes.length == 1 ? '' : 's'}', color: t.danger, icon: Icons.circle),
-          ],
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: t.muted),
-          ),
+          Positioned(left: 12, bottom: 10, child: _StatusChips(car: car)),
+          Positioned(right: 2, bottom: 2, child: _CarTools(car: car)),
+          Positioned(left: 112, right: 132, bottom: 4, child: Center(child: CarPhotoCredit(car: car))),
         ]),
-        const SizedBox(height: 12),
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: top == null
-              ? Text('No service items', style: TextStyle(color: t.muted, fontSize: 13))
-              : _ServiceLine(item: top.$1, status: top.$2, unit: unit, dense: true),
-        ),
-      ]),
+      ),
     );
   }
 }
@@ -251,11 +290,10 @@ class _Avatar extends StatelessWidget {
 
 /// Service name · progress bar · what's due.
 class _ServiceLine extends StatelessWidget {
-  const _ServiceLine({required this.item, required this.status, required this.unit, this.dense = false, this.onTap});
+  const _ServiceLine({required this.item, required this.status, required this.unit, this.onTap});
   final ServiceItem item;
   final ServiceStatus status;
   final DistanceUnit unit;
-  final bool dense;
   final VoidCallback? onTap;
 
   @override
@@ -266,7 +304,7 @@ class _ServiceLine extends StatelessWidget {
       Expanded(
         flex: 5,
         child: Text(item.name,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.text, fontSize: dense ? 13 : 14, fontWeight: FontWeight.w500)),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.text, fontSize: 14, fontWeight: FontWeight.w500)),
       ),
       const SizedBox(width: 10),
       Expanded(
@@ -274,7 +312,7 @@ class _ServiceLine extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(99),
           child: LinearProgressIndicator(
-            minHeight: dense ? 6 : 7,
+            minHeight: 7,
             value: status.state == ServiceState.unknown ? 0 : status.remainingFraction.clamp(0.0, 1.0),
             color: color,
             backgroundColor: t.track,
@@ -302,8 +340,77 @@ class _ServiceLine extends StatelessWidget {
   }
 }
 
-class _Actions extends StatelessWidget {
-  const _Actions({required this.car});
+/// Codes, Loaded and Connect, stacked down the left of the car picture.
+/// Compact and one width, on a dark glass so they read over any picture.
+class _StatusChips extends StatelessWidget {
+  const _StatusChips({required this.car});
+  final GarageCar car;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final garage = context.watch<GarageRepository>();
+    final v = context.watch<VehicleRepository>();
+    final loaded = garage.loadedId == car.id;
+    final live = garage.connectedId == car.id;
+    final idle = v.state == ConnState.idle || v.state == ConnState.failed;
+    final codes = car.snapshot.dtcs;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (codes != null && codes.isNotEmpty)
+        _Chip(label: '${codes.length} code${codes.length == 1 ? '' : 's'}', icon: Icons.circle, iconSize: 9, color: t.danger),
+      if (!loaded)
+        _Chip(key: ValueKey('car-load-${car.id}'), label: 'Load', icon: Icons.check_circle_outline_rounded, color: t.selection, filled: true, onTap: () => garage.load(car.id))
+      else
+        _Chip(label: live ? 'Connected' : 'Loaded', icon: live ? Icons.circle : Icons.check_rounded, iconSize: live ? 9 : 14, color: live ? t.ok : t.selection),
+      if (loaded && !live && idle)
+        _Chip(label: 'Connect', icon: Icons.power_settings_new_rounded, color: Colors.white, onTap: () => showConnectSheet(context)),
+    ]);
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({super.key, required this.label, required this.icon, required this.color, this.iconSize = 14, this.filled = false, this.onTap});
+  final String label;
+  final IconData icon;
+  final double iconSize;
+  final Color color;
+  final bool filled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: filled ? color : Color.alphaBlend(color.withValues(alpha: 0.16), const Color(0xB3101418)),
+        shape: StadiumBorder(side: BorderSide(color: color.withValues(alpha: filled ? 0 : 0.55))),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 92,
+            height: 28,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: iconSize, color: filled ? Colors.black : color),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(t.label(label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: filled ? Colors.black : color, fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Edit and the car's menu, bottom right of the car picture.
+class _CarTools extends StatelessWidget {
+  const _CarTools({required this.car});
   final GarageCar car;
 
   @override
@@ -312,39 +419,27 @@ class _Actions extends StatelessWidget {
     final garage = context.watch<GarageRepository>();
     final v = context.watch<VehicleRepository>();
     final packs = context.read<PackRepository>();
-    final loaded = garage.loadedId == car.id;
     final live = garage.connectedId == car.id;
-    final idle = v.state == ConnState.idle || v.state == ConnState.failed;
-    return Row(children: [
-      if (!loaded)
-        FilledButton.icon(
-          key: ValueKey('car-load-${car.id}'),
-          onPressed: () => garage.load(car.id),
-          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-          label: const Text('Load'),
-        )
-      else
-        Pill(
-          label: live ? 'Connected' : 'Loaded',
-          icon: live ? Icons.circle : Icons.check_rounded,
-          color: live ? t.ok : t.selection,
+    const iconColor = Color(0xE6FFFFFF);
+    const shadow = [Shadow(color: Color(0xAA000000), blurRadius: 6)];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      ValueListenableBuilder<bool>(
+        valueListenable: carAngled(car.id),
+        builder: (context, angled, _) => IconButton(
+          key: ValueKey('car-turn-${car.id}'),
+          tooltip: angled ? 'Side view' : 'Angled view',
+          icon: Icon(angled ? Icons.crop_landscape_rounded : Icons.threed_rotation_rounded, color: iconColor, shadows: shadow),
+          onPressed: () => carAngled(car.id).value = !angled,
         ),
-      const SizedBox(width: 8),
-      if (loaded && !live && idle)
-        OutlinedButton.icon(
-          onPressed: () => showConnectSheet(context),
-          icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-          label: const Text('Connect'),
-        ),
-      const Spacer(),
+      ),
       IconButton(
         tooltip: 'Edit car',
-        icon: Icon(Icons.edit_outlined, color: t.muted),
+        icon: const Icon(Icons.edit_outlined, color: iconColor, shadows: shadow),
         onPressed: () => showCarEditor(context, car: car),
       ),
       PopupMenuButton<String>(
         tooltip: 'More',
-        icon: Icon(Icons.more_vert_rounded, color: t.muted),
+        icon: const Icon(Icons.more_vert_rounded, color: iconColor, shadows: shadow),
         onSelected: (s) async {
           switch (s) {
             case 'min':
