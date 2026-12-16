@@ -599,6 +599,13 @@ class VehicleRepository extends ChangeNotifier {
     return RegExp(r'(^|[^a-z])(demo|sim|simulated?|simulator)([^a-z]|$)').hasMatch(text);
   }
 
+  /// A remote simulator (for example the desktop LAN TCP endpoint joined from
+  /// Android) identifies itself from the synthetic ELM firmware/description.
+  bool _adapterLooksSimulated(AdapterInfo info) {
+    final text = '${info.version} ${info.description}'.toLowerCase();
+    return text.contains('simulator') || text.contains('synthetic');
+  }
+
   void _applyStage(int gen, HandshakeStageEvent event) {
     if (gen != _gen || event.attemptId != _attemptId) return;
     final tracker = _handshake;
@@ -865,6 +872,10 @@ class VehicleRepository extends ChangeNotifier {
         attemptId: _attemptId,
       );
       if (gen != _gen) return;
+      if (_adapterLooksSimulated(adapterInfo) && _handshake != null && !_handshake!.isSimulated) {
+        _handshake!.markSimulated(true);
+        notifyListeners();
+      }
       await _rememberAdapter(spec, gen);
       if (gen != _gen) return;
       info = adapterInfo;
