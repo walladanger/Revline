@@ -77,8 +77,9 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
-  - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
-  - [ ] PROD-100.2 — Centralize Revline CI build versioning — TESTING (Codex)
+  - [x] PROD-100.1 — Verify Windows installer and portable launch — DONE
+  - [x] PROD-100.2 — Centralize Revline CI build versioning — DONE
+  - [ ] PROD-100.3 — Windows code signing and Microsoft Defender Security Intelligence submission — BACKLOG (unassigned, external/owner action)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
@@ -555,23 +556,32 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: artifact links, hashes, install/upgrade/rollback results and candidate SHA. Acceptance: all required release artifacts verified; no release publication without authorization.
 
 ### PROD-100.1 — Verify Windows installer and portable launch
-- Parent: PROD-100 · Owner: Codex · Status: IMPLEMENTING · No implementation dependencies.
+- Parent: PROD-100 · Owner: Codex · Status: DONE · No implementation dependencies.
 - Claim and baseline: [issue #26](https://github.com/walladanger/Revline/issues/26), base `8bbdf513`, branch `codex/prod-100-1-windows-packaging`.
 - [x] Inspect [reported run](https://github.com/walladanger/Revline/actions/runs/47940021701) and its archives. Setup and the portable executable are unsigned, the portable artifact contains a second ZIP, and the Windows job never ran either package.
 - [x] On `659c8f4`, [Windows CI](https://github.com/walladanger/Revline/actions/runs/47947574823) passed the original portable and installed window checks and uploaded both artifacts.
-- [ ] On the updated candidate, verify portable and Start menu launch with five seconds of responsiveness. Missing shortcut, early exit, unresponsive window and timeout must fail before upload. Verify application source, assets, dependencies and local packages are covered by the PR trigger.
-- [x] The original PR verification recorded ZIP integrity and a single extraction layer. Rerun verification on the updated candidate.
-- Independent review and integration are pending. Keep Defender triage and Windows distribution readiness tracked in issue #26.
+- [x] On the updated candidate, portable and Start-menu launch with five seconds of responsiveness passed, and missing shortcut, early exit, unresponsive window and timeout fail before upload; application source, assets, dependencies and local packages are covered by the PR trigger. Verified in [Builds run 49209024696](https://github.com/walladanger/Revline/actions/runs/49209024696): all 6/6 jobs passed with `macos=true`; all 5 uploaded artifacts carry label `0.1.19+21939393.gh.49209024696.1`; portable archive is single-layer.
+- [x] The original PR verification recorded ZIP integrity and a single extraction layer; rerun verification on the updated candidate confirmed the single-layer portable archive.
+- [x] [Create APK run 49204512331](https://github.com/walladanger/Revline/actions/runs/49204512331) verified with signature. `app/pubspec.yaml` remains `0.1.19+19`.
+- Integrated on `main` and verified by the workflow and artifact evidence above. Windows builds remain unsigned; code signing and Microsoft Defender Security Intelligence submission are tracked separately in PROD-100.3.
 - Affected files: `.github/workflows/builds.yml`, `tools/test-windows-packages.ps1`, `README.md`. Rollback: revert the packaging workflow and documentation changes together.
 
 ### PROD-100.2 — Centralize Revline CI build versioning
-- Parent: PROD-100 · Owner: Codex · Status: TESTING · Depends on PR #27 for integration.
+- Parent: PROD-100 · Owner: Codex · Status: DONE · Depends on PR #27 for integration.
 - Claim: [issue #34](https://github.com/walladanger/Revline/issues/34). Branch `codex/prod-100-2-build-versioning` from `45f0cecf8e24d0da6410b6a8584f537dd9f786bf`.
 - Scope: Resolve CI identity once per run from the committed app version, UTC build time and GitHub run/attempt. Apply it to Windows, Linux, macOS and Android packages, including Create APK. Retain Windows launch checks and Android signing controls.
 - Acceptance: Rebuilds keep the stable version and receive new artifact labels. A stable tag must match the application's version core. Version mismatches fail before upload. Verify the package checks and versioned artifacts on every platform in Builds.
-- Checks: `python3 -m unittest discover -s tools -p test_build_version.py`, Builds platform jobs and Create APK. Independent review and integration pending.
+- Checks: `python3 -m unittest discover -s tools -p test_build_version.py` 5/5 pass; built-in version/build-identity checks passed. [Builds run 49209024696](https://github.com/walladanger/Revline/actions/runs/49209024696) passed all 6/6 jobs with `macos=true` and all 5 artifacts carry label `0.1.19+21939393.gh.49209024696.1`; [Create APK run 49204512331](https://github.com/walladanger/Revline/actions/runs/49204512331) verified with signature. `app/pubspec.yaml` remains `0.1.19+19`. Implementation is already on `main`.
 - Checkpoint: On `4204f62`, the version job and Linux package passed. The Android job stopped at partial signing configuration. The next checkpoint guards all release inputs on PRs and orders APK version codes across both workflows.
 - Rollback: revert the versioning PR. Preserve the Windows launch and Defender investigation in #26 and #27.
+
+### PROD-100.3 — Windows code signing and Microsoft Defender Security Intelligence submission
+- Parent: PROD-100 · Owner: unassigned · Status: BACKLOG · External/owner action.
+- Scope: Sign distributed Windows builds with an external code-signing certificate and submit the signed build to Microsoft Defender Security Intelligence.
+- Current state: Windows builds are unsigned; signing and Microsoft Defender Security Intelligence submission are not yet configured.
+- Acceptance: Valid code signature on distributed Windows setup and portable artifacts; Defender Security Intelligence submission recorded for the signed build.
+- Blockers: Requires an external code-signing certificate and owner action for signing and Defender submission.
+- Track signed distribution separately from unsigned verification in [issue #26](https://github.com/walladanger/Revline/issues/26).
 
 ### PROD-110 — Release and handover
 - Owner: unassigned · Dependencies: PROD-100 · Status: BACKLOG

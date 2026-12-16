@@ -72,8 +72,9 @@
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
-  - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
-  - [ ] PROD-100.2 — Centralize Revline CI build versioning — TESTING (Codex)
+  - [x] PROD-100.1 — Verify Windows installer and portable launch — DONE
+  - [x] PROD-100.2 — Centralize Revline CI build versioning — DONE
+  - [ ] PROD-100.3 — Windows code signing and Microsoft Defender Security Intelligence submission — BACKLOG (unassigned, external/owner action)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
