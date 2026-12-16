@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:revline/data/repositories/care_repository.dart';
 import 'package:revline/data/repositories/drive_library.dart';
@@ -53,7 +54,7 @@ void main() {
       final rec = ScanRecorder(vehicle: v, debug: log, dir: () async => tmp.path, now: () => DateTime(2026, 12, 13, 11, 40, 5));
       final r = await rec.run();
 
-      expect(r.path, '${tmp.path}/tp20-scan-20261213-114005.log');
+      expect(r.path, p.join(tmp.path, 'tp20-scan-20261213-114005.log'));
       expect(r.error, isNull);
       expect(r.found, greaterThan(3));
       expect(r.tp20Found, greaterThanOrEqualTo(3), reason: "the demo car's TP2.0 modules 44, 46, 61");
@@ -134,7 +135,7 @@ void main() {
 
     test('keeps the newest ${ScanRecorder.keep} captures', () async {
       for (var i = 0; i < 25; i++) {
-        final f = File('${tmp.path}/tp20-scan-20261201-0000${i.toString().padLeft(2, '0')}.log')..writeAsStringSync('old');
+        final f = File(p.join(tmp.path, 'tp20-scan-20261201-0000${i.toString().padLeft(2, '0')}.log'))..writeAsStringSync('old');
         f.setLastModifiedSync(DateTime(2026, 12, 1, 0, 0, i));
       }
       final v = VehicleRepository();
@@ -142,10 +143,9 @@ void main() {
       await v.connect(_demo());
       final r = await ScanRecorder(vehicle: v, debug: log, dir: () async => tmp.path).run();
       final left = tmp.listSync().whereType<File>().map((f) => f.path).toList();
-      String nameOf(String path) => path.split(RegExp(r'[\\/]')).last;
       expect(left.length, ScanRecorder.keep);
-      expect(left.map(nameOf), contains(nameOf(r.path)));
-      expect(left.map(nameOf), isNot(contains('tp20-scan-20261201-000000.log')), reason: 'oldest went');
+      expect(left, contains(r.path));
+      expect(left, isNot(contains(p.join(tmp.path, 'tp20-scan-20261201-000000.log'))), reason: 'oldest went');
     });
 
     test('result lines say how each module answered', () {

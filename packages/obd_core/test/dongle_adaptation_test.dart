@@ -313,5 +313,77 @@ void main() {
       expect(await vag.enterExtendedSession(), isTrue);
       expect(transport.requests.single, equals([0x10, 0x03]));
     });
+
+    test('enterDefaultSession sends 10 01', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x50, 0x01])]);
+      final vag = DongleVag(_session(transport));
+
+      expect(await vag.enterDefaultSession(), isTrue);
+      expect(transport.requests.single, equals([0x10, 0x01]));
+    });
+
+    test('ioControl activates an actuator with 2F <did> 01', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x6F, 0x06, 0x01, 0x01])]);
+      final vag = DongleVag(_session(transport));
+
+      expect(await vag.ioControl(0x0601, true), isTrue);
+      expect(transport.requests.single, equals([0x2F, 0x06, 0x01, 0x01]));
+    });
+
+    test('ioControl deactivates with 2F <did> 00', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x6F, 0x06, 0x01, 0x00])]);
+      final vag = DongleVag(_session(transport));
+
+      expect(await vag.ioControl(0x0601, false), isTrue);
+      expect(transport.requests.single, equals([0x2F, 0x06, 0x01, 0x00]));
+    });
+
+    test('ioControl throws on a negative response', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x7F, 0x2F, 0x31])]);
+      final vag = DongleVag(_session(transport));
+
+      expect(() => vag.ioControl(0x0601, true), throwsA(isA<DongleNegativeResponse>()));
+    });
+
+    test('startRoutine sends 31 01 <routineId> <params>', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x71, 0x01, 0x02, 0x03, 0x00])]);
+      final vag = DongleVag(_session(transport));
+
+      final result = await vag.startRoutine(0x0203, [0xAA]);
+
+      expect(transport.requests.single, equals([0x31, 0x01, 0x02, 0x03, 0xAA]));
+      expect(result, equals([0x00]));
+    });
+
+    test('stopRoutine sends 31 02 <routineId>', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x71, 0x02, 0x02, 0x03])]);
+      final vag = DongleVag(_session(transport));
+
+      await vag.stopRoutine(0x0203);
+
+      expect(transport.requests.single, equals([0x31, 0x02, 0x02, 0x03]));
+    });
+
+    test('routineResults sends 31 03 <routineId> and returns the result record', () async {
+      final transport = _FakeDongle(
+        (_) => [_sendOk([0x71, 0x03, 0x02, 0x03, 0x01, 0x2A])],
+      );
+      final vag = DongleVag(_session(transport));
+
+      final result = await vag.routineResults(0x0203);
+
+      expect(transport.requests.single, equals([0x31, 0x03, 0x02, 0x03]));
+      expect(result, equals([0x01, 0x2A]));
+    });
+
+    test('routineControl throws on a negative response', () async {
+      final transport = _FakeDongle((_) => [_sendOk([0x7F, 0x31, 0x22])]);
+      final vag = DongleVag(_session(transport));
+
+      expect(
+        () => vag.startRoutine(0x0203),
+        throwsA(isA<DongleNegativeResponse>()),
+      );
+    });
   });
 }

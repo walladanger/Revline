@@ -1,0 +1,38 @@
+{
+  "notice": "Synthetic signal set in the OBDb v3 layout, written for Revline's converter tests. Not vehicle data.",
+  "commands": [
+    { "hdr": "7E0", "rax": "7E8", "cmd": { "22": "ABCD" }, "freq": 1,
+      "signals": [
+        { "id": "SAMPLE_OIL_T", "path": "Engine", "name": "Oil temperature",
+          "fmt": { "len": 16, "add": -273.1, "div": 10, "min": -273.1, "max": 6280.4, "unit": "celsius" } }
+      ] },
+    { "hdr": "7E0", "rax": "7E8", "cmd": { "22": "ABCD" }, "freq": 1,
+      "signals": [
+        { "id": "SAMPLE_OIL_T", "path": "Engine", "name": "Oil temperature (duplicate)",
+          "fmt": { "len": 16, "max": 65535, "unit": "scalar" } }
+      ] },
+    { "hdr": "746", "rax": "7B0", "cmd": { "22": "1001" }, "freq": 5, "filter": { "from": 2010, "to": 2015 },
+      "signals": [
+        { "id": "SAMPLE_CABIN_T", "path": "Climate", "name": "Cabin temperature",
+          "fmt": { "len": 8, "sign": true, "div": 2, "min": -64, "max": 63.5, "unit": "celsius" } },
+        { "id": "SAMPLE_AC_ON", "path": "Climate", "name": "Compressor",
+          "fmt": { "bix": 15, "len": 1, "max": 1, "unit": "offon" } }
+      ] },
+    { "hdr": "714", "rax": "77E", "cmd": { "22": "1002" }, "freq": 5, "filter": { "to": 2009, "from": 2016 },
+      "signals": [
+        { "id": "SAMPLE_OLD_OR_NEW", "path": "Cluster", "name": "Outside the 2010-2015 range",
+          "fmt": { "len": 8, "max": 255, "unit": "kilometers" } }
+      ] },
+    { "hdr": "714", "rax": "77E", "cmd": { "22": "1003" }, "freq": 5,
+      "signals": [
+        { "id": "SAMPLE_GEAR", "path": "Drivetrain", "name": "Gear",
+          "fmt": { "len": 8, "map": { "1": { "description": "Reverse", "value": "R" }, "3": { "description": "First gear", "value": "1" } } } }
+      ] },
+    { "hdr": "7E0", "rax": "7E8", "cmd": { "01": "05" }, "freq": 1,
+      "signals": [ { "id": "SAMPLE_ECT", "path": "Engine", "name": "Coolant", "fmt": { "len": 8, "add": -40, "max": 215, "unit": "celsius" } } ] },
+    { "hdr": "18DA10F1", "rax": "18DAF110", "cmd": { "22": "2000" }, "freq": 1,
+      "signals": [ { "id": "SAMPLE_29BIT", "path": "Engine", "name": "29-bit", "fmt": { "len": 8, "max": 255, "unit": "scalar" } } ] },
+    { "hdr": "7E0", "eax": "10", "cmd": { "22": "2001" }, "freq": 1,
+      "signals": [ { "id": "SAMPLE_EAX", "path": "Engine", "name": "Extended addressing", "fmt": { "len": 8, "max": 255, "unit": "scalar" } } ] }
+  ]
+}
