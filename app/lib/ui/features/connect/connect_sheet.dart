@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:universal_ble/universal_ble.dart';
 
+import '../../../data/repositories/simulator_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../../data/services/ble_transport.dart';
 import '../../../data/services/classic_transport.dart';
@@ -38,6 +39,27 @@ bool? debugDesktopSerial;
 Future<List<FoundWifiAdapter>> Function() debugFindWifi = findWifiAdapters;
 
 bool get _desktopSerial => debugDesktopSerial ?? desktopSerialAvailable;
+
+/// True when [host]:[port] is the local simulator endpoint. Loopback aliases
+/// only match when the server itself is bound to loopback; a LAN-bound server
+/// is reachable at its bind address alone.
+@visibleForTesting
+bool isLocalSimulatorTarget({
+  required String host,
+  required int port,
+  required bool serverRunning,
+  required int currentPort,
+  required String currentBind,
+}) {
+  if (!serverRunning || port != currentPort) return false;
+  final target = _normalizedHost(host);
+  final bind = _normalizedHost(currentBind);
+  return target == bind || (_isLoopbackHost(bind) && _isLoopbackHost(target));
+}
+
+String _normalizedHost(String host) => host.trim().toLowerCase().replaceAll('[', '').replaceAll(']', '');
+
+bool _isLoopbackHost(String host) => host == 'localhost' || host == '127.0.0.1' || host == '::1';
 
 Future<void> showConnectSheet(BuildContext context) => showModalBottomSheet<void>(
       context: context,
@@ -293,8 +315,29 @@ class _ConnectSheetState extends State<ConnectSheet> {
     _prefs
       ?..setString('wifiHost', host)
       ..setString('wifiPort', '$port');
-    _go(TransportSpec('Wi-Fi $host', () => createWifiTransport(host, port), forceProtocol: force),
-        remember: LastAdapter(kind: LastAdapterKind.wifi, label: 'Wi-Fi $host', host: host, port: port));
+    SimulatorRepository? sim;
+    try {
+      sim = context.read<SimulatorRepository?>();
+    } catch (_) {
+      sim = null;
+    }
+    final localSim = sim != null &&
+        isLocalSimulatorTarget(
+          host: host,
+          port: port,
+          serverRunning: sim.serverRunning,
+          currentPort: sim.currentPort,
+          currentBind: sim.currentBind,
+        );
+    final label = localSim ? 'Simulator TCP $host:$port' : 'Wi-Fi $host';
+    _go(
+        TransportSpec(
+          label,
+          () => createWifiTransport(host, port),
+          forceProtocol: force,
+          isSimulated: localSim ? true : null,
+        ),
+        remember: LastAdapter(kind: LastAdapterKind.wifi, label: label, host: host, port: port));
   }
 
   Future<void> _find() async {
@@ -637,7 +680,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
           w != null && !w.connected
               ? "This phone is not on Wi-Fi. Join the adapter's network (often \"WiFi_OBDII\") in Android settings, then come back."
               : "Join the adapter's Wi-Fi network first (often \"WiFi_OBDII\"). Most use 192.168.0.10 port 35000; "
-                  'Find tries the usual addresses for you.'),
+                  'Find tries the usual addresses for you. For the desktop Vehicle Simulator, use 127.0.0.1 and the port from Simulator → Network Server (labelled SIMULATED).'),
       if (w != null && w.connected && !w.internet)
         _hint(t, 'On a Wi-Fi with no internet (normal for an adapter). Revline routes the adapter over it while connected.'),
       Row(children: [

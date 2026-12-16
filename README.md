@@ -49,6 +49,7 @@
 - [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
+- [ ] PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
 - [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -99,6 +100,17 @@ References: [Elm Electronics ELM327 datasheet](https://www.elmelectronics.com/wp
 ## KW1281 Live Measurements pilot
 
 After a K-line cable scan, expand the engine module (address 01) if it reports part 030-906-032E. **Live Measurements** reopens that cable and reads group 002. Closing the dialog releases the cable. The app shows unknown formats as raw bytes and missing data as unavailable. The pilot has simulated coverage and awaits physical comparison with a reference scanner.
+
+## Vehicle Simulator (desktop)
+
+Revline’s desktop sidebar includes a permanent **Simulator** workspace inside the existing app shell — no separate app, window or installer. It uses the same theme tokens, cards, glass bars and the #30 eight-stage connection checklist. A synthetic session persists across navigation with a visible shell status strip and stop control, and shuts down safely when Revline exits.
+
+- **Synthetic only:** the initial `2014 VW CC 2.0T` profile is explicitly synthetic and not hardware-verified. Edit profiles, ECU module availability/PIDs, live sensors, ignition/voltage, DTC/freeze-frame scenarios and scripted faults (timeout, malformed, NO DATA, disconnect, unsupported command, multi-frame).
+- **Shared deterministic core:** `packages/obd_core` drives the desktop UI, in-process transport and headless tests, with an ELM-compatible command/response emulator, repeatable seed, scenario JSON import/export, scenario runner, results export, reset and emergency stop.
+- **All 12 sections:** Overview, Vehicle Profiles, ECU Modules, Live Sensors, Fault Injection, Adapter Emulator, Network Server, Connection Tests, Command Console, Test Automation, Session History and Settings, plus a real TX/RX console and timestamped #30 stage events.
+- **LAN TCP endpoint:** opt-in Network Server for physical Android Revline testing on the same private network, loopback `127.0.0.1` default, one client by default, explicit LAN exposure warning for non-loopback private addresses and rejection of public/WAN/all-interface binds. It never forwards to a physical vehicle or writes to real hardware. On Android use Connect → Wi-Fi with the shown address/port; the endpoint identifies as `ELM327 v2.2 SIMULATOR` and the connection is labelled SIMULATED.
+
+Local evidence (2026-12-14): core `dart analyze` clean, `dart test` 547 passed; app `flutter analyze` clean, `flutter test --exclude-tags shots` 273 passed (3 skipped). Local Windows build was blocked before compilation by Flutter plugin symlink support (Developer Mode unavailable); CI Builds will verify the normal Windows build. Independent review, CI/Windows build and physical Android validation remain pending.
 
 ## Recorded drives
 
