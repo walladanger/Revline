@@ -55,6 +55,8 @@
 - [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
 - [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-040.35 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
+- [ ] PROD-040.35.1 — App: Live → Pack tab shows values from an installed pack (per-group Read, NRC texts); converter writes installable `.pack` with `--wmi` — REVIEW (Claude)
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
