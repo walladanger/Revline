@@ -12,6 +12,7 @@ import 'data/repositories/drive_library.dart';
 import 'data/repositories/garage_repository.dart';
 import 'data/repositories/link_repository.dart';
 import 'data/repositories/settings_repository.dart';
+import 'data/repositories/simulator_repository.dart';
 import 'data/repositories/pack_repository.dart';
 import 'data/repositories/vehicle_repository.dart';
 import 'data/services/export/exporter.dart';
@@ -76,6 +77,7 @@ Future<void> _run() async {
   final garage = GarageRepository(prefs, imperial: imperial);
   final care = CareRepository(prefs, imperial: imperial, garage: garage);
   final link = LinkRepository();
+  final simulator = SimulatorRepository();
   final drives = DriveLibrary(prefs, defaultDir: () => folder.ensure(DataKind.drives));
   final vehicle = VehicleRepository()
     ..drivesDir = drives.dir
@@ -155,10 +157,12 @@ Future<void> _run() async {
     },
     onDetach: () {
       _app.info('detached');
+      unawaited(simulator.shutdown());
       unawaited(log.markEnded());
     },
     onExitRequested: () async {
       _app.info('exit requested');
+      await simulator.shutdown();
       await log.markEnded();
       return AppExitResponse.exit;
     },
@@ -171,6 +175,7 @@ Future<void> _run() async {
       ChangeNotifierProvider.value(value: garage),
       ChangeNotifierProvider.value(value: care),
       ChangeNotifierProvider.value(value: link),
+      ChangeNotifierProvider.value(value: simulator),
       ChangeNotifierProvider.value(value: vehicle),
       ChangeNotifierProvider.value(value: packs),
       ChangeNotifierProvider.value(value: drives),

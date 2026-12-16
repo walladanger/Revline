@@ -167,6 +167,7 @@ TransportSpec rememberAdapterOnSuccess(TransportSpec spec, LastAdapter adapter, 
     TransportSpec(spec.label, spec.create,
         forceProtocol: spec.forceProtocol,
         isDongle: spec.isDongle,
+        isSimulated: spec.isSimulated,
         onAdapterReady: (isCurrent) async {
           if (!isCurrent()) return;
           await spec.onAdapterReady?.call(isCurrent);

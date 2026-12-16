@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:universal_ble/universal_ble.dart';
 
+import '../../../data/repositories/simulator_repository.dart';
 import '../../../data/repositories/vehicle_repository.dart';
 import '../../../data/services/ble_transport.dart';
 import '../../../data/services/classic_transport.dart';
@@ -15,6 +17,7 @@ import '../../../data/services/platform/io_bits.dart';
 import '../../../data/services/platform/serial_bits.dart';
 import '../../../data/services/usb_otg.dart';
 import '../../core/tokens.dart';
+import 'connection_stages_view.dart';
 import 'last_adapter.dart';
 import 'transport_specs.dart';
 
@@ -37,6 +40,27 @@ Future<List<FoundWifiAdapter>> Function() debugFindWifi = findWifiAdapters;
 
 bool get _desktopSerial => debugDesktopSerial ?? desktopSerialAvailable;
 
+/// True when [host]:[port] is the local simulator endpoint. Loopback aliases
+/// only match when the server itself is bound to loopback; a LAN-bound server
+/// is reachable at its bind address alone.
+@visibleForTesting
+bool isLocalSimulatorTarget({
+  required String host,
+  required int port,
+  required bool serverRunning,
+  required int currentPort,
+  required String currentBind,
+}) {
+  if (!serverRunning || port != currentPort) return false;
+  final target = _normalizedHost(host);
+  final bind = _normalizedHost(currentBind);
+  return target == bind || (_isLoopbackHost(bind) && _isLoopbackHost(target));
+}
+
+String _normalizedHost(String host) => host.trim().toLowerCase().replaceAll('[', '').replaceAll(']', '');
+
+bool _isLoopbackHost(String host) => host == 'localhost' || host == '127.0.0.1' || host == '::1';
+
 Future<void> showConnectSheet(BuildContext context) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -45,7 +69,11 @@ Future<void> showConnectSheet(BuildContext context) => showModalBottomSheet<void
     );
 
 class ConnectSheet extends StatefulWidget {
-  const ConnectSheet({super.key});
+  const ConnectSheet({super.key, this.showConnectionOnOpen = false});
+
+  /// Opens directly on the live connection checklist (used by tests/deep links).
+  final bool showConnectionOnOpen;
+
   @override
   State<ConnectSheet> createState() => _ConnectSheetState();
 }
@@ -56,6 +84,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
   bool _protocolEdited = false;
   int? baud; // null = detect
   bool showOptions = false;
+  late bool _showConnection = widget.showConnectionOnOpen;
   SharedPreferences? _prefs;
   LastAdapter? _last;
 
@@ -203,18 +232,34 @@ class _ConnectSheetState extends State<ConnectSheet> {
     _stopScan();
     final prefs = _prefs;
     final remembered = remember != null && prefs != null ? rememberAdapterOnSuccess(spec, remember, prefs) : spec;
-    context.read<VehicleRepository>().connect(remembered);
-    Navigator.of(context).pop();
+    final repo = context.read<VehicleRepository>();
+    setState(() => _showConnection = true);
+    repo.connect(remembered);
   }
 
   Future<void> _goLast() async {
-    final (spec, problem) = await resolveLastAdapter(context.read<VehicleRepository>(), force: _protocolEdited ? force ?? ObdProtocol.auto : null);
+    final repo = context.read<VehicleRepository>();
+    final (spec, problem) = await resolveLastAdapter(repo, force: _protocolEdited ? force ?? ObdProtocol.auto : null);
     if (!mounted) return;
     if (spec == null) {
-      setState(() => _err = problem);
+      repo.recordDiscoveryFailure(problem ?? 'Adapter or port not found.');
+      setState(() {
+        _err = problem;
+        _showConnection = true;
+      });
       return;
     }
     _go(spec);
+  }
+
+  Future<void> _cancel() async {
+    final repo = context.read<VehicleRepository>();
+    await repo.disconnect(reason: 'Cancel tapped (connection screen)');
+    if (mounted) setState(() => _showConnection = false);
+  }
+
+  Future<void> _copyDiagnostics(HandshakeAttemptSnapshot snapshot) async {
+    await Clipboard.setData(ClipboardData(text: snapshot.formatDiagnosticsReport()));
   }
 
   Widget _lastCard(RevTokens t, LastAdapter last) => Padding(
@@ -270,8 +315,29 @@ class _ConnectSheetState extends State<ConnectSheet> {
     _prefs
       ?..setString('wifiHost', host)
       ..setString('wifiPort', '$port');
-    _go(TransportSpec('Wi-Fi $host', () => createWifiTransport(host, port), forceProtocol: force),
-        remember: LastAdapter(kind: LastAdapterKind.wifi, label: 'Wi-Fi $host', host: host, port: port));
+    SimulatorRepository? sim;
+    try {
+      sim = context.read<SimulatorRepository?>();
+    } catch (_) {
+      sim = null;
+    }
+    final localSim = sim != null &&
+        isLocalSimulatorTarget(
+          host: host,
+          port: port,
+          serverRunning: sim.serverRunning,
+          currentPort: sim.currentPort,
+          currentBind: sim.currentBind,
+        );
+    final label = localSim ? 'Simulator TCP $host:$port' : 'Wi-Fi $host';
+    _go(
+        TransportSpec(
+          label,
+          () => createWifiTransport(host, port),
+          forceProtocol: force,
+          isSimulated: localSim ? true : null,
+        ),
+        remember: LastAdapter(kind: LastAdapterKind.wifi, label: label, host: host, port: port));
   }
 
   Future<void> _find() async {
@@ -298,6 +364,8 @@ class _ConnectSheetState extends State<ConnectSheet> {
   @override
   Widget build(BuildContext context) {
     final t = context.rev;
+    final repo = context.watch<VehicleRepository>();
+    final snapshot = repo.handshake;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -308,83 +376,145 @@ class _ConnectSheetState extends State<ConnectSheet> {
             Row(children: [
               Text('Connection', style: TextStyle(color: t.text, fontSize: 22, fontWeight: FontWeight.w700)),
               const SizedBox(width: 10),
-              Text(context.select<VehicleRepository, String>((v) => v.isConnected ? 'Online' : 'Offline'),
-                  style: TextStyle(color: t.muted)),
+              Text(repo.isConnected ? 'Online' : 'Offline', style: TextStyle(color: t.muted)),
             ]),
             const SizedBox(height: 14),
-            if (_last != null) _lastCard(t, _last!),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final x in _Tab.values)
-                ChoiceChip(
-                  label: Text(_tabLabel(x)),
-                  selected: tab == x,
-                  onSelected: _available(x) ? (_) => _select(x) : null,
-                  selectedColor: t.accent.withValues(alpha: 0.18),
-                  labelStyle: TextStyle(color: tab == x ? t.accent : (_available(x) ? t.text : t.muted)),
+            if (_showConnection) ...[
+              _connectionView(t, repo, snapshot),
+            ] else ...[
+              if (_last != null) _lastCard(t, _last!),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final x in _Tab.values)
+                  ChoiceChip(
+                    label: Text(_tabLabel(x)),
+                    selected: tab == x,
+                    onSelected: _available(x) ? (_) => _select(x) : null,
+                    selectedColor: t.accent.withValues(alpha: 0.18),
+                    labelStyle: TextStyle(color: tab == x ? t.accent : (_available(x) ? t.text : t.muted)),
+                  ),
+              ]),
+              const SizedBox(height: 16),
+              _body(t),
+              if (_err != null) ...[
+                const SizedBox(height: 12),
+                Text(_err!, style: TextStyle(color: t.danger)),
+              ],
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: () => setState(() => showOptions = !showOptions),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(children: [
+                    Icon(showOptions ? Icons.expand_more_rounded : Icons.chevron_right_rounded, color: t.muted),
+                    Text('Setup & adapter options', style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
+                  ]),
                 ),
-            ]),
-            const SizedBox(height: 16),
-            _body(t),
-            if (_err != null) ...[
-              const SizedBox(height: 12),
-              Text(_err!, style: TextStyle(color: t.danger)),
-            ],
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: () => setState(() => showOptions = !showOptions),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(children: [
-                  Icon(showOptions ? Icons.expand_more_rounded : Icons.chevron_right_rounded, color: t.muted),
-                  Text('Setup & adapter options', style: TextStyle(color: t.text, fontWeight: FontWeight.w600)),
-                ]),
               ),
-            ),
-            if (showOptions) ...[
-              Text('Plug the adapter in, turn the ignition on (engine off is fine), then pick it above. '
-                  'Leave protocol and speed on Detect unless detection fails.',
-                  style: TextStyle(color: t.muted, height: 1.4)),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<ObdProtocol?>(
-                initialValue: force,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                    labelText: 'Protocol',
-                    helperText: 'MS-CAN and GMLAN require compatible hardware and use the Terminal.',
-                    helperMaxLines: 2),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('Detect')),
-                  for (final p in ObdProtocol.values.where((p) => p != ObdProtocol.auto))
-                    DropdownMenuItem(
-                        value: p, child: Text(protocolMenuLabel(p), overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(() {
-                  force = v;
-                  _protocolEdited = true;
-                }),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int?>(
-                initialValue: baud,
-                decoration: const InputDecoration(
-                    labelText: 'USB / serial speed', helperText: 'Detect tries 38400, 115200, 9600 … and remembers what worked'),
-                items: [
-                  for (final b in baudChoices) DropdownMenuItem(value: b, child: Text(b == null ? 'Detect' : '$b baud')),
-                ],
-                onChanged: (v) {
-                  setState(() => baud = v);
-                  if (v == null) {
-                    _prefs?.remove('baudChoice');
-                  } else {
-                    _prefs?.setInt('baudChoice', v);
-                  }
-                },
-              ),
+              if (showOptions) ...[
+                Text('Plug the adapter in, turn the ignition on (engine off is fine), then pick it above. '
+                    'Leave protocol and speed on Detect unless detection fails.',
+                    style: TextStyle(color: t.muted, height: 1.4)),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<ObdProtocol?>(
+                  initialValue: force,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Protocol',
+                      helperText: 'MS-CAN and GMLAN require compatible hardware and use the Terminal.',
+                      helperMaxLines: 2),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Detect')),
+                    for (final p in ObdProtocol.values.where((p) => p != ObdProtocol.auto))
+                      DropdownMenuItem(
+                          value: p, child: Text(protocolMenuLabel(p), overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() {
+                    force = v;
+                    _protocolEdited = true;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int?>(
+                  initialValue: baud,
+                  decoration: const InputDecoration(
+                      labelText: 'USB / serial speed', helperText: 'Detect tries 38400, 115200, 9600 … and remembers what worked'),
+                  items: [
+                    for (final b in baudChoices) DropdownMenuItem(value: b, child: Text(b == null ? 'Detect' : '$b baud')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => baud = v);
+                    if (v == null) {
+                      _prefs?.remove('baudChoice');
+                    } else {
+                      _prefs?.setInt('baudChoice', v);
+                    }
+                  },
+                ),
+              ],
             ],
           ]),
         ),
       ),
     );
+  }
+
+  Widget _connectionView(RevTokens t, VehicleRepository repo, HandshakeAttemptSnapshot? snapshot) {
+    if (snapshot == null) return _loading();
+    final state = repo.state;
+    final active = state == ConnState.connecting ||
+        state == ConnState.reconnecting ||
+        state == ConnState.waitingForCar;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(
+          child: Text(
+            repo.status,
+            key: const ValueKey('connect-status'),
+            style: TextStyle(color: t.text, fontWeight: FontWeight.w600, fontSize: 15),
+          ),
+        ),
+        Text('Attempt ${snapshot.attemptId}${snapshot.isReconnect ? ' · reconnect' : ''}',
+            style: TextStyle(color: t.muted, fontSize: 12)),
+      ]),
+      const SizedBox(height: 10),
+      ConnectionStagesChecklist(snapshot: snapshot),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (active)
+          OutlinedButton.icon(
+            key: const ValueKey('connect-cancel'),
+            onPressed: _cancel,
+            icon: const Icon(Icons.close_rounded, size: 18),
+            label: const Text('Cancel'),
+          ),
+        if (state == ConnState.failed || state == ConnState.waitingForCar)
+          FilledButton.icon(
+            key: const ValueKey('connect-retry'),
+            onPressed: repo.retry,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Retry'),
+          ),
+        OutlinedButton.icon(
+          key: const ValueKey('connect-copy-diagnostics'),
+          onPressed: () => _copyDiagnostics(snapshot),
+          icon: const Icon(Icons.copy_rounded, size: 18),
+          label: const Text('Copy diagnostics'),
+        ),
+        if (state == ConnState.connected)
+          FilledButton.icon(
+            key: const ValueKey('connect-done'),
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Done'),
+          ),
+        if (state == ConnState.idle || state == ConnState.failed)
+          TextButton(
+            key: const ValueKey('connect-back'),
+            onPressed: () => setState(() => _showConnection = false),
+            child: const Text('Back'),
+          ),
+      ]),
+    ]);
   }
 
   Widget _hint(RevTokens t, String text) => Padding(
@@ -550,7 +680,7 @@ class _ConnectSheetState extends State<ConnectSheet> {
           w != null && !w.connected
               ? "This phone is not on Wi-Fi. Join the adapter's network (often \"WiFi_OBDII\") in Android settings, then come back."
               : "Join the adapter's Wi-Fi network first (often \"WiFi_OBDII\"). Most use 192.168.0.10 port 35000; "
-                  'Find tries the usual addresses for you.'),
+                  'Find tries the usual addresses for you. For the desktop Vehicle Simulator, use 127.0.0.1 and the port from Simulator → Network Server (labelled SIMULATED).'),
       if (w != null && w.connected && !w.internet)
         _hint(t, 'On a Wi-Fi with no internet (normal for an adapter). Revline routes the adapter over it while connected.'),
       Row(children: [

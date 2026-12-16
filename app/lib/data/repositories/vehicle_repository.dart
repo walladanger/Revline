@@ -20,7 +20,8 @@ enum ConnState { idle, connecting, waitingForCar, connected, reconnecting, faile
 
 /// How to (re)create a transport; kept so we can reconnect after a drop.
 class TransportSpec {
-  TransportSpec(this.label, this.create, {this.forceProtocol, this.isDongle = false, this.onAdapterReady});
+  TransportSpec(this.label, this.create,
+      {this.forceProtocol, this.isDongle = false, this.onAdapterReady, this.isSimulated});
   final String label;
   final ObdTransport Function() create;
   final ObdProtocol? forceProtocol;
@@ -28,6 +29,10 @@ class TransportSpec {
   /// True for the native binary-framed dongle, which needs a [DongleClient]
   /// instead of an ELM327 [ObdClient].
   final bool isDongle;
+
+  /// Explicit simulated/demo marker; when null it is inferred from the
+  /// transport kind/name and label.
+  final bool? isSimulated;
 
   /// Persist preferences only after the adapter has answered its handshake.
   final Future<void> Function(bool Function() isCurrent)? onAdapterReady;
@@ -87,6 +92,14 @@ class VehicleRepository extends ChangeNotifier {
   TransportSpec? _spec;
   AdapterInfo? info;
   int _gen = 0;
+  int _attemptSeq = 0;
+  int _attemptId = 0;
+  HandshakeAttemptTracker? _handshake;
+
+  /// Live redacted eight-stage handshake snapshot for the current/last attempt.
+  HandshakeAttemptSnapshot? get handshake => _handshake?.snapshot;
+  HandshakeAttemptSnapshot? get handshakeSnapshot => _handshake?.snapshot;
+  int get handshakeAttemptId => _attemptId;
 
   /// Successful automatic reconnections this session.
   int reconnects = 0;
@@ -637,9 +650,92 @@ class VehicleRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _guessSimulated(TransportSpec spec, [ObdTransport? transport]) {
+    if (spec.isSimulated == true) return true;
+    if (spec.isSimulated == false) return false;
+    if (transport?.kind == TransportKind.demo) return true;
+    final text = '${spec.label} ${transport?.name ?? ''}'.toLowerCase();
+    return RegExp(r'(^|[^a-z])(demo|sim|simulated?|simulator)([^a-z]|$)').hasMatch(text);
+  }
+
+  /// A remote simulator (for example the desktop LAN TCP endpoint joined from
+  /// Android) identifies itself from the synthetic ELM firmware/description.
+  bool _adapterLooksSimulated(AdapterInfo info) {
+    final text = '${info.version} ${info.description}'.toLowerCase();
+    return text.contains('simulator') || text.contains('synthetic');
+  }
+
+  void _applyStage(int gen, HandshakeStageEvent event) {
+    if (gen != _gen || event.attemptId != _attemptId) return;
+    final tracker = _handshake;
+    if (tracker == null || !tracker.apply(event)) return;
+    notifyListeners();
+  }
+
+  void _emitLocal(
+    int gen,
+    HandshakeStageId stage,
+    HandshakeStageStatus? status, {
+    String? summary,
+    String? error,
+    String? recovery,
+    HandshakeEvidenceDirection? direction,
+    String? evidence,
+    Iterable<String> unsupportedOptional = const [],
+    String? attemptedProtocol,
+    String? confirmedProtocol,
+  }) {
+    _applyStage(
+      gen,
+      HandshakeStageEvent(
+        attemptId: _attemptId,
+        stage: stage,
+        status: status,
+        summary: summary,
+        error: error,
+        recovery: recovery,
+        evidence: direction != null && evidence != null
+            ? HandshakeEvidenceLine(direction, evidence)
+            : null,
+        unsupportedOptional: unsupportedOptional,
+        attemptedProtocol: attemptedProtocol,
+        confirmedProtocol: confirmedProtocol,
+      ),
+    );
+  }
+
+  /// Records an adapter-selection failure (for example a missing remembered
+  /// adapter/port) as stage 1 of a fenced attempt.
+  void recordDiscoveryFailure(String reason) {
+    if (_client != null || _dongleClient != null || _pendingTransport != null) {
+      error = reason;
+      notifyListeners();
+      return;
+    }
+    final gen = ++_gen;
+    _attemptId = ++_attemptSeq;
+    _handshake = HandshakeAttemptTracker(attemptId: _attemptId, isSimulated: false);
+    _emitLocal(
+      gen,
+      HandshakeStageId.discoverAdapter,
+      HandshakeStageStatus.failed,
+      summary: 'Adapter or port was not found.',
+      error: reason,
+      recovery: 'Connect or pair the adapter, or pick it again in the adapter list, then retry.',
+    );
+    state = ConnState.failed;
+    error = reason;
+    status = 'Connection failed';
+    _event('adapter discovery failed: $reason');
+    notifyListeners();
+  }
+
   /// Progress text from a transport while it connects (e.g. the baud probe).
   void reportProgress(String text) {
     if (state != ConnState.connecting && state != ConnState.reconnecting) return;
+    if (_handshake != null) {
+      _emitLocal(_gen, HandshakeStageId.establishTransport, HandshakeStageStatus.running, summary: text);
+    }
     _step(text);
   }
 
@@ -678,9 +774,58 @@ class VehicleRepository extends ChangeNotifier {
     await _open(isReconnect: false);
   }
 
+  String _transportRecovery(TransportKind? kind) => switch (kind) {
+        TransportKind.ble || TransportKind.bluetoothClassic =>
+          'Keep the adapter powered and in range; check Bluetooth pairing/permissions, then retry.',
+        TransportKind.wifi => 'Check you are joined to the adapter Wi-Fi network and the address/port, then retry.',
+        TransportKind.usb => 'Check the USB cable/adapter is plugged in and permitted, then retry.',
+        TransportKind.demo => 'Restart the demo connection.',
+        null => 'Check the adapter connection and retry.',
+      };
+
+  bool _markVehicleReady(int gen) {
+    final snap = _handshake?.snapshot;
+    final ecu = snap?.stage(HandshakeStageId.validateEcuResponse).status;
+    final caps = snap?.stage(HandshakeStageId.identifyVehicleCapabilities).status;
+    if (ecu != HandshakeStageStatus.passed || caps != HandshakeStageStatus.passed) {
+      _emitLocal(
+        gen,
+        HandshakeStageId.vehicleReady,
+        HandshakeStageStatus.failed,
+        summary: 'Vehicle is not ready for diagnostics.',
+        error: 'Requires a validated ECU response (${ecu?.name ?? 'pending'}) and capability discovery (${caps?.name ?? 'pending'}).',
+        recovery: 'Turn the ignition on, check the adapter is fully seated, then retry.',
+      );
+      return false;
+    }
+    _emitLocal(
+      gen,
+      HandshakeStageId.vehicleReady,
+      HandshakeStageStatus.running,
+      summary: 'Validated ECU response and capabilities; preparing diagnostics…',
+      confirmedProtocol: snap?.confirmedProtocol,
+    );
+    _emitLocal(
+      gen,
+      HandshakeStageId.vehicleReady,
+      HandshakeStageStatus.passed,
+      summary: 'Vehicle connected — diagnostics ready${snap?.isSimulated == true ? ' (SIMULATED / DEMO)' : ''}.',
+      confirmedProtocol: snap?.confirmedProtocol,
+      direction: HandshakeEvidenceDirection.info,
+      evidence: snap?.confirmedProtocol == null ? 'Validated ECU response + capability discovery' : 'Confirmed protocol: ${snap!.confirmedProtocol}',
+    );
+    return true;
+  }
+
   Future<void> _open({required bool isReconnect}) async {
     final spec = _spec!;
     final gen = ++_gen;
+    _attemptId = ++_attemptSeq;
+    _handshake = HandshakeAttemptTracker(
+      attemptId: _attemptId,
+      isSimulated: _guessSimulated(spec),
+      isReconnect: isReconnect,
+    );
     state = isReconnect ? ConnState.reconnecting : ConnState.connecting;
     _connSw
       ..reset()
@@ -690,11 +835,47 @@ class VehicleRepository extends ChangeNotifier {
     await _trafficSub?.cancel();
     await _retiringConnections;
     if (gen != _gen) return;
+    if (isReconnect) {
+      _emitLocal(gen, HandshakeStageId.discoverAdapter, HandshakeStageStatus.passed,
+          summary: 'Revalidating adapter selection: ${spec.label}${_handshake!.isSimulated ? ' (SIMULATED / DEMO)' : ''}');
+    } else {
+      _emitLocal(gen, HandshakeStageId.discoverAdapter, HandshakeStageStatus.running,
+          summary: 'Selecting diagnostic adapter: ${spec.label}…');
+    }
+    if (gen != _gen) return;
     if (spec.isDongle) {
       await _openDongle(spec, gen, isReconnect);
       return;
     }
-    final client = ObdClient(spec.create());
+    final ObdTransport transport;
+    try {
+      transport = spec.create();
+    } catch (e) {
+      _emitLocal(
+        gen,
+        HandshakeStageId.discoverAdapter,
+        HandshakeStageStatus.failed,
+        summary: 'Adapter or port could not be selected.',
+        error: '$e',
+        recovery: 'Check the adapter is paired/plugged in, pick it again from the list, then retry.',
+      );
+      state = ConnState.failed;
+      error = _friendly(e);
+      status = 'Connection failed';
+      _event('adapter discovery failed: ${_friendly(e)}');
+      notifyListeners();
+      return;
+    }
+    _handshake!.markSimulated(_guessSimulated(spec, transport));
+    _emitLocal(
+      gen,
+      HandshakeStageId.discoverAdapter,
+      HandshakeStageStatus.passed,
+      summary: 'Adapter selected: ${spec.label} (${transport.kind.label})${_handshake!.isSimulated ? ' — SIMULATED / DEMO' : ''}',
+      direction: HandshakeEvidenceDirection.info,
+      evidence: 'Selected ${spec.label} via ${transport.kind.label}',
+    );
+    final client = ObdClient(transport);
     _pendingTransport = client.transport;
     final finished = Completer<void>();
     _pendingFinished = finished.future;
@@ -710,17 +891,53 @@ class VehicleRepository extends ChangeNotifier {
     Future<void> cleanup() async {
       if (cleanedUp) return;
       cleanedUp = true;
-      await _closeConnection(trafficSub.cancel);
+      // Do not block radio cleanup on stream cancellation; the generation
+      // fence already drops any late traffic event from this attempt.
+      unawaited(trafficSub.cancel().then((_) {}, onError: (Object _) {}));
       await _closeConnection(client.disconnect);
       if (identical(_trafficSub, trafficSub)) _trafficSub = null;
     }
     try {
-      await client.transport.connect();
+      _emitLocal(
+        gen,
+        HandshakeStageId.establishTransport,
+        HandshakeStageStatus.running,
+        summary: 'Establishing ${transport.kind.label} transport (${transport.name})${_handshake!.isSimulated ? ' — SIMULATED / DEMO' : ''}…',
+      );
+      try {
+        await client.transport.connect();
+      } catch (e) {
+        _emitLocal(
+          gen,
+          HandshakeStageId.establishTransport,
+          HandshakeStageStatus.failed,
+          summary: '${transport.kind.label} transport connection failed.',
+          error: _friendly(e),
+          recovery: _transportRecovery(transport.kind),
+        );
+        rethrow;
+      }
       if (gen != _gen) return;
+      _emitLocal(
+        gen,
+        HandshakeStageId.establishTransport,
+        HandshakeStageStatus.passed,
+        summary: '${transport.kind.label} transport connected (${transport.name})${_handshake!.isSimulated ? ' — SIMULATED / DEMO' : ''}.',
+        direction: HandshakeEvidenceDirection.info,
+        evidence: 'Connected ${transport.kind.name} transport ${transport.name}',
+      );
       _step('Initialising adapter…');
       if (gen != _gen) return;
-      final adapterInfo = await client.session.initialize(forceProtocol: spec.forceProtocol);
+      final adapterInfo = await client.session.initialize(
+        forceProtocol: spec.forceProtocol,
+        onStage: (event) => _applyStage(gen, event),
+        attemptId: _attemptId,
+      );
       if (gen != _gen) return;
+      if (_adapterLooksSimulated(adapterInfo) && _handshake != null && !_handshake!.isSimulated) {
+        _handshake!.markSimulated(true);
+        notifyListeners();
+      }
       await _rememberAdapter(spec, gen);
       if (gen != _gen) return;
       info = adapterInfo;
@@ -732,6 +949,12 @@ class VehicleRepository extends ChangeNotifier {
         _lastKind = client.transport.kind;
         voltage = info?.voltage;
         state = ConnState.waitingForCar;
+        if (terminalBus) {
+          _emitLocal(gen, HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.skipped,
+              summary: 'Terminal-only secondary-bus profile: capability discovery is disabled.');
+          _emitLocal(gen, HandshakeStageId.vehicleReady, HandshakeStageStatus.skipped,
+              summary: 'Terminal-only profile never claims a vehicle-ready OBD-II connection.');
+        }
         status = terminalBus
             ? '${adapterInfo.protocolText} · Terminal ready'
             : 'Adapter connected · turn the ignition on';
@@ -745,11 +968,45 @@ class VehicleRepository extends ChangeNotifier {
       }
       _step('Finding supported sensors…');
       if (gen != _gen) return;
-      client.supportedPids = await client.discoverSupportedPids();
+      _emitLocal(
+        gen,
+        HandshakeStageId.identifyVehicleCapabilities,
+        HandshakeStageStatus.running,
+        summary: 'Reading supported PIDs and vehicle identity (read-only)…',
+      );
+      try {
+        client.supportedPids = await client.discoverSupportedPids();
+      } catch (e) {
+        _emitLocal(
+          gen,
+          HandshakeStageId.identifyVehicleCapabilities,
+          HandshakeStageStatus.failed,
+          summary: 'Capability discovery failed.',
+          error: _friendly(e),
+          recovery: 'Check the ECU answers Mode 01, keep the ignition on, and retry.',
+        );
+        rethrow;
+      }
       if (gen != _gen) return;
+      _emitLocal(
+        gen,
+        HandshakeStageId.identifyVehicleCapabilities,
+        HandshakeStageStatus.passed,
+        summary: '${client.supportedPids.length} supported PIDs discovered (read-only; VIN optional).',
+        direction: HandshakeEvidenceDirection.info,
+        evidence: 'Read-only capability probes: 0100/0120/0140/0160/0180/01A0/01C0 + optional 0902/090A/0904/0101',
+      );
       _client = client;
       adopted = true;
       _pendingTransport = null;
+      _lastKind = client.transport.kind;
+      if (!_markVehicleReady(gen)) {
+        state = ConnState.failed;
+        error = 'Vehicle validation incomplete.';
+        status = 'Connection failed';
+        notifyListeners();
+        return;
+      }
       _carUp(client, gen, readIdentity: !isReconnect);
       _countReconnect(isReconnect);
       notifyListeners();
@@ -774,6 +1031,14 @@ class VehicleRepository extends ChangeNotifier {
       if (identical(_pendingFinished, finished.future)) _pendingFinished = null;
       finished.complete();
     }
+  }
+
+  /// Retry a failed or adapter-only connection with a fresh attempt id.
+  Future<void> retry() async {
+    final spec = _spec;
+    if (spec == null) return;
+    if (state != ConnState.failed && state != ConnState.waitingForCar) return;
+    await connect(spec);
   }
 
   Future<void> _closeConnection(Future<void> Function() close) async {
@@ -813,7 +1078,7 @@ class VehicleRepository extends ChangeNotifier {
     _event('connected: ${info?.protocolText ?? ''}');
     _conn.info('connected to $adapterName (${transportKind?.name ?? '?'}) in $_connSecs s, $status, '
         '${client.supportedPids.length} sensors${info?.version == null ? '' : ', ${info!.version}'}');
-    if (readIdentity) unawaited(_readIdentity());
+    if (readIdentity) unawaited(_readIdentity(handshakeGen: gen, handshakeAttempt: _attemptId));
     unawaited(_loop(gen));
   }
 
@@ -826,7 +1091,10 @@ class VehicleRepository extends ChangeNotifier {
       _cycleRunning = true;
       var ok = false;
       try {
-        ok = await client.waitForCar();
+        ok = await client.waitForCar(
+          onStage: (event) => _applyStage(gen, event),
+          attemptId: _attemptId,
+        );
         if (!ok) voltage = await client.session.readVoltage() ?? voltage;
       } on ElmException catch (_) {
         if (client.session.consecutiveTimeouts >= 3) {
@@ -840,6 +1108,18 @@ class VehicleRepository extends ChangeNotifier {
       }
       if (gen != _gen || state != ConnState.waitingForCar) return;
       if (ok) {
+        _emitLocal(
+          gen,
+          HandshakeStageId.identifyVehicleCapabilities,
+          HandshakeStageStatus.passed,
+          summary: '${client.supportedPids.length} supported PIDs discovered after vehicle wake-up (read-only).',
+          direction: HandshakeEvidenceDirection.info,
+          evidence: 'Vehicle answered Mode 01 PID 00; capability discovery completed',
+        );
+        if (!_markVehicleReady(gen)) {
+          notifyListeners();
+          return;
+        }
         _conn.info('car answering');
         _logEvent('car answering');
         _carUp(client, gen, readIdentity: true);
@@ -849,8 +1129,47 @@ class VehicleRepository extends ChangeNotifier {
     }
   }
 
+  void _dongleCarUp(DongleClient client, int gen, {required bool readIdentity}) {
+    _dongleClient = client;
+    _lastKind = client.transport.kind;
+    state = ConnState.connected;
+    status = 'Connected (native dongle)';
+    _event('connected (native dongle)');
+    _conn.info('native adapter connected in $_connSecs s, '
+        '${client.supportedPids.length} sensors');
+    if (readIdentity) unawaited(_readIdentity(handshakeGen: gen, handshakeAttempt: _attemptId));
+    unawaited(_loop(gen));
+  }
+
   Future<void> _openDongle(TransportSpec spec, int gen, bool isReconnect) async {
-    final client = DongleClient(spec.create());
+    final DongleClient client;
+    try {
+      client = DongleClient(spec.create());
+    } catch (e) {
+      _emitLocal(
+        gen,
+        HandshakeStageId.discoverAdapter,
+        HandshakeStageStatus.failed,
+        summary: 'Native dongle or port could not be selected.',
+        error: '$e',
+        recovery: 'Check the dongle is paired/plugged in, pick it again, then retry.',
+      );
+      state = ConnState.failed;
+      error = _friendly(e);
+      status = 'Connection failed';
+      _event('adapter discovery failed: ${_friendly(e)}');
+      notifyListeners();
+      return;
+    }
+    _handshake!.markSimulated(_guessSimulated(spec, client.transport));
+    _emitLocal(
+      gen,
+      HandshakeStageId.discoverAdapter,
+      HandshakeStageStatus.passed,
+      summary: 'Adapter selected: ${spec.label} (${client.transport.kind.label})${_handshake!.isSimulated ? ' — SIMULATED / DEMO' : ''}',
+      direction: HandshakeEvidenceDirection.info,
+      evidence: 'Selected native dongle ${spec.label} via ${client.transport.kind.label}',
+    );
     _pendingTransport = client.transport;
     final finished = Completer<void>();
     _pendingFinished = finished.future;
@@ -862,17 +1181,23 @@ class VehicleRepository extends ChangeNotifier {
       await _closeConnection(client.disconnect);
     }
     try {
-      await client.connect();
+      await client.connect(
+        protocol: DongleProtocol.isoTpObd2,
+        onStage: (event) => _applyStage(gen, event),
+        attemptId: _attemptId,
+      );
       if (gen != _gen) return;
       await _rememberAdapter(spec, gen);
       if (gen != _gen) return;
       _step('Finding supported sensors…');
       if (gen != _gen) return;
-      // Sensor discovery needs the ignition on and a car that answers generic
-      // OBD-II. The dongle already ACKed SetProtocol, which proves it is alive,
-      // so a failure here must not be reported as a failed connection.
+      // Sensor discovery needs a valid Mode 01 PID 00 answer. A failure here
+      // must not turn the dongle's protocol ACK into a failed connection.
       try {
-        client.supportedPids = await client.discoverSupportedPids();
+        client.supportedPids = await client.discoverSupportedPids(
+          onStage: (event) => _applyStage(gen, event),
+          attemptId: _attemptId,
+        );
       } catch (_) {
         client.supportedPids = {};
       }
@@ -881,10 +1206,42 @@ class VehicleRepository extends ChangeNotifier {
       adopted = true;
       _pendingTransport = null;
       _lastKind = client.transport.kind;
-      state = client.carConnected ? ConnState.connected : ConnState.waitingForCar;
-      status = client.carConnected ? 'Connected (native dongle)' : 'Adapter connected · turn the ignition on';
-      _event(client.carConnected ? 'connected (native dongle)' : 'native adapter up, car not answering');
-      _conn.info('native adapter ready in $_connSecs s, car: ${client.carConnected ? 'answering' : 'silent'}, '
+      if (client.carConnected) {
+        _emitLocal(
+          gen,
+          HandshakeStageId.identifyVehicleCapabilities,
+          HandshakeStageStatus.running,
+          summary: 'Reading supported PIDs and vehicle identity (read-only)…',
+        );
+        _emitLocal(
+          gen,
+          HandshakeStageId.identifyVehicleCapabilities,
+          HandshakeStageStatus.passed,
+          summary: '${client.supportedPids.length} supported PIDs discovered (read-only; VIN optional).',
+          direction: HandshakeEvidenceDirection.info,
+          evidence: 'Read-only capability probes over native dongle; 0902/090A/0904/0101 optional',
+        );
+        final ready = _markVehicleReady(gen);
+        if (ready) _dongleCarUp(client, gen, readIdentity: !isReconnect);
+        if (isReconnect) {
+          reconnects++;
+          droppedAt = null;
+          reconnectAttempt = 0;
+        }
+        notifyListeners();
+        client.transport.done.then((_) => _onDropped(gen));
+        if (!ready) {
+          state = ConnState.failed;
+          error = 'Vehicle validation incomplete.';
+          status = 'Connection failed';
+          notifyListeners();
+        }
+        return;
+      }
+      state = ConnState.waitingForCar;
+      status = 'Adapter connected · turn the ignition on';
+      _event('native adapter up, car not answering');
+      _conn.info('native adapter ready in $_connSecs s, car: silent, '
           '${client.supportedPids.length} sensors');
       if (isReconnect) {
         reconnects++;
@@ -893,12 +1250,7 @@ class VehicleRepository extends ChangeNotifier {
       }
       notifyListeners();
       client.transport.done.then((_) => _onDropped(gen));
-      if (client.carConnected) {
-        if (!isReconnect) unawaited(_readIdentity());
-        unawaited(_loop(gen));
-      } else {
-        unawaited(_waitForDongleCar(gen, client));
-      }
+      unawaited(_waitForDongleCar(gen, client));
     } catch (e, st) {
       await cleanup();
       if (gen != _gen) return;
@@ -928,7 +1280,10 @@ class VehicleRepository extends ChangeNotifier {
       if (_hold) continue;
       _cycleRunning = true;
       try {
-        client.supportedPids = await client.discoverSupportedPids();
+        client.supportedPids = await client.discoverSupportedPids(
+          onStage: (event) => _applyStage(gen, event),
+          attemptId: _attemptId,
+        );
       } on DongleException catch (e) {
         _conn.fine('waiting for native vehicle: $e');
       } finally {
@@ -941,11 +1296,24 @@ class VehicleRepository extends ChangeNotifier {
         return;
       }
       if (client.carConnected) {
-        state = ConnState.connected;
-        status = 'Connected (native dongle)';
-        _logEvent('car answering (native dongle)');
-        unawaited(_readIdentity());
-        unawaited(_loop(gen));
+        _emitLocal(
+          gen,
+          HandshakeStageId.identifyVehicleCapabilities,
+          HandshakeStageStatus.running,
+          summary: 'Reading supported PIDs and vehicle identity (read-only)…',
+        );
+        _emitLocal(
+          gen,
+          HandshakeStageId.identifyVehicleCapabilities,
+          HandshakeStageStatus.passed,
+          summary: '${client.supportedPids.length} supported PIDs discovered after vehicle wake-up (read-only).',
+          direction: HandshakeEvidenceDirection.info,
+          evidence: 'Vehicle answered Mode 01 PID 00; capability discovery completed',
+        );
+        if (_markVehicleReady(gen)) {
+          _logEvent('car answering (native dongle)');
+          _dongleCarUp(client, gen, readIdentity: true);
+        }
         notifyListeners();
         return;
       }
@@ -1040,7 +1408,11 @@ class VehicleRepository extends ChangeNotifier {
     _client = null;
     _dongleClient = null;
     Future<void> close() async {
-      if (trafficSub != null) await _closeConnection(trafficSub.cancel);
+      if (trafficSub != null) {
+        // Never block closing the radio on stream cancellation; late traffic
+        // is ignored by the generation fence above.
+        unawaited(trafficSub.cancel().then((_) {}, onError: (Object _) {}));
+      }
       if (pending != null) await _closeConnection(pending.disconnect);
       if (c != null) await _closeConnection(c.disconnect);
       if (d != null) await _closeConnection(d.disconnect);
@@ -1237,7 +1609,7 @@ class VehicleRepository extends ChangeNotifier {
     _conn.info('stopped polling after $cycle cycles');
   }
 
-  Future<void> _readIdentity() async {
+  Future<void> _readIdentity({int? handshakeGen, int? handshakeAttempt}) async {
     if (terminalBus) return;
     try {
       if (_dongleClient != null) {
@@ -1263,6 +1635,25 @@ class VehicleRepository extends ChangeNotifier {
     _codesLog.info('identity: VIN ${v ?? '-'}, ECU ${ecuName ?? '-'}, calibration ${calId ?? '-'}'
         '${monitors == null ? '' : ', MIL ${monitors!.milOn ? 'on' : 'off'}'}');
     identityRead = true;
+    final gen = handshakeGen ?? _gen;
+    final attempt = handshakeAttempt ?? _attemptId;
+    if (gen == _gen && attempt == _attemptId) {
+      final unsupported = <String>[
+        if ((vin ?? '').trim().isEmpty) 'VIN (0902 optional)',
+        if ((ecuName ?? '').trim().isEmpty) 'ECU name (090A optional)',
+        if ((calId ?? '').trim().isEmpty) 'Calibration ID (0904 optional)',
+        if (monitors == null) 'Monitor status (0101 optional)',
+      ];
+      _emitLocal(
+        gen,
+        HandshakeStageId.identifyVehicleCapabilities,
+        HandshakeStageStatus.passed,
+        summary: 'Read-only identity probes finished${v == null || v.isEmpty ? '; VIN unavailable (optional)' : '; VIN read (redacted in diagnostics)'}.',
+        direction: HandshakeEvidenceDirection.info,
+        evidence: 'Read-only probes: 0902 VIN ${v == null || v.isEmpty ? 'unavailable' : '<redacted>'}, 090A ECU name, 0904 calibration ID, 0101 monitor status',
+        unsupportedOptional: unsupported,
+      );
+    }
     _snapIdentity();
     if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
     notifyListeners();
