@@ -474,6 +474,46 @@ class VehicleRepository extends ChangeNotifier {
     return _dongleExclusive(c, (d) => d.clearVagDtcs(tx: tx, rx: rx));
   }
 
+  // ── pack live values (manufacturer `22` DIDs from an installed pack) ──
+  /// Last reading per pack row, keyed by [packLiveKey]. Kept until the next connect.
+  final packLive = <String, BrandLiveReading>{};
+
+  /// When each group was last read.
+  final packLiveAt = <String, DateTime>{};
+
+  /// The group being read now (one at a time; live polling pauses meanwhile).
+  String? packLiveGroup;
+  String? packLiveError;
+
+  /// Read one group of pack rows with the adapter to itself. Read-only: only
+  /// `22` and, for rows that ask for it, `10 03` … `10 01` (see `readBrandLive`).
+  Future<void> readPackLive(String group, List<BrandLivePid> rows) async {
+    if (packLiveGroup != null || !isConnected || rows.isEmpty) return;
+    if (isDongle) {
+      packLiveError = 'Pack values need an ELM327-type adapter.';
+      notifyListeners();
+      return;
+    }
+    packLiveGroup = group;
+    packLiveError = null;
+    notifyListeners();
+    _event('pack live read: $group (${rows.length})');
+    try {
+      final out = await exclusive((c) => readBrandLive(c.session, rows));
+      for (final r in out) {
+        packLive[packLiveKey(r.pid)] = r;
+      }
+      packLiveAt[group] = DateTime.now();
+      _mods.info('pack live $group: ${out.where((r) => r.ok).length}/${out.length} read');
+    } catch (e) {
+      packLiveError = e is StateError ? e.message : 'Read failed: $e';
+      _mods.warning('pack live $group failed: $e');
+    } finally {
+      packLiveGroup = null;
+      notifyListeners();
+    }
+  }
+
   // ── exclusive access (adapter self-test, module scans, VAG work) ──
   /// Callers holding the poll loop; it waits while any is active, so two
   /// overlapping holders cannot release each other's pause.
@@ -600,6 +640,9 @@ class VehicleRepository extends ChangeNotifier {
     _reopenKLine = null;
     moduleScan = null;
     moduleScanAt = null;
+    packLive.clear();
+    packLiveAt.clear();
+    packLiveError = null;
     identityRead = false;
     // The adapter may be a different one too: its protocol and firmware
     // mustn't show against the new one if this connect fails.
@@ -1659,4 +1702,5 @@ class VehicleRepository extends ChangeNotifier {
   }
 }
 
-
+/// Stable key of a pack live row: its id, else module + DID + name.
+String packLiveKey(BrandLivePid p) => p.id ?? '${p.tx ?? 0}:${p.did}:${p.name}';

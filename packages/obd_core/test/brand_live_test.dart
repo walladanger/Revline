@@ -113,6 +113,31 @@ void main() {
       expect(oil.appliesTo(2014), isTrue);
       expect(oil.appliesTo(2017), isFalse);
       expect(oil.appliesTo(null), isTrue, reason: 'unknown year: keep the row');
+      expect(oil.appliesTo(2014, vin: 'WAUZZZ8T0EA000000'), isTrue, reason: 'no wmi: every car');
+
+      final tagged = BrandLivePid.parse({'did': '11BE', 'name': 'x', 'wmi': ['WAU', 'TRU']})!;
+      expect(tagged.appliesTo(2014, vin: 'WAUZZZ8T0EA000000'), isTrue);
+      expect(tagged.appliesTo(2014, vin: 'wvwzzz3cze0000000'), isFalse, reason: 'CC VIN, A5-only row');
+      expect(tagged.appliesTo(2014), isTrue, reason: 'unknown VIN: keep the row');
+      expect(BrandLivePid.parse(tagged.toJson())!.wmi, ['WAU', 'TRU']);
+
+      final a5 = BrandLivePid.parse({'did': '11BE', 'name': 'x', 'models': ['8T', '8F']})!;
+      expect(a5.appliesTo(2014, vin: 'WAUZZZ8T0EA000000'), isTrue);
+      expect(a5.appliesTo(2014, vin: 'WAUZZZ8K0EA000000'), isFalse, reason: 'A4 VIN, A5-only row');
+      expect(BrandLivePid.parse(a5.toJson())!.models, ['8T', '8F']);
+
+      final fallback = BrandLivePid.parse({'did': '1', 'name': 'f', 'wmi': ['WAU'], 'notModels': ['8T']})!;
+      expect(fallback.appliesTo(2014, vin: 'WAUZZZ8T0EA000000'), isFalse, reason: 'the A5 has its own rows');
+      expect(fallback.appliesTo(2014, vin: 'WAUZZZ8K0EA000000'), isTrue, reason: 'a model with no rows of its own');
+      expect(fallback.appliesTo(2014, vin: 'WVWZZZ3CZEE000000'), isFalse, reason: 'Audi fallback, VW car');
+      expect(BrandLivePid.parse(fallback.toJson())!.notModels, ['8T']);
+
+      // OBDb {from: 2016, to: 2009}: outside the 2010–2015 gap.
+      final gap = BrandLivePid.parse({'did': '1', 'name': 'g', 'years': [2016, 2009], 'yearGap': true})!;
+      expect([2008, 2009, 2012, 2016, 2020].map(gap.appliesTo), [true, true, false, true, true]);
+      final listed = BrandLivePid.parse({'did': '1', 'name': 'l', 'yearList': [2014]})!;
+      expect([2013, 2014].map(listed.appliesTo), [false, true]);
+      expect(BrandLivePid.parse(gap.toJson())!.appliesTo(2012), isFalse);
       expect(live.last.rx, 0x7B0);
       expect(live.last.session, isNull);
 

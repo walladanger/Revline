@@ -61,6 +61,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
 - [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
 - [ ] PROD-040.35 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
+- [ ] PROD-040.35.1 — App: Live → Pack tab shows values from an installed pack (per-group Read, NRC texts); converter writes installable `.pack` with `--wmi` — REVIEW (Claude)
 - [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
@@ -424,7 +425,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Implementation:
   - [x] Tests written first (`brand_live_test.dart`); failed to compile on `227359f` for the missing API.
   - [x] `BrandLivePid` bit-level decode and new row fields; `readBrandLive`; converter with unit tests.
-  - [ ] App surface for pack live values (live data screen) — not started; proposed follow-up.
+  - [ ] App surface for pack live values — follow-up PROD-040.35.1.
 - Test plan:
   - [x] `dart test` in `packages/obd_core` → 532 passing; `dart analyze` clean (Dart 3.14.3, Linux).
   - [x] `python3 -m unittest discover -s tools -p test_obdb_to_pack.py` → 4 passing.
@@ -439,6 +440,24 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: read-only; a wrong row costs one request and shows an NRC. `10 03` changes the module's session briefly and is always followed by `10 01`. Rollback: revert the branch; packs without the new keys are unaffected.
 - Blockers / open defects: OBDb asks products shipping its data to contact obdb@clutch.engineering before launch — owner decision before any public pack source.
 - Handover: next action — owner review; then the live-data screen for pack values and a real-car check.
+
+### PROD-040.35.1 — App: pack live values (Live → Pack)
+- Parent / requirement / issue: PROD-040.35; owner chose "Show pack values in the app" (2026-12-14, project thread "Survey VW/OBD repos for Revline"); owner's VW CC is 2014.
+- Priority / owner / status / dependencies: P2 / Claude / REVIEW / PROD-040.35.
+- Branch / base SHA / PR: `feat/prod-040.25d-pack-live-ui` / `e9ead1d` (PR 39 head) / draft PR stacked on PR 39.
+- Scope: (a) `VehicleRepository.readPackLive(group, rows)` runs `readBrandLive` inside `exclusive()` (polling paused), keeps readings by `packLiveKey`, reports errors; cleared on connect; refuses the non-ELM dongle path with a message. (b) Live gets a "Pack" tab only when the active pack has live rows for the car's model year (from the VIN); one card per group with Read / Read again, unit, "22 DID · TX", and plain texts for NRC 31/12/11, 22, 33, 7E/7F. (c) `tools/obdb_to_pack.py --wmi` (repeatable) fills `meta.wmi` so the pack matches the car; `.pack` output is gzipped as `PackRepository.installBytes` expects. (d) One pack for several cars (owner request 2026-12-15, "combine the current data packs"; owner chose rows tagged per car): rows may carry `wmi` (VIN prefixes); `BrandLivePid.appliesTo(year, vin:)` drops rows for other cars; the converter takes `PATH=WAU,WUA` repo arguments, keeps rows that decode the same on every car once and tags the rest. (e) Every VW and Audi (owner request 2026-12-16; owner chose "one VAG pack, rows by model code"): rows may carry `models` / `notModels` (VIN characters 7–8) and OBDb's full year rule (`yearGap`, `yearList`); `--models tools/data/vag_models.json` (OBDb repo → model codes, from NHTSA VIN decoder pages and factory type codes) and no `--year` build one pack for all 77 OBDb VW/Audi models and every year, with each make repo as the fallback for models it has no repo for. Non-goals: continuous polling of pack values, logging/graphs, TP2.0/K-line.
+- Licensing: unchanged from PROD-040.35 — no OBDb data in the repo; test packs are synthetic.
+- Expected behavior and measurable acceptance: on the demo car, reading a group returns oil 90.0 °C via the extended-session DID and keeps the connection; nothing happens when disconnected; a converter-shaped gzipped pack installs and matches a WAU VIN; widget shows values and NRC texts.
+- Affected code paths: `app/lib/data/repositories/vehicle_repository.dart`, `app/lib/ui/features/live/live_view.dart`, `app/lib/ui/features/live/pack_live_view.dart` (new), `app/test/pack_live_test.dart` (new), `tools/obdb_to_pack.py`, `tools/test_obdb_to_pack.py`.
+- Test plan:
+  - [x] `flutter analyze` → no issues; `flutter test --exclude-tags shots` → 255 passing (Flutter 3.50.1, Linux).
+  - [x] `dart test` in `packages/obd_core` → 532 passing.
+  - [x] `python3 -m unittest discover -s tools -p test_obdb_to_pack.py` → 9 passing.
+  - [x] All-VW/Audi pack: 12,814 rows, 393 KB gzipped; a 2014 US A5 sees 1,449 rows, a 2014 US CC 997 (not committed).
+  - [x] Combined A5 + CC 2014 pack: 1,067 rows (363 shared, 217 A5-only, 487 CC-only), not committed.
+  - [ ] Real car: A5 2014 and CC 2014 with generated packs — owner hardware run.
+- Risks / rollback: read-only, user-triggered; same `10 03`/`10 01` bracket as PROD-040.35. Rollback: revert the branch; the tab hides when no pack rows apply.
+- Handover: next action — owner review, then install the sample packs and try them on the cars.
 
 ### PROD-040.40 — mDNS discovery for desktop Link pairing
 - Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010 (scope). (PROD-050 integration verification is an acceptance gate, not a dependency — avoids the .40→050→040 cycle.) Full record: `docs/research/prod-010-scope.md` §6.

@@ -59,6 +59,11 @@ class BrandLivePid {
     this.enumTexts = const {},
     this.fromYear,
     this.toYear,
+    this.wmi = const [],
+    this.models = const [],
+    this.notModels = const [],
+    this.yearGap = false,
+    this.yearList = const [],
   }) : _rx = rx;
 
   final int did;
@@ -101,13 +106,49 @@ class BrandLivePid {
   final int? fromYear;
   final int? toYear;
 
+  /// VIN prefixes (WMI, e.g. `WAU`) this row is for; empty means every car the
+  /// pack covers. Lets one pack hold rows for several models.
+  final List<String> wmi;
+
+  /// VIN model codes (characters 7–8, e.g. `8T` for an A5) this row is for;
+  /// empty means every model. Lets one pack cover a whole make.
+  final List<String> models;
+
+  /// VIN model codes this row is NOT for: a make-wide fallback row (OBDb's
+  /// make repo) is hidden on models that have rows of their own.
+  final List<String> notModels;
+
+  /// OBDb's "outside the gap" filter: with [yearGap], the row applies to
+  /// years ≥ [fromYear] or ≤ [toYear] instead of between them.
+  final bool yearGap;
+
+  /// Extra model years the row applies to regardless of the range.
+  final List<int> yearList;
+
   bool get isEnum => enumTexts.isNotEmpty;
 
-  /// Whether this row applies to a car of [modelYear] (unknown year: yes).
-  bool appliesTo(int? modelYear) {
+  /// Whether this row applies to a car of [modelYear] and [vin] (unknown
+  /// year or VIN: yes).
+  bool appliesTo(int? modelYear, {String? vin}) {
+    if (wmi.isNotEmpty && vin != null && vin.length >= 3) {
+      final w = vin.substring(0, 3).toUpperCase();
+      if (!wmi.any((x) => x.toUpperCase() == w)) return false;
+    }
+    if (models.isNotEmpty && vin != null && vin.length >= 8) {
+      final m = vin.substring(6, 8).toUpperCase();
+      if (!models.any((x) => x.toUpperCase() == m)) return false;
+    }
+    if (notModels.isNotEmpty && vin != null && vin.length >= 8) {
+      final m = vin.substring(6, 8).toUpperCase();
+      if (notModels.any((x) => x.toUpperCase() == m)) return false;
+    }
     if (modelYear == null) return true;
-    if (fromYear != null && modelYear < fromYear!) return false;
-    if (toYear != null && modelYear > toYear!) return false;
+    if (yearList.contains(modelYear)) return true;
+    final lo = fromYear, hi = toYear;
+    if (lo == null && hi == null) return yearList.isEmpty;
+    if (yearGap && lo != null && hi != null) return modelYear >= lo || modelYear <= hi;
+    if (lo != null && modelYear < lo) return false;
+    if (hi != null && modelYear > hi) return false;
     return true;
   }
 
@@ -193,6 +234,24 @@ class BrandLivePid {
         },
         fromYear: years is List && years.isNotEmpty ? (years[0] as num?)?.toInt() : null,
         toYear: years is List && years.length > 1 ? (years[1] as num?)?.toInt() : null,
+        wmi: [
+          if (row['wmi'] case final List w)
+            for (final x in w) '$x',
+        ],
+        models: [
+          if (row['models'] case final List m)
+            for (final x in m) '$x',
+        ],
+        notModels: [
+          if (row['notModels'] case final List m)
+            for (final x in m) '$x',
+        ],
+        yearGap: row['yearGap'] == true,
+        yearList: [
+          if (row['yearList'] case final List y)
+            for (final x in y)
+              if (x is num) x.toInt(),
+        ],
       );
     }
     if (row is List && row.length >= 2) {
@@ -233,6 +292,11 @@ class BrandLivePid {
       if (max != null) 'max': max,
       if (enumTexts.isNotEmpty) 'map': {for (final e in enumTexts.entries) '${e.key}': e.value},
       if (fromYear != null || toYear != null) 'years': [fromYear, toYear],
+      if (wmi.isNotEmpty) 'wmi': wmi,
+      if (models.isNotEmpty) 'models': models,
+      if (notModels.isNotEmpty) 'notModels': notModels,
+      if (yearGap) 'yearGap': true,
+      if (yearList.isNotEmpty) 'yearList': yearList,
     };
   }
 }
