@@ -128,8 +128,6 @@ class _CarPanelState extends State<CarPanel> {
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _Actions(car: car),
-                const SizedBox(height: 12),
                 _Tabs(labels: const ['Overview', 'Service', 'Codes', 'Details'], index: tab, onTap: (i) => setState(() => tab = i)),
                 const SizedBox(height: 14),
                 switch (tab) {
@@ -207,14 +205,15 @@ class _Header extends StatelessWidget {
       );
     }
 
-    // Open: the car's photo as a banner, with the name laid over its top
-    // edge. A dark fade keeps the text readable on any photo, and the text
-    // keeps a floor size (15 / 12) so it never gets hard to read.
+    // Open: the car's picture fills a banner that runs from the name down
+    // to the buttons. The name sits over the picture's top edge on a dark
+    // fade; the status chips and Connect stack down the left, the edit and
+    // menu buttons sit bottom right. Text keeps a floor size (15 / 12).
     const shadows = [Shadow(color: Color(0xAA000000), blurRadius: 6)];
     return ClipRRect(
       borderRadius: BorderRadius.vertical(top: Radius.circular(t.radius)),
       child: SizedBox(
-        height: 176,
+        height: 212,
         child: Stack(fit: StackFit.expand, children: [
           CarPhotoView(car: car, fallbackColor: loaded ? t.selection : t.muted),
           const DecoratedBox(
@@ -222,8 +221,8 @@ class _Header extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: [0, 0.45, 1],
-                colors: [Color(0xCC000000), Color(0x33000000), Color(0x00000000)],
+                stops: [0, 0.32, 0.7, 1],
+                colors: [Color(0xCC000000), Color(0x22000000), Color(0x00000000), Color(0x55000000)],
               ),
             ),
           ),
@@ -242,11 +241,12 @@ class _Header extends StatelessWidget {
                 child: info(
                     titleSize: 15.5, subSize: 12, titleColor: Colors.white, subColor: const Color(0xE6FFFFFF), shadows: shadows),
               ),
-              if (pill != null) ...[const SizedBox(width: 8), pill],
               Padding(padding: const EdgeInsets.only(left: 4), child: chevron),
             ]),
           ),
-          Positioned(left: 10, bottom: 6, child: CarPhotoCredit(car: car)),
+          Positioned(left: 12, bottom: 10, child: _StatusChips(car: car)),
+          Positioned(right: 2, bottom: 2, child: _CarTools(car: car)),
+          Positioned(left: 0, right: 0, bottom: 2, child: Center(child: CarPhotoCredit(car: car))),
         ]),
       ),
     );
@@ -340,8 +340,77 @@ class _ServiceLine extends StatelessWidget {
   }
 }
 
-class _Actions extends StatelessWidget {
-  const _Actions({required this.car});
+/// Codes, Loaded and Connect, stacked down the left of the car picture.
+/// Compact and one width, on a dark glass so they read over any picture.
+class _StatusChips extends StatelessWidget {
+  const _StatusChips({required this.car});
+  final GarageCar car;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    final garage = context.watch<GarageRepository>();
+    final v = context.watch<VehicleRepository>();
+    final loaded = garage.loadedId == car.id;
+    final live = garage.connectedId == car.id;
+    final idle = v.state == ConnState.idle || v.state == ConnState.failed;
+    final codes = car.snapshot.dtcs;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (codes != null && codes.isNotEmpty)
+        _Chip(label: '${codes.length} code${codes.length == 1 ? '' : 's'}', icon: Icons.circle, iconSize: 9, color: t.danger),
+      if (!loaded)
+        _Chip(key: ValueKey('car-load-${car.id}'), label: 'Load', icon: Icons.check_circle_outline_rounded, color: t.selection, filled: true, onTap: () => garage.load(car.id))
+      else
+        _Chip(label: live ? 'Connected' : 'Loaded', icon: live ? Icons.circle : Icons.check_rounded, iconSize: live ? 9 : 14, color: live ? t.ok : t.selection),
+      if (loaded && !live && idle)
+        _Chip(label: 'Connect', icon: Icons.power_settings_new_rounded, color: Colors.white, onTap: () => showConnectSheet(context)),
+    ]);
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({super.key, required this.label, required this.icon, required this.color, this.iconSize = 14, this.filled = false, this.onTap});
+  final String label;
+  final IconData icon;
+  final double iconSize;
+  final Color color;
+  final bool filled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.rev;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: filled ? color : Color.alphaBlend(color.withValues(alpha: 0.16), const Color(0xB3101418)),
+        shape: StadiumBorder(side: BorderSide(color: color.withValues(alpha: filled ? 0 : 0.55))),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 92,
+            height: 28,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: iconSize, color: filled ? Colors.black : color),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(t.label(label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: filled ? Colors.black : color, fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Edit and the car's menu, bottom right of the car picture.
+class _CarTools extends StatelessWidget {
+  const _CarTools({required this.car});
   final GarageCar car;
 
   @override
@@ -350,39 +419,18 @@ class _Actions extends StatelessWidget {
     final garage = context.watch<GarageRepository>();
     final v = context.watch<VehicleRepository>();
     final packs = context.read<PackRepository>();
-    final loaded = garage.loadedId == car.id;
     final live = garage.connectedId == car.id;
-    final idle = v.state == ConnState.idle || v.state == ConnState.failed;
-    return Row(children: [
-      if (!loaded)
-        FilledButton.icon(
-          key: ValueKey('car-load-${car.id}'),
-          onPressed: () => garage.load(car.id),
-          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-          label: const Text('Load'),
-        )
-      else
-        Pill(
-          label: live ? 'Connected' : 'Loaded',
-          icon: live ? Icons.circle : Icons.check_rounded,
-          color: live ? t.ok : t.selection,
-        ),
-      const SizedBox(width: 8),
-      if (loaded && !live && idle)
-        OutlinedButton.icon(
-          onPressed: () => showConnectSheet(context),
-          icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-          label: const Text('Connect'),
-        ),
-      const Spacer(),
+    const iconColor = Color(0xE6FFFFFF);
+    const shadow = [Shadow(color: Color(0xAA000000), blurRadius: 6)];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
       IconButton(
         tooltip: 'Edit car',
-        icon: Icon(Icons.edit_outlined, color: t.muted),
+        icon: const Icon(Icons.edit_outlined, color: iconColor, shadows: shadow),
         onPressed: () => showCarEditor(context, car: car),
       ),
       PopupMenuButton<String>(
         tooltip: 'More',
-        icon: Icon(Icons.more_vert_rounded, color: t.muted),
+        icon: const Icon(Icons.more_vert_rounded, color: iconColor, shadows: shadow),
         onSelected: (s) async {
           switch (s) {
             case 'min':

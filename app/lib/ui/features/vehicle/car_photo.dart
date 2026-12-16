@@ -7,9 +7,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
+import '../../../data/cars/car_lookup.dart';
+import '../../../data/cars/car_shape.dart';
 import '../../../data/models/garage_car.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../../core/tokens.dart';
+import 'car_drawing_view.dart';
 
 /// Which car a photo is for: make, model and year, as plain lower-case words.
 class CarPhotoKey {
@@ -118,7 +121,8 @@ class CarPhotoView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = CarPhotoKey.of(car, packModel: context.watch<PackRepository>().modelFor(car.vin));
-    final fallback = _Fallback(color: fallbackColor, demo: car.demo);
+    final spec = key == null ? null : findCarSpec(key.make, key.model, year: key.year);
+    final fallback = spec == null ? _Fallback(color: fallbackColor, demo: car.demo) : _Drawn(spec: spec);
     if (key == null) return fallback;
     return FutureBuilder<CarPhoto?>(
       future: _photosOf(context).photoFor(key),
@@ -128,9 +132,8 @@ class CarPhotoView extends StatelessWidget {
         return Stack(fit: StackFit.expand, children: [
           const _Backdrop(),
           Padding(
-            // Room at the top for the name laid over the photo.
-            padding: const EdgeInsets.fromLTRB(12, 44, 12, 4),
-            child: Image.memory(photo.bytes, fit: BoxFit.contain, alignment: Alignment.bottomCenter, gaplessPlayback: true),
+            padding: _pictureInsets,
+            child: Image.memory(photo.bytes, fit: BoxFit.contain, gaplessPlayback: true),
           ),
         ]);
       },
@@ -156,6 +159,24 @@ class CarPhotoCredit extends StatelessWidget {
       },
     );
   }
+}
+
+/// Level with the name (which overlaps it); clear of the chips on the left
+/// and the buttons bottom right.
+const _pictureInsets = EdgeInsets.fromLTRB(104, 14, 14, 40);
+
+/// The model's line drawing, when there's no photo.
+class _Drawn extends StatelessWidget {
+  const _Drawn({required this.spec});
+  final CarSpec spec;
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        const _Backdrop(),
+        Padding(
+          padding: _pictureInsets,
+          child: CarDrawingView(drawing: drawCar(spec), color: const Color(0xD9E6EDF3)),
+        ),
+      ]);
 }
 
 /// A soft studio-floor glow behind a cut-out car.

@@ -70,7 +70,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-060.6 — Garage car card: car photo banner with the name over it, service line removed — IMPLEMENTING (Claude)
+- [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -444,9 +444,11 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Parent / requirement / issue: PROD-060; owner request 2026-12-16 (annotated screenshot of the Vehicle tab): remove the service line under the car name, add a stock photo of the car with its background removed, shrink the car's name and details a little and lay them over the photo without making them hard to read; photos fetched automatically for most major makes and models.
 - Priority / owner / status / dependencies: P2 / Claude / IMPLEMENTING / none.
 - Branch / base SHA / PR: `feat/prod-060.6-car-photo-banner` / `46d153c` / draft PR (this change).
-- Scope: `car_panel.dart` header — closed card stays a compact row (service line removed); open card shows a 176 px photo banner with the name (15.5) and details (12) over a dark top fade. `car_photo.dart` — `CarPhotoKey` (make/model/year slug), `CarPhotoSource` (pluggable), `CarPhotos` (on-demand fetch, on-disk cache in app support `car_photos/`, a week's negative cache, offline-safe), credit line when the licence asks for one, outline fallback. Non-goals: bundling photos in the app build; the photo source itself (owner choosing; next slice).
-- Acceptance: no service line in the car header; name/details readable over any photo (floor 15/12 pt, shadowed, faded backdrop); a car without a photo shows the outline; nothing added to the app bundle.
-- Test plan: `flutter analyze`; `flutter test --exclude-tags shots`; visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart` (two pre-existing failures there on `46d153c`: the tests tap a "Care" tab that PROD-060.1 removed).
+- Scope: `car_panel.dart` header — closed card stays a compact row (service line removed); the open card is a 212 px picture banner from the name down to the buttons: name (15.5) and details (12) over a dark top fade, codes / Loaded / Connect stacked compact (92 px) down the left, edit and menu bottom right (owner markup 2026-12-16). `car_photo.dart` — `CarPhotoKey`, pluggable `CarPhotoSource`, `CarPhotos` (on-demand fetch, disk cache, a week's negative cache, offline-safe), credit line. `data/cars/` — side-view line drawings: `car_shape.dart` (9 body styles, proportions from each model's length/height/wheelbase, `toSvg()`), `car_catalogue.dart` (~220 rows, major makes), `car_lookup.dart` (make aliases, model word match, year ranges); `tool/car_gallery.dart` renders all of them for review. Order: photo if a source has one → the model's drawing → plain outline. Non-goals: bundling photos.
+- Open (owner decision 2026-12-16): owner wants each model's true likeness; proposed pipeline traces a CC-licensed side photo per model into an SVG line drawing (runs in CI; this cloud workspace can't reach the photo hosts). Shape templates stay as the fallback.
+- Acceptance: no service line in the header; name/details readable over the picture (floor 15/12 pt); chips stacked left; every catalogue row draws without NaN; nothing added to the app bundle beyond the table.
+- Test plan: `flutter analyze`; `flutter test --exclude-tags shots` (new: `car_photo_test.dart`, `car_shape_test.dart`); visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart` (two pre-existing failures there on `46d153c`: the tests tap a "Care" tab that PROD-060.1 removed).
+- Evidence (2026-12-16 UTC, Linux, Flutter 3.50.1): `flutter analyze` — only the known `signal_overview.dart:41` warning; `flutter test --exclude-tags shots` 257 passed, 1 skipped, 1 failed (`can_workspace_test`, fails on main too). Independent review pending.
 - Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
