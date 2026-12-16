@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../../../data/cars/car_lookup.dart';
 import '../../../data/cars/car_shape.dart';
+import '../../../data/cars/traced_drawings.dart';
 import '../../../data/models/garage_car.dart';
 import '../../../data/repositories/pack_repository.dart';
 import '../../core/tokens.dart';
@@ -122,7 +123,7 @@ class CarPhotoView extends StatelessWidget {
   Widget build(BuildContext context) {
     final key = CarPhotoKey.of(car, packModel: context.watch<PackRepository>().modelFor(car.vin));
     final spec = key == null ? null : findCarSpec(key.make, key.model, year: key.year);
-    final fallback = spec == null ? _Fallback(color: fallbackColor, demo: car.demo) : _Drawn(spec: spec);
+    final fallback = spec == null ? _Fallback(color: fallbackColor, demo: car.demo) : _Drawn(spec: spec, carId: car.id);
     if (key == null) return fallback;
     return FutureBuilder<CarPhoto?>(
       future: _photosOf(context).photoFor(key),
@@ -150,12 +151,25 @@ class CarPhotoCredit extends StatelessWidget {
   Widget build(BuildContext context) {
     final key = CarPhotoKey.of(car, packModel: context.watch<PackRepository>().modelFor(car.vin));
     if (key == null) return const SizedBox.shrink();
+    final spec = findCarSpec(key.make, key.model, year: key.year);
+    Widget line(String? c) => (c == null || c.isEmpty)
+        ? const SizedBox.shrink()
+        : Text('Drawing from a photo by $c', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 9.5));
     return FutureBuilder<CarPhoto?>(
       future: _photosOf(context).photoFor(key),
       builder: (context, snap) {
-        final c = snap.data?.credit;
-        if (c == null || c.isEmpty) return const SizedBox.shrink();
-        return Text('Photo: $c', style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 9.5));
+        final photo = snap.data;
+        if (photo != null) {
+          final c = photo.credit;
+          return (c == null || c.isEmpty)
+              ? const SizedBox.shrink()
+              : Text('Photo: $c', style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 9.5));
+        }
+        if (spec == null) return const SizedBox.shrink();
+        return FutureBuilder<TracedDrawing?>(
+          future: _tracedOf(context).drawingFor(spec),
+          builder: (context, t) => line(t.data?.credit),
+        );
       },
     );
   }
@@ -166,17 +180,78 @@ class CarPhotoCredit extends StatelessWidget {
 const _pictureInsets = EdgeInsets.fromLTRB(104, 14, 14, 40);
 
 /// The model's line drawing, when there's no photo.
-class _Drawn extends StatelessWidget {
-  const _Drawn({required this.spec});
+TracedDrawings? _fallbackTraced;
+
+TracedDrawings _tracedOf(BuildContext context) {
+  try {
+    return context.read<TracedDrawings>();
+  } on ProviderNotFoundException {
+    return _fallbackTraced ??= TracedDrawings();
+  }
+}
+
+/// Which way each car's drawing is shown: side view (false) or angled
+/// (true). Kept for the session so the banner's rotate button and the
+/// picture agree.
+final Map<String, ValueNotifier<bool>> _angled = {};
+ValueNotifier<bool> carAngled(String carId) => _angled.putIfAbsent(carId, () => ValueNotifier(false));
+
+/// The model's line drawing when there's no photo: traced from a real photo
+/// once it's downloaded, the shape template until then (or if there's none).
+/// Angled: the traced front three-quarter view when there is one, else the
+/// side view turned 28° in perspective. Dragging sideways turns it by hand.
+class _Drawn extends StatefulWidget {
+  const _Drawn({required this.spec, required this.carId});
   final CarSpec spec;
+  final String carId;
   @override
-  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
-        const _Backdrop(),
-        Padding(
-          padding: _pictureInsets,
-          child: CarDrawingView(drawing: drawCar(spec), color: const Color(0xD9E6EDF3)),
-        ),
-      ]);
+  State<_Drawn> createState() => _DrawnState();
+}
+
+class _DrawnState extends State<_Drawn> {
+  double _drag = 0; // extra turn from dragging, radians
+  final _futures = <bool, Future<(TracedDrawing?, TracedDrawing?)>>{};
+
+  Future<(TracedDrawing?, TracedDrawing?)> _load(bool angled) => _futures.putIfAbsent(angled, () async {
+        final t = _tracedOf(context);
+        final side = await t.drawingFor(widget.spec);
+        return (side, angled ? await t.drawingFor(widget.spec, angled: true) : null);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final angledN = carAngled(widget.carId);
+    return ValueListenableBuilder<bool>(
+      valueListenable: angledN,
+      builder: (context, angled, _) => FutureBuilder<(TracedDrawing?, TracedDrawing?)>(
+        future: _load(angled),
+        builder: (context, snap) {
+          final (side, threeQuarter) = snap.data ?? (null, null);
+          final useThreeQuarter = angled && threeQuarter != null;
+          final drawing = useThreeQuarter ? threeQuarter.drawing : (side?.drawing ?? drawCar(widget.spec));
+          final turn = (useThreeQuarter ? 0.0 : (angled ? -0.49 : 0.0)) + _drag;
+          final traced = useThreeQuarter || side != null;
+          return GestureDetector(
+            onHorizontalDragUpdate: (d) => setState(() => _drag = (_drag + d.delta.dx / 260).clamp(-0.9, 0.9)),
+            onDoubleTap: () => setState(() => _drag = 0),
+            child: Stack(fit: StackFit.expand, children: [
+              const _Backdrop(),
+              Padding(
+                padding: _pictureInsets,
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.0012)
+                    ..rotateY(turn),
+                  child: CarDrawingView(drawing: drawing, color: const Color(0xD9E6EDF3), strokeWidth: traced ? 1.1 : 1.4),
+                ),
+              ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// A soft studio-floor glow behind a cut-out car.

@@ -246,7 +246,7 @@ class _Header extends StatelessWidget {
           ),
           Positioned(left: 12, bottom: 10, child: _StatusChips(car: car)),
           Positioned(right: 2, bottom: 2, child: _CarTools(car: car)),
-          Positioned(left: 0, right: 0, bottom: 2, child: Center(child: CarPhotoCredit(car: car))),
+          Positioned(left: 112, right: 132, bottom: 4, child: Center(child: CarPhotoCredit(car: car))),
         ]),
       ),
     );
@@ -423,6 +423,15 @@ class _CarTools extends StatelessWidget {
     const iconColor = Color(0xE6FFFFFF);
     const shadow = [Shadow(color: Color(0xAA000000), blurRadius: 6)];
     return Row(mainAxisSize: MainAxisSize.min, children: [
+      ValueListenableBuilder<bool>(
+        valueListenable: carAngled(car.id),
+        builder: (context, angled, _) => IconButton(
+          key: ValueKey('car-turn-${car.id}'),
+          tooltip: angled ? 'Side view' : 'Angled view',
+          icon: Icon(angled ? Icons.crop_landscape_rounded : Icons.threed_rotation_rounded, color: iconColor, shadows: shadow),
+          onPressed: () => carAngled(car.id).value = !angled,
+        ),
+      ),
       IconButton(
         tooltip: 'Edit car',
         icon: const Icon(Icons.edit_outlined, color: iconColor, shadows: shadow),

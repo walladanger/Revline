@@ -14,6 +14,12 @@ class CarSpec {
   /// Model years this generation covers; null = open-ended.
   final int? from, to;
 
+  /// File name of this row's traced drawing: "audi_a5_2008" style. Must
+  /// match car_slug() in tools/car_trace/trace.py.
+  String get slug => [_slug(make), _slug(model), ?from?.toString()].join('_');
+
+  static String _slug(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+
   bool coversYear(int? y) => y == null || ((from == null || y >= from!) && (to == null || y <= to!));
 }
 
