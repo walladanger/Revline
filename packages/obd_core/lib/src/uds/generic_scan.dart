@@ -218,6 +218,7 @@ Future<List<ModuleResult>> scanGenericUdsModules(
   GenericScanOptions options = const GenericScanOptions(),
   void Function(int done, int total, ModuleResult latest)? onProgress,
 }) async {
+  requireCanBus(s);
   if (!s.protocol.isCan) {
     throw StateError('Generic UDS scan needs CAN; ${s.protocol.description} is not');
   }

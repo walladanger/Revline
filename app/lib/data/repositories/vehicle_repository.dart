@@ -308,6 +308,12 @@ class VehicleRepository extends ChangeNotifier {
       _snap(SnapKind.modules, encodeModules(moduleScan!));
       _mods.info('module scan: ${moduleScan!.where((r) => r.present).length} found in '
           '${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
+    } on NotCanBusException catch (e) {
+      // Not a failure: an older K-line / J1850 car has no CAN modules.
+      scanError = e.message;
+      moduleScan = null;
+      _event('module scan skipped: not a CAN car (${e.protocol.code})');
+      _mods.info('module scan skipped: ${e.protocol.description} is not CAN');
     } catch (e, st) {
       scanError = 'Scan failed: $e';
       _event('module scan failed: $e');

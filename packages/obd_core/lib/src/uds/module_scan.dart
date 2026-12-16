@@ -17,6 +17,7 @@ import 'dart:convert';
 import '../dtc.dart';
 import '../elm/elm_response.dart';
 import '../elm/elm_session.dart';
+import '../elm/protocols.dart';
 import '../log/rev_log.dart';
 import '../tp20/can_port.dart';
 import '../tp20/elm_can_port.dart';
@@ -24,6 +25,24 @@ import '../tp20/kwp2000.dart';
 import '../tp20/tp20_channel.dart';
 
 final _log = RevLog.of('modules');
+
+/// A CAN module scan was started on a car whose OBD bus isn't CAN (J1850,
+/// ISO 9141-2 or KWP2000 K-line, as on most pre-2008 cars). Nothing was sent.
+class NotCanBusException implements Exception {
+  NotCanBusException(this.protocol);
+  final ObdProtocol protocol;
+
+  String get message => 'No CAN modules to scan: this car uses ${protocol.description}, not CAN. '
+      'Module scanning needs a CAN car (most 2008 and later models).';
+
+  @override
+  String toString() => message;
+}
+
+/// Throws [NotCanBusException] when the session's bus is known and isn't CAN.
+void requireCanBus(ElmSession s) {
+  if (s.protocol != ObdProtocol.auto && !s.protocol.isCan) throw NotCanBusException(s.protocol);
+}
 
 class UdsModule {
   const UdsModule(this.address, this.name, this.tx, this.rx);
@@ -297,6 +316,7 @@ Future<List<ModuleResult>> scanUdsModules(
   void Function(int done, int total, ModuleResult latest)? onProgress,
   CanPort Function(ElmSession s)? canPort,
 }) async {
+  requireCanBus(s);
   if (s.protocol.isCan && s.protocol.is29Bit) {
     throw StateError('Module scan supports 11-bit CAN cars only');
   }

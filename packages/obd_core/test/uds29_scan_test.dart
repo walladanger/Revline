@@ -1,6 +1,7 @@
 import 'package:obd_core/obd_core.dart';
 import 'package:test/test.dart';
 
+import 'support/multi_protocol_elm.dart';
 import 'support/uds29_elm.dart';
 
 const _fast = GenericScanOptions(
@@ -157,5 +158,26 @@ void main() {
       expect(back.targets.map((t) => t.tx), [0x18DA10F1, 0x18DA53F1, 0x18DA60F1]);
       expect(back.targets.every((t) => t.is29Bit), isTrue);
     });
+  });
+
+  group('non-CAN car', () {
+    for (final code in ['1', '2', '3', '4', '5']) {
+      test('protocol $code: both module scans report "no CAN" and send nothing', () async {
+        final t = MultiProtocolElm(testCar(code));
+        final c = ObdClient(t);
+        await c.connect();
+        expect(c.session.protocol.isCan, isFalse);
+        final before = t.log.length;
+        await expectLater(scanUdsModules(c.session), throwsA(isA<NotCanBusException>()));
+        await expectLater(scanGenericUdsModules(c.session), throwsA(isA<NotCanBusException>()));
+        expect(t.log.length, before);
+        try {
+          await scanUdsModules(c.session);
+        } on NotCanBusException catch (e) {
+          expect(e.message, startsWith('No CAN modules to scan: this car uses ${c.session.protocol.description}, not CAN.'));
+        }
+        await c.disconnect();
+      });
+    }
   });
 }
