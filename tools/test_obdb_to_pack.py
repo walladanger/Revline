@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from obdb_to_pack import build_pack, matches_year, write_pack
+from obdb_to_pack import build_pack, matches_year, write_pack, year_fields
 
 SAMPLE = Path(__file__).parent / "testdata" / "obdb_sample"
 
@@ -76,6 +76,38 @@ class ObdbToPackTest(unittest.TestCase):
         self.assertTrue(all(r["id"].startswith("SAMPLE_") for r in shared), "the first car's id is kept")
         self.assertEqual(len(shared), 3, "identical rows are kept once")
         self.assertTrue(all("wmi" not in r for r in shared), "rows every car has need no tag")
+
+    def test_every_year_keeps_obdb_year_filters(self):
+        self.assertEqual(year_fields({"from": 2010, "to": 2015}), {"years": [2010, 2015]})
+        self.assertEqual(year_fields({"from": 2016, "to": 2009}), {"years": [2016, 2009], "yearGap": True})
+        self.assertEqual(year_fields({"years": [2015, 2014]}), {"yearList": [2014, 2015]})
+        pack, skipped = build_pack([SAMPLE], None, "p", "T", "VAG", dt.date(2026, 12, 14))
+        self.assertEqual(skipped["year"], 0)
+        cabin = [r for r in pack["uds"]["live"] if r["id"] == "SAMPLE_CABIN_T"]
+        self.assertEqual(cabin[0]["years"], [2010, 2015])
+
+    def test_make_wide_pack_tags_rows_by_model_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def variant(name, div):
+                data = json.loads((SAMPLE / "signalsets" / "v3" / "default.json").read_text(encoding="utf-8"))
+                data["commands"][0]["signals"][0]["fmt"]["div"] = div
+                sets = Path(tmp) / name / "signalsets" / "v3"
+                sets.mkdir(parents=True)
+                (sets / "default.json").write_text(json.dumps(data), encoding="utf-8")
+                return Path(tmp) / name
+            a5, a4, cc = variant("Audi-A5", 10), variant("Audi-A4", 10), variant("Volkswagen-CC", 100)
+            audi = variant("Audi", 1000)
+            pack, _ = build_pack([audi, a5, a4, cc], 2014, "p", "T", "VAG", dt.date(2026, 12, 14),
+                                 models={"_makes": {"Audi": ["WAU"], "Volkswagen": ["WVW"]},
+                                         "Audi-A5": ["8t", "8F"], "Audi-A4": ["8K"], "Volkswagen-CC": ["3C"]})
+        live = pack["uds"]["live"]
+        self.assertEqual(pack["meta"]["wmi"], ["WAU", "WVW"])
+        oil = sorted((r["div"], r["wmi"], r.get("models"), r.get("notModels")) for r in live if r["did"] == "ABCD")
+        self.assertEqual(oil, [
+            (10, ["WAU"], ["8F", "8K", "8T"], None),    # A5 and A4 rows are the same, kept once
+            (100, ["WVW"], ["3C"], None),               # the CC's own scaling
+            (1000, ["WAU"], None, ["8F", "8K", "8T"]),  # make fallback, hidden on known models
+        ])
 
     def test_dot_pack_files_are_gzipped_json(self):
         pack, _ = self.build(2014)

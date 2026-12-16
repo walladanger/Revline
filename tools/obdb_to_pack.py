@@ -140,9 +140,28 @@ def convert_signal(cmd: dict, sig: dict) -> dict:
     return row
 
 
-def convert(repos: list[Path], year: int) -> tuple[list[dict], dict]:
+def year_fields(flt: dict | None) -> dict:
+    """OBDb's year filter as row keys, for packs that cover every year:
+    `years` [from, to], `yearGap` when from > to ("outside the gap"), and
+    `yearList` for single years."""
+    if not flt:
+        return {}
+    out: dict = {}
+    lo, hi = flt.get("from"), flt.get("to")
+    if lo is not None or hi is not None:
+        out["years"] = [lo, hi]
+        if lo is not None and hi is not None and lo >= hi:
+            out["yearGap"] = True
+    if flt.get("years"):
+        out["yearList"] = sorted(int(y) for y in flt["years"])
+    return out
+
+
+def convert(repos: list[Path], year: int | None) -> tuple[list[dict], dict]:
+    """Rows for one model year, or for every year (year None) with each
+    row keeping OBDb's year filter."""
     rows: list[dict] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple] = set()
     skipped = {"other_service": 0, "not_11bit": 0, "extended_address": 0, "kline": 0, "year": 0, "duplicate": 0}
     for repo in repos:
         path = repo / "signalsets" / "v3" / "default.json"
@@ -161,16 +180,17 @@ def convert(repos: list[Path], year: int) -> tuple[list[dict], dict]:
             if "proto" in cmd:
                 skipped["kline"] += 1
                 continue
-            if not matches_year(cmd.get("filter"), year):
+            if year is not None and not matches_year(cmd.get("filter"), year):
                 skipped["year"] += 1
                 continue
+            years = {} if year is not None else year_fields(cmd.get("filter"))
             for sig in cmd.get("signals", []):
-                key = (cmd["hdr"].upper(), service["22"].upper(), sig["id"])
+                key = (cmd["hdr"].upper(), service["22"].upper(), sig["id"], json.dumps(years, sort_keys=True))
                 if key in seen:
                     skipped["duplicate"] += 1
                     continue
                 seen.add(key)
-                rows.append(convert_signal(cmd, sig))
+                rows.append({**convert_signal(cmd, sig), **years})
     return rows, skipped
 
 
@@ -180,7 +200,7 @@ def parse_repo_arg(arg: str) -> tuple[Path, list[str]]:
     return Path(path), [w.strip().upper() for w in wmi.split(",") if w.strip()]
 
 
-def merge_cars(per_car: list[tuple[list[dict], list[str]]]) -> list[dict]:
+def merge_cars(per_car: list[tuple[list[dict], list[str]]], field: str = "wmi", keep_all: bool = False) -> list[dict]:
     """Combine rows from several cars. A row that decodes the same way on
     every car that has it is kept once; it is tagged with those cars' WMIs
     unless every car has it. Rows that differ stay separate, each tagged
@@ -198,18 +218,47 @@ def merge_cars(per_car: list[tuple[list[dict], list[str]]]) -> list[dict]:
     out = []
     for row in merged.values():
         wmi = row.pop("_wmi")
-        if wmi and sorted(wmi) != all_wmi:
-            row["wmi"] = sorted(wmi)
+        if wmi and (keep_all or sorted(wmi) != all_wmi):
+            row[field] = sorted(wmi)
         out.append(row)
     return out
 
 
-def build_pack(repos: list, year: int, pack_id: str, title: str, make: str, today: _dt.date, wmi: list[str] | None = None) -> tuple[dict, dict]:
+def build_pack(repos: list, year: int | None, pack_id: str, title: str, make: str, today: _dt.date,
+               wmi: list[str] | None = None, models: dict[str, list[str]] | None = None) -> tuple[dict, dict]:
     """`repos` holds paths, or `(path, [wmi…])` pairs to combine several cars
-    into one pack with rows tagged per car."""
+    into one pack with rows tagged per car. With `models` (repo name → VIN
+    model codes, plus `_makes`: make repo name → WMIs), rows are tagged by
+    make and model code: a make-wide pack. A make repo's rows are the
+    fallback for that make's models that have no repo of their own."""
     pairs = [(Path(r[0]), [w.upper() for w in r[1]]) if isinstance(r, tuple) else (Path(r), []) for r in repos]
     skipped: dict = {}
-    if any(w for _, w in pairs):
+    if models is not None:
+        makes = models.get("_makes", {})
+        codes_of = {k: [c.upper() for c in v] for k, v in models.items() if not k.startswith("_")}
+        rows = []
+        for make, make_wmi in makes.items():
+            per_model, fallback = [], []
+            for path, _ in pairs:
+                if path.name != make and not path.name.startswith(make + "-"):
+                    continue
+                got, sk = convert([path], year)
+                for k, v in sk.items():
+                    skipped[k] = skipped.get(k, 0) + v
+                if path.name == make:
+                    fallback.extend(got)
+                elif codes_of.get(path.name):
+                    per_model.append((got, codes_of[path.name]))
+            known = sorted({c for _, cs in per_model for c in cs})
+            tagged = merge_cars(per_model, "models", keep_all=True)
+            # OBDb's make repo is the fallback for models without their own repo.
+            for r in fallback:
+                r["notModels"] = known
+            for r in tagged + fallback:
+                r["wmi"] = sorted(w.upper() for w in make_wmi)
+            rows.extend(tagged + fallback)
+        wmi = sorted({w.upper() for w in (wmi or [])} | {w.upper() for ws in makes.values() for w in ws})
+    elif any(w for _, w in pairs):
         per_car = []
         for path, car_wmi in pairs:
             rows, sk = convert([path], year)
@@ -251,7 +300,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("repos", nargs="+", type=parse_repo_arg,
                     help="checked-out OBDb model repositories; write PATH=WAU,WUA to combine several cars "
                          "into one pack, tagging car-specific rows with those VIN prefixes")
-    ap.add_argument("--year", type=int, required=True, help="model year; OBDb filters rows by year")
+    ap.add_argument("--year", type=int, help="model year; OBDb filters rows by year. Leave out for every year "
+                                             "(rows keep OBDb's year filter)")
+    ap.add_argument("--models", type=Path, help="JSON file: OBDb repo name → VIN model codes (characters 7–8). "
+                                                 "Tags each model's rows so one pack covers a whole make")
     ap.add_argument("--id", required=True, help="pack id, e.g. vag-audi-a5-2014")
     ap.add_argument("--title", required=True)
     ap.add_argument("--make", default="Volkswagen Group")
@@ -261,7 +313,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
-    pack, skipped = build_pack(args.repos, args.year, args.id, args.title, args.make, _dt.date.today(), args.wmi)
+    models = None
+    if args.models:
+        models = json.loads(args.models.read_text(encoding="utf-8"))
+    pack, skipped = build_pack(args.repos, args.year, args.id, args.title, args.make, _dt.date.today(), args.wmi, models)
     write_pack(pack, args.out)
     live = pack["uds"]["live"]
     modules = sorted({r["tx"] for r in live})
