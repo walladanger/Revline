@@ -22,11 +22,11 @@ Status meanings: `[ ]` = not integrated and verified; `[x]` = integrated and ver
 The README's visible checklist is a short mirror of this section, not a second source of truth. Update both in the same PR whenever status, order, owner, or task list changes. The orchestrator reconciles conflicts by task ID, not by overwriting another agent's changes.
 
 <!-- PRODUCTION-ROADMAP:START -->
-- [ ] PROD-000 — Establish baseline and inventory existing requirements — READY
-- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — BACKLOG
-- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — BACKLOG (unassigned)
-- [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — BACKLOG
-- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — BACKLOG
+- [ ] PROD-000 — Establish baseline and inventory existing requirements — REVIEW (OpenBot)
+- [ ] PROD-010 — Reconcile approved scope, dependencies and acceptance criteria — REVIEW (OpenBot)
+- [ ] PROD-010.1 — Track remaining diagnostic research opportunities — REVIEW (OpenBot)
+- [ ] PROD-020 — Verify reproducible build, lint and automated test baseline — REVIEW (OpenBot)
+- [ ] PROD-030 — Verify core architecture, interfaces and failure handling — REVIEW (OpenBot)
 - [ ] PROD-030.1 — Recover ELM prompt after timeout — REVIEW (Codex)
 - [ ] PROD-030.2 — Validate complete ISO-TP responses — REVIEW (Codex)
 - [ ] PROD-040 — Implement/repair outstanding functional requirements in individual task records — IMPLEMENTING
@@ -50,17 +50,38 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.21 — Clear fault memory over TP2.0 (KWP `14`), gated write — BACKLOG (unassigned)
 - [ ] PROD-040.22 — TP2.0 service functions (CC parking brake 0x19, battery regulation 0x33) — BACKLOG (unassigned)
 - [ ] PROD-040.23 — TP2.0 adaptations and coding — BACKLOG (unassigned)
-- [ ] PROD-050 — Verify integrations, persistence, compatibility and recovery — BACKLOG
-- [ ] PROD-060 — Verify UI/UX and supported platform behavior — BACKLOG
+- [ ] PROD-040.25 - Discover Mode 09 information types by ECU - TESTING (Codex)
+- [ ] PROD-040.26 - Add configurable alarm activation delay - TESTING (Codex)
+- [ ] PROD-040.27 - Add KW1281 pilot decoding regression tests - TESTING (Codex)
+- [ ] PROD-040.28 - Review desktop offline CAN trace analysis - TESTING (Codex)
+- [ ] PROD-040.29 - Add supported CAN collection and active diagnostic capabilities - BACKLOG
+- [ ] PROD-040.30 - Transfer phone captures and connect a live desktop link - BACKLOG
+- [ ] PROD-040.31 - Add optional automatic drive recording and home sync - BACKLOG
+- [ ] PROD-040.32 - Track performance upgrades and maintenance advice - BACKLOG
+- [ ] PROD-040.33 - Evaluate separate SmolAgent integration after desktop work - BACKLOG
+- [ ] PROD-040.34 - Expand verified reference data and ECU fixtures - BACKLOG
+- [ ] PROD-040.35 — VAG live values from an OBDb-derived pack (bit-level pack rows, per-module `22` reads, converter) — REVIEW (Claude)
+- [ ] PROD-040.35.1 — App: Live → Pack tab shows values from an installed pack (per-group Read, NRC texts); converter writes installable `.pack` with `--wmi` — REVIEW (Claude)
+- [ ] PROD-040.40 — mDNS discovery for desktop Link pairing (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
+- [ ] PROD-040.44 — 29-bit CAN module scan (normal-fixed 18DA<ecu>F1, Honda first) — REVIEW (Claude; owner Honda car check pending)
+- [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
+- [ ] PROD-060 - Verify UI/UX and supported platform behavior - REVIEW (OpenBot)
+- [ ] PROD-060.4 - Accessibility audit and semantics pass - BACKLOG (unassigned)
+- [ ] PROD-060.5 - Golden-screenshot comparison in CI - BACKLOG (unassigned)
+- [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
+- [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
 - [ ] PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
-- [ ] PROD-070 — Complete security, privacy, dependency and license review — BACKLOG
+- [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
 - [ ] PROD-100 — Verify packaging, upgrade, rollback and release readiness — BACKLOG
-  - [ ] PROD-100.1 — Verify Windows installer and portable launch — IMPLEMENTING (Codex)
-  - [ ] PROD-100.2 — Centralize Revline CI build versioning — TESTING (Codex)
+  - [x] PROD-100.1 — Verify Windows installer and portable launch — DONE
+  - [x] PROD-100.2 — Centralize Revline CI build versioning — DONE
+  - [ ] PROD-100.3 — Windows code signing and Microsoft Defender Security Intelligence submission — BACKLOG (unassigned, external/owner action)
 - [ ] PROD-110 — Owner-authorized release and operational handover — BACKLOG
 <!-- PRODUCTION-ROADMAP:END -->
 
@@ -109,37 +130,37 @@ Only one agent owns each task at a time; multiple agents may own separate non-ov
 Every actionable task has a persistent record with a unique stable ID. Use one record per independently testable deliverable. Placeholder values must be replaced before CLAIMED/IMPLEMENTING; do not invent missing paths or test commands. Record relevant paths after inspection. The following bootstrap gates define the minimum roadmap; expand child work based on the actual repository.
 
 ### PROD-000 — Baseline and inventory
-- Owner: unassigned · Dependencies: none · Status: READY
+- Owner: Lead Programmer (OpenBot) · Dependencies: none · Status: REVIEW
 - Objective: determine what exists, what is approved and what is genuinely unfinished.
 - [ ] Fetch remote default branch; record exact SHA, branch, toolchain, worktree state.
 - [ ] Inspect source tree, specifications, README, CI definitions, open issues/PRs, existing task lists and recent releases.
 - [ ] Map each approved requirement to implementation paths, tests, known issues and current evidence; classify verified/partial/unverified/missing without assuming absence.
 - [ ] Add individual child task records for gaps and outstanding obligations, retaining existing IDs/references.
 - [ ] Verify every approved requirement is represented, dependencies have no cycles, no duplicate tasks exist, and README mirror matches tracker.
-- Evidence: inventory and requirement mapping committed, links to sources and baseline SHA. Acceptance: another agent can select a ready task without guessing. Rollback: documentation revert only.
+- Evidence: `docs/research/prod-000-baseline-inventory.md` on branch `prod-000-baseline-inventory` (base `main` `227359fec`, fetched 2026-12-15): baseline record, tree/test inventory, CI state, open PR/issue record, SPEC P0/P1/P2 → code/test map, hardware-block list, tracker reconciliation notes (merged PRs #32/#33/#36/#37 vs stale REVIEW statuses — orchestrator to reconcile), and gap records PROD-040.40–.43 added below. Checkboxes stay unchecked until integration per the status meanings. Acceptance: another agent can select a ready task without guessing. Rollback: documentation revert only.
 
 ### PROD-010 — Scope and acceptance
-- Owner: unassigned · Dependencies: PROD-000 · Status: BACKLOG
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-000 · Status: REVIEW
 - [ ] Compare approved specification, current code, user requests and issue scope; record contradictions and non-goals.
 - [ ] For each deliverable create a child task with inputs, outputs, intended behavior, files/interfaces, ordered implementation steps, exact acceptance tests, dependencies, risk and rollback.
 - [ ] Prioritize security/data-loss blockers before feature work; sequence dependencies and independent tasks.
 - [ ] Review requirements against source evidence; obtain owner decision where scope materially conflicts.
-- Evidence: linked scope decisions and complete child records. Acceptance: no unspecified required behavior or unresolved release-blocking scope ambiguity.
+- Evidence: `docs/research/prod-010-scope.md` on branch `prod-010-scope` (stacked on `prod-000-baseline-inventory` @ `8a5bf4d`; merge PR #45 first): P0/P1/P2 reconciled against code (quick sets, adapter-speed control, dash skins, grouped picker verified present; diagnostics tabs recorded as superseded by the 0.1.19 owner-directed UI), fleshed-out child records PROD-040.40/.41/.43, issue↔PR mapping (#26→#40, #30→#41, #31→#42, #34→Codex), non-goals reaffirmed, security/data-loss sweep (no new blockers beyond the already-fixed ScanRecorder prune defect), and two owner decisions flagged via the Lead: SPEC "8 card styles" vs §6/code's 4; diagnostics-tabs supersession. Acceptance: no unspecified required behavior or unresolved release-blocking scope ambiguity — the flagged items are owner decisions, not agent-side ambiguity.
 
 ### PROD-020 — Reproducible baseline
-- Owner: unassigned · Dependencies: PROD-000 · Status: BACKLOG
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-000 · Status: REVIEW
 - [ ] Identify pinned toolchains, package managers, lockfiles, CI runners and required environment variables; never record secret values.
 - [ ] Reproduce dependency restore and clean build using documented commands; capture versions and exit status.
 - [ ] Run lint/format/static analysis, unit/integration suites and CI-equivalent checks; record existing failures individually.
 - [ ] Create remediation children for blockers; do not hide failures or relax thresholds.
-- Evidence: exact commands and outputs from a clean checkout/runner. Acceptance: required baseline checks pass, or gate remains blocked with linked failure tasks.
+- Evidence: `docs/research/prod-020-baseline.md` on branch `prod-020-baseline` (base `227359fec`, run 2026-12-15): exact commands, exit codes and counts — obd_core 518 tests + analyze clean, serial_ffi 5 pass/9 skip + analyze clean, app analyze clean + suite 248 pass/3 skip after fix (first run 247+3+1 fail), tools 5 tests OK. The one pre-existing app failure (ScanRecorder hardcoded `/` paths — the 20-capture prune silently disabled on Windows) is fixed in this branch with verification; the only non-zero exit is the documented Windows Developer Mode symlink limitation (`flutter pub get`), which does not affect analyze/test or CI. Acceptance: required baseline checks pass, or gate remains blocked with linked failure tasks.
 
 ### PROD-030 — Architecture and resilience
-- Owner: unassigned · Dependencies: PROD-010, PROD-020 · Status: BACKLOG
-- [ ] Map modules, interfaces, data flows, boundaries, concurrency and error ownership.
-- [ ] Inspect failure paths, lifecycle, cleanup, input validation and state transitions; create targeted defect tasks.
-- [ ] Test contracts, malformed input, timeout/cancellation, retries, restart and resource cleanup as applicable.
-- Evidence: architecture notes, contract tests and failure-path evidence. Acceptance: approved interfaces and resilience requirements verified with no unresolved blocking defect.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-010, PROD-020 · Status: REVIEW
+- [x] Map modules, interfaces, data flows, boundaries, concurrency and error ownership.
+- [x] Inspect failure paths, lifecycle, cleanup, input validation and state transitions; create targeted defect tasks.
+- [x] Test contracts, malformed input, timeout/cancellation, retries, restart and resource cleanup as applicable.
+- Evidence: `docs/research/prod-030-architecture.md` on branch `prod-030-architecture` (stacked on `prod-010.1-research-tracking`; merge #45 → #47 → #48 → this): module map and boundaries (obd_core imports nothing from the app; public surface via `obd_core.dart`), core interfaces verified (`ObdTransport`, `ElmSession` command chain/timeouts/prompt recovery/`dispose` cleanup, dongle path, `ServiceStep.isRead` service-id gate, `VehicleRepository` `ConnState` machine + bounded reconnect), failure-path table with test evidence, defect sweep (no new blocking defect; ScanRecorder prune fixed in PROD-020 `76f5aee`; PROD-030.1/.2 resilience items are Codex-owned PR #33, REVIEW — referenced, not duplicated), contract-test coverage map over the 518 obd_core tests. Acceptance: interfaces and resilience requirements verified with no unresolved blocking defect — full closure pending Lead review of PR #33.
 
 ### PROD-040 — Functional implementation
 - Owner: agent (feature/native-dongle session) · Dependencies: PROD-010, PROD-020, PROD-030 · Status: IMPLEMENTING
@@ -201,8 +222,9 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Acceptance and dependencies: Need an exact board and firmware with verified encodings and reuse permission if importing upstream material.
 
 ### PROD-010.1 — Track remaining diagnostic research opportunities
-- Owner: unassigned · Status: BACKLOG
+- Owner: Lead Programmer (OpenBot) · Status: REVIEW
 - Acceptance and dependencies: MIB2 read-only inventory, ODIS/VCP dataset rights and use case, offline replay, and driver-ID trip-level validation.
+- Evidence: `docs/research/prod-010-1-research-opportunities.md` on branch `prod-010.1-research-tracking` (stacked; merge after #45 and #47): all four opportunities tracked with existing related infrastructure, gaps, and the decision/access each needs. No repo source exists for the item names (repo-wide grep 2026-12-15 — stated in the doc); ODIS/VCP rights and the driver-ID meaning need owner input via the Lead, MIB2 needs hardware/access, offline replay largely exists as test infrastructure pending a productize decision. Nothing implemented.
 
 ### PROD-040.1 — Brand-agnostic UDS module scan
 - Parent / requirement / issue: PROD-040; "any dongle or cable, like Car Scanner" (README promise, `REVLINE_JustWorks_Plan.md`); `docs/SPEC.md` P2 multi-module scan.
@@ -397,6 +419,77 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.22.
 - Scope: read adaptation channels and long coding over TP2.0 first; any write behind the agent/coding write toggle and a verified procedure.
 
+### PROD-040.35 — VAG live values from an OBDb-derived pack
+- Parent / requirement / issue: PROD-040, PROD-040.2 (pack-driven UDS profile); owner request 2026-12-14 (project thread "Survey VW/OBD repos for Revline": survey of 21 reference repos, owner chose "VAG PID catalogue" first). Survey and plan: project files `repo-survey/vag-obd-repo-survey.md`, `repo-survey/vag-pid-catalogue-plan.md`.
+- Task ID note: first proposed as PROD-040.25; renumbered to PROD-040.35 on merge with main, where PROD-040.25–.34 belong to the Codex desktop-CAN work.
+- Priority / owner / status / dependencies: P2 / Claude / REVIEW / PROD-040.2.
+- Branch / base SHA / PR: `feat/prod-040.25-vag-pack-live` / `227359f` / draft PR (this change).
+- Scope: (a) `BrandLivePid` gains optional per-row `tx`/`rx`, `session`, `group`, `id`, `years` and the OBDb bit layout (`bix` MSB-first, `len`, `signed`, `lsbFirst`, `mul`/`div`/`add`, `min`/`max` clamp, `map` state texts); old `{bytes, scale, offset}` rows decode as before. (b) `readBrandLive` reads rows module by module with `22 DID`; `10 03` … `10 01` only around rows that declare session 03; NRCs reported per row; adapter restored to 7DF. Only services `10` and `22` (`readBrandLiveServices`). (c) `tools/obdb_to_pack.py` converts OBDb model repos (`signalsets/v3/default.json`) for one model year into a `revline-pack` with `uds.live` rows and the CC BY-SA 4.0 credit in `meta.notice`. Non-goals: app UI (follow-up), bundling or committing OBDb data, TP2.0/K-line live values (PROD-040.20), nullmin/nullmax.
+- Licensing: Revline is MIT; OBDb data is CC BY-SA 4.0, so it lives only in generated packs (installed by the user, kept out of the repo and app build as `data_pack.dart` already requires). The converter's test fixture is synthetic. ConnorHowell/vag-uds-ids (no licence) was not used.
+- Expected behavior and measurable acceptance: OBDb test vectors decode to OBDb's expected values; legacy rows unchanged; per-row session bracket and restore proven on the demo car; converter applies OBDb's model-year filter, skips 29-bit / extended-address / K-line / non-22 commands and duplicates.
+- Affected code paths/interfaces/data: `packages/obd_core/lib/src/uds/brand_pack.dart` (`BrandLivePid` fields, `decodeText`, `appliesTo`, `toJson`), `lib/src/uds/brand_live.dart` (new: `readBrandLive`, `BrandLiveReading`), `lib/obd_core.dart`, `lib/src/demo/demo_elm.dart` (extended-session-only DID `11BE` on 7E0, `udsSession` test hook), `test/brand_live_test.dart` (new), `tools/obdb_to_pack.py`, `tools/test_obdb_to_pack.py`, `tools/testdata/obdb_sample/`.
+- Implementation:
+  - [x] Tests written first (`brand_live_test.dart`); failed to compile on `227359f` for the missing API.
+  - [x] `BrandLivePid` bit-level decode and new row fields; `readBrandLive`; converter with unit tests.
+  - [ ] App surface for pack live values — follow-up PROD-040.35.1.
+- Test plan:
+  - [x] `dart test` in `packages/obd_core` → 532 passing; `dart analyze` clean (Dart 3.14.3, Linux).
+  - [x] `python3 -m unittest discover -s tools -p test_obdb_to_pack.py` → 4 passing.
+  - [x] Off-repo cross-check: all 7,717 OBDb mode 22 test cases for Audi-A5, Volkswagen-CC and Volkswagen-Golf decoded with `BrandLivePid` → 9,649 values match OBDb's expected value, 22 differ (one CC dash ambient-temperature signal whose test cases disagree with its own definition, one A5 post-injection signal), 107 expected nulls come from OBDb nullmin/nullmax (not supported yet), 69 vectors unusable.
+  - [x] Sample packs generated: Audi A5 2014 → 580 live values on 11 modules; VW CC 2012 → 850 on 5 modules (not committed).
+  - [ ] `flutter analyze` / `flutter test` in `app/` — no Flutter SDK in this session; CI.
+  - [ ] Real car: read engine oil temperature, gearbox temperature and battery values on the A5 and the CC against VCDS/iCarsoft — owner hardware run.
+- Acceptance:
+  - [x] Decode and read-path criteria covered by unit tests.
+  - [ ] Independent review / CI / merge policy — pending.
+  - [x] Tracker and README mirror updated in this change.
+- Risks / rollback: read-only; a wrong row costs one request and shows an NRC. `10 03` changes the module's session briefly and is always followed by `10 01`. Rollback: revert the branch; packs without the new keys are unaffected.
+- Blockers / open defects: OBDb asks products shipping its data to contact obdb@clutch.engineering before launch — owner decision before any public pack source.
+- Handover: next action — owner review; then the live-data screen for pack values and a real-car check.
+
+### PROD-040.35.1 — App: pack live values (Live → Pack)
+- Parent / requirement / issue: PROD-040.35; owner chose "Show pack values in the app" (2026-12-14, project thread "Survey VW/OBD repos for Revline"); owner's VW CC is 2014.
+- Priority / owner / status / dependencies: P2 / Claude / REVIEW / PROD-040.35.
+- Branch / base SHA / PR: `feat/prod-040.25d-pack-live-ui` / `e9ead1d` (PR 39 head) / draft PR stacked on PR 39.
+- Scope: (a) `VehicleRepository.readPackLive(group, rows)` runs `readBrandLive` inside `exclusive()` (polling paused), keeps readings by `packLiveKey`, reports errors; cleared on connect; refuses the non-ELM dongle path with a message. (b) Live gets a "Pack" tab only when the active pack has live rows for the car's model year (from the VIN); one card per group with Read / Read again, unit, "22 DID · TX", and plain texts for NRC 31/12/11, 22, 33, 7E/7F. (c) `tools/obdb_to_pack.py --wmi` (repeatable) fills `meta.wmi` so the pack matches the car; `.pack` output is gzipped as `PackRepository.installBytes` expects. (d) One pack for several cars (owner request 2026-12-15, "combine the current data packs"; owner chose rows tagged per car): rows may carry `wmi` (VIN prefixes); `BrandLivePid.appliesTo(year, vin:)` drops rows for other cars; the converter takes `PATH=WAU,WUA` repo arguments, keeps rows that decode the same on every car once and tags the rest. (e) Every VW and Audi (owner request 2026-12-16; owner chose "one VAG pack, rows by model code"): rows may carry `models` / `notModels` (VIN characters 7–8) and OBDb's full year rule (`yearGap`, `yearList`); `--models tools/data/vag_models.json` (OBDb repo → model codes, from NHTSA VIN decoder pages and factory type codes) and no `--year` build one pack for all 77 OBDb VW/Audi models and every year, with each make repo as the fallback for models it has no repo for. Non-goals: continuous polling of pack values, logging/graphs, TP2.0/K-line.
+- Licensing: unchanged from PROD-040.35 — no OBDb data in the repo; test packs are synthetic.
+- Expected behavior and measurable acceptance: on the demo car, reading a group returns oil 90.0 °C via the extended-session DID and keeps the connection; nothing happens when disconnected; a converter-shaped gzipped pack installs and matches a WAU VIN; widget shows values and NRC texts.
+- Affected code paths: `app/lib/data/repositories/vehicle_repository.dart`, `app/lib/ui/features/live/live_view.dart`, `app/lib/ui/features/live/pack_live_view.dart` (new), `app/test/pack_live_test.dart` (new), `tools/obdb_to_pack.py`, `tools/test_obdb_to_pack.py`.
+- Test plan:
+  - [x] `flutter analyze` → no issues; `flutter test --exclude-tags shots` → 255 passing (Flutter 3.50.1, Linux).
+  - [x] `dart test` in `packages/obd_core` → 532 passing.
+  - [x] `python3 -m unittest discover -s tools -p test_obdb_to_pack.py` → 9 passing.
+  - [x] All-VW/Audi pack: 12,814 rows, 393 KB gzipped; a 2014 US A5 sees 1,449 rows, a 2014 US CC 997 (not committed).
+  - [x] Combined A5 + CC 2014 pack: 1,067 rows (363 shared, 217 A5-only, 487 CC-only), not committed.
+  - [ ] Real car: A5 2014 and CC 2014 with generated packs — owner hardware run.
+- Risks / rollback: read-only, user-triggered; same `10 03`/`10 01` bracket as PROD-040.35. Rollback: revert the branch; the tab hides when no pack rows apply.
+- Handover: next action — owner review, then install the sample packs and try them on the cars.
+
+### PROD-040.40 — mDNS discovery for desktop Link pairing
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010 (scope). (PROD-050 integration verification is an acceptance gate, not a dependency — avoids the .40→050→040 cycle.) Full record: `docs/research/prod-010-scope.md` §6.
+- Inputs/outputs: SPEC P1 mDNS discovery; existing Link stack (features/link, link_repository, desktop WS server + QR + token) → desktop advertises and the phone discovers it on the LAN, pairing without QR; the token check is unchanged.
+- Steps: platform capability + plugin licence survey (SPEC §7 allowed list) → discovery service with a test stub → connect-sheet entry → loopback integration test (CI-safe) → owner-LAN hardware acceptance (gated; never from mocks, §4.C).
+- Acceptance: phone discovers the desktop on the same Wi-Fi and completes a token-checked stream without QR. Risks: iOS multicast entitlements; plugin licence. Rollback: revert the branch; the QR flow is untouched.
+
+### PROD-040.41 — PDF health report export
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-010. (PROD-060 UI verification is an acceptance gate, not a dependency — avoids the .41→060→040 cycle.) Full record: `docs/research/prod-010-scope.md` §6.
+- Inputs/outputs: codes + readiness + care + computed values + recent drives from the existing repositories (no new data sources) → one shareable PDF health summary with the same redaction as the debug export.
+- Steps: printing/PDF library choice + licence check → report model over the repositories → render + share (share_plus) → fixture-based content/redaction tests → phone + desktop layout review.
+- Acceptance: all sections present with supported/unsupported marked, redaction applied, share smoke on Android + desktop. Risks: plugin licence; cross-platform layout drift. Rollback: revert.
+
+### PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import
+- Owner: unassigned · Status: BACKLOG · Dependencies: reconcile with in-flight PROD-040.28/.29 (codex desktop CAN workspace) before starting; acceptance intentionally TBD until that reconciliation. Full record: `docs/research/prod-010-scope.md` §6.
+- Inputs/outputs: SPEC P1 deferred CAN-monitor line → live frame monitor, decode against user-supplied DBC, capture → analysis.
+- Steps: reconcile scope with the .28/.29 owner + Repo Lead → design note (`docs/superpowers/specs`) → implement per the reconciled scope → fixture-based tests (recorded frames, no hardware in CI) → owner hardware verification gate.
+- Risks: duplicate work; DBC files are user-supplied only (licensing). Rollback: revert. IDs .25–.39 are reserved for in-flight sessions; do not reuse.
+
+### PROD-040.44 — 29-bit CAN module scan (Honda first)
+- Owner: Claude · Status: REVIEW · Branch: `feat/prod-040.44-29bit-can-scan` (base `main` `fcb10f8`) · Dependencies: PROD-040.1 (generic scan).
+- Requirement: owner request 2026-12-15 "Create the 29bit can support for Hondas"; survey 2 (`repo-survey/reports/OBD and CAN repo survey 2.md`) found the module scan rejected 29-bit cars.
+- Scope: `scanGenericUdsModules` works on ELM protocols 7/9 with ISO 15765-4 normal-fixed addressing (request `18DA<ecu>F1`, answer `18DAF1<ecu>`, broadcast `18DB33F1`). Header set as `ATCP18` + 3-byte `ATSH` (genuine ELM327 v1.x rejects 4-byte `ATSH`). Honda/Acura targets from commaai/opendbc (MIT): PGM-FI 10, meter 60, camera B0/B3; no HDS-derived data. App module scan uses it on 29-bit cars (Honda list when the VIN WMI is Honda/Acura); 11-bit cars keep the VAG UDS + TP2.0 scan unchanged. On a non-CAN car (J1850, ISO 9141-2, KWP2000; owner request 2026-12-16) both CAN scans throw `NotCanBusException` before sending anything and the app shows "No CAN modules to scan: this car uses …, not CAN" instead of a failure.
+- Evidence: `packages/obd_core/test/uds29_scan_test.dart` against a fake genuine-v1.5 ELM on CAN 29/500 (`test/support/uds29_elm.dart`); obd_core `dart test`, app `flutter analyze` + `flutter test --exclude-tags shots`.
+- Acceptance still open: one read-only scan on a real CAN-era Honda (hardware; mocks can't establish it). Rollback: revert the branch; 11-bit paths are untouched.
+
 ### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
 - Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).
 - Priority / owner / status / dependencies: P1 / Claude / REVIEW / none.
@@ -463,26 +556,42 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Handover: next action — Github Ops commit/push/open PR (`Fixes #31`), CI Auditor verify checks and Windows Builds; owner merge; physical Android validation tracked separately.
 
 ### PROD-050 — Integration, persistence and recovery
-- Owner: unassigned · Dependencies: PROD-030, PROD-040 · Status: BACKLOG
-- [ ] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.
-- [ ] Test real supported integrations using authorized fixtures/dev environments; test disconnect/reconnect, timeouts, duplicate events, corrupt data and recovery.
-- [ ] Verify upgrade/migration against representative prior data, backup and restore; check compatibility and cleanup.
-- Evidence: repeatable integration cases, recovery and migration results. Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-030, PROD-040 · Status: REVIEW
+- [x] Inventory integration endpoints, stored data/schema, permissions, protocol versions and external failure modes.
+- [x] Test real supported integrations using authorized fixtures/dev environments; test disconnect/reconnect, timeouts, duplicate events, corrupt data and recovery. (Software-side: fixtures/simulators + existing suites; real-adapter runs are owner/hardware-gated and remain so.)
+- [ ] Verify upgrade/migration against representative prior data, backup and restore; check compatibility and cleanup. (Needs the owner's prior-release app data/builds; no migration framework exists — keys additive, recorded in the evidence doc §5.)
+- Evidence: `docs/research/prod-050-integration.md` on branch `prod-050-integration` (stacked on `prod-030-architecture`; merge #45 → #47 → #48 → #49 → this): endpoint inventory (transports, Link WS server io_bits_io.dart:221–249, packs, drives/export/capture), SharedPreferences stores + Android permission manifest review, protocol versions, failure-mode/recovery table mapped to tests (reconnect, prompt recovery, hard timeouts, corrupt CSV, stubs, ScanRecorder fix), and the owner-gated remainder (prior-data migration, backup/restore, real-adapter disconnect). Acceptance: required integration and recovery scenarios pass without data loss; unsupported hardware/environment remains explicit — final closure after PROD-040 lands and the owner runs the hardware/prior-data pass.
 
 ### PROD-060 — UI and platform acceptance
-- Owner: unassigned · Dependencies: PROD-040 · Status: BACKLOG
-- [ ] Map approved user journeys, layouts, platform targets and accessibility requirements into child tasks.
-- [ ] Verify navigation, state changes, loading/empty/error states, responsive layouts, keyboard/touch and accessibility where applicable.
-- [ ] Build and exercise each supported target on an appropriate runner/device; record screenshots or test outputs and platform limitations.
-- Evidence: platform matrix and journey results. Acceptance: each supported journey and target passes its specified criteria.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-040 · Status: REVIEW
+- [x] Map approved user journeys, layouts, platform targets and accessibility requirements into child tasks. (Journey map, platform matrix and states/screenshot policy in `docs/research/prod-060-ui.md`; accessibility split out as PROD-060.4, golden comparison as PROD-060.5.)
+- [ ] Verify navigation, state changes, loading/empty/error states, responsive layouts, keyboard/touch and accessibility where applicable. (Local evidence: connect sheet detection states, live `--` placeholders, error surfacing verified by the app suite, 248+ pass on `prod-020-baseline`; full accessibility audit deferred to PROD-060.4.)
+- [ ] Build and exercise each supported target on an appropriate runner/device; record screenshots or test outputs and platform limitations. (Local Windows build blocked by the Developer Mode symlink constraint — PROD-020 evidence doc; on-device matrix and CI artifact inspection owner/CI-gated; 97 shot captures in `app/test/shots` are excluded from CI by design, builds.yml:95–102.)
+- Evidence: `docs/research/prod-060-ui.md` (platform matrix android/ios/linux/macos/web/windows, SPEC §4 journey map, states, screenshot policy). Acceptance: each supported journey and target passes its specified criteria — remainder gated on PROD-040 completion, owner hardware and the merge/CI policy.
+
+### PROD-060.4 — Accessibility audit and semantics pass
+- Parent / requirement / issue: PROD-060; gap found by the 2026-12-15 UI acceptance pass (`docs/research/prod-060-ui.md` §3–§4).
+- Priority / owner / status / dependencies: P2 / unassigned / BACKLOG / PROD-060 (acceptance gate context).
+- Scope: screen-reader labels, contrast ratios and touch-target sizes across the phone bar, live view and codes view; current state is sparse — `Semantics`/tooltip usage exists in 15 lib files (e.g. `shell.dart:952`, `rec_pill.dart:200`) with no audit.
+- Steps: owner picks the WCAG level → audit the three primary surfaces → file fixes per finding → verify with a screen reader pass and record results.
+- Test plan: widget tests asserting semantics labels on primary controls; manual TalkBack/VoiceOver/NVDA pass recorded in the task evidence.
+- Risks / rollback: documentation/test-only until fixes land; fixes touch widget trees and need UI review.
+
+### PROD-060.5 — Golden-screenshot comparison in CI
+- Parent / requirement / issue: PROD-060; gap found by the 2026-12-15 UI acceptance pass — 97 golden PNGs exist in `app/test/shots` but CI runs `flutter test --exclude-tags shots` ("screenshots are captures, not checks", builds.yml:95–102) and no golden *comparison* is enforced anywhere.
+- Priority / owner / status / dependencies: P3 / unassigned / BACKLOG / PROD-060; owner decision required (accepted baseline images + stable runner policy — font/render differences make goldens runner-sensitive).
+- Scope: decide whether to enforce `app/test/shots` diffs on a stable runner; if yes, add the comparison job and an owner-blessed baseline.
+- Steps: owner decision → if approved, pin runner + Flutter version → generate accepted baselines → add CI job → document the bless workflow.
+- Test plan: the golden job itself; verify a deliberate UI change fails the job and a blessed baseline passes.
+- Risks / rollback: flaky goldens across platforms would block merges — keep opt-in until baselines are accepted.
 
 ### PROD-070 — Security and compliance
-- Owner: unassigned · Dependencies: PROD-020, PROD-040, PROD-050 · Status: BACKLOG
-- [ ] Identify trust boundaries, secrets, permissions, sensitive data, dependency and license obligations.
-- [ ] Run repository-supported security/dependency/secret scans and inspect findings; triage actual severity, exploitability and scope.
-- [ ] Test access controls, injection/input validation, safe logging, insecure defaults and failure behavior as relevant.
-- [ ] Patch or document authorized residual risks; never include private data in public evidence.
-- Evidence: redacted findings, remediation PRs and scan runs. Acceptance: no unresolved release-blocking risks, required scans and approvals satisfied.
+- Owner: Lead Programmer (OpenBot) · Dependencies: PROD-020, PROD-040, PROD-050 · Status: REVIEW
+- [x] Identify trust boundaries, secrets, permissions, sensitive data, dependency and license obligations.
+- [x] Run repository-supported security/dependency/secret scans and inspect findings; triage actual severity, exploitability and scope.
+- [x] Test access controls, injection/input validation, safe logging, insecure defaults and failure behavior as relevant.
+- [x] Patch or document authorized residual risks; never include private data in public evidence.
+- Evidence: `docs/research/prod-070-security.md` on branch `prod-070-security` (stacked on `prod-050-integration`; merge #45 → #47 → #48 → #49 → #50 → this): trust-boundary table (Link token, write gates, redaction, parsing validation, stubs), repo secret scan (no hardcoded secrets; CI signing secrets properly gated, builds.yml:343–361), permission/sensitive-data review (local-only, no telemetry), direct-dependency licence review against SPEC §7, insecure-defaults review (debug-sign warning, release-must-sign gate). Residuals recorded for the owner: transitive dependency licence/version audit on CI (not repo-supported; local `pub get` limited by the Windows Developer Mode symlink constraint), Windows signing (issue #26), ODIS/VCP data rights (PROD-010.1 §2). Acceptance: no unresolved release-blocking risk found in software scope; final re-gate after PROD-040/050 land and the owner schedules the residual audits.
 
 ### PROD-080 — Performance and resource use
 - Owner: unassigned · Dependencies: PROD-040, PROD-050 · Status: BACKLOG
@@ -506,23 +615,32 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: artifact links, hashes, install/upgrade/rollback results and candidate SHA. Acceptance: all required release artifacts verified; no release publication without authorization.
 
 ### PROD-100.1 — Verify Windows installer and portable launch
-- Parent: PROD-100 · Owner: Codex · Status: IMPLEMENTING · No implementation dependencies.
+- Parent: PROD-100 · Owner: Codex · Status: DONE · No implementation dependencies.
 - Claim and baseline: [issue #26](https://github.com/walladanger/Revline/issues/26), base `8bbdf513`, branch `codex/prod-100-1-windows-packaging`.
 - [x] Inspect [reported run](https://github.com/walladanger/Revline/actions/runs/47940021701) and its archives. Setup and the portable executable are unsigned, the portable artifact contains a second ZIP, and the Windows job never ran either package.
 - [x] On `659c8f4`, [Windows CI](https://github.com/walladanger/Revline/actions/runs/47947574823) passed the original portable and installed window checks and uploaded both artifacts.
-- [ ] On the updated candidate, verify portable and Start menu launch with five seconds of responsiveness. Missing shortcut, early exit, unresponsive window and timeout must fail before upload. Verify application source, assets, dependencies and local packages are covered by the PR trigger.
-- [x] The original PR verification recorded ZIP integrity and a single extraction layer. Rerun verification on the updated candidate.
-- Independent review and integration are pending. Keep Defender triage and Windows distribution readiness tracked in issue #26.
+- [x] On the updated candidate, portable and Start-menu launch with five seconds of responsiveness passed, and missing shortcut, early exit, unresponsive window and timeout fail before upload; application source, assets, dependencies and local packages are covered by the PR trigger. Verified in [Builds run 49209024696](https://github.com/walladanger/Revline/actions/runs/49209024696): all 6/6 jobs passed with `macos=true`; all 5 uploaded artifacts carry label `0.1.19+21939393.gh.49209024696.1`; portable archive is single-layer.
+- [x] The original PR verification recorded ZIP integrity and a single extraction layer; rerun verification on the updated candidate confirmed the single-layer portable archive.
+- [x] [Create APK run 49204512331](https://github.com/walladanger/Revline/actions/runs/49204512331) verified with signature. `app/pubspec.yaml` remains `0.1.19+19`.
+- Integrated on `main` and verified by the workflow and artifact evidence above. Windows builds remain unsigned; code signing and Microsoft Defender Security Intelligence submission are tracked separately in PROD-100.3.
 - Affected files: `.github/workflows/builds.yml`, `tools/test-windows-packages.ps1`, `README.md`. Rollback: revert the packaging workflow and documentation changes together.
 
 ### PROD-100.2 — Centralize Revline CI build versioning
-- Parent: PROD-100 · Owner: Codex · Status: TESTING · Depends on PR #27 for integration.
+- Parent: PROD-100 · Owner: Codex · Status: DONE · Depends on PR #27 for integration.
 - Claim: [issue #34](https://github.com/walladanger/Revline/issues/34). Branch `codex/prod-100-2-build-versioning` from `45f0cecf8e24d0da6410b6a8584f537dd9f786bf`.
 - Scope: Resolve CI identity once per run from the committed app version, UTC build time and GitHub run/attempt. Apply it to Windows, Linux, macOS and Android packages, including Create APK. Retain Windows launch checks and Android signing controls.
 - Acceptance: Rebuilds keep the stable version and receive new artifact labels. A stable tag must match the application's version core. Version mismatches fail before upload. Verify the package checks and versioned artifacts on every platform in Builds.
-- Checks: `python3 -m unittest discover -s tools -p test_build_version.py`, Builds platform jobs and Create APK. Independent review and integration pending.
+- Checks: `python3 -m unittest discover -s tools -p test_build_version.py` 5/5 pass; built-in version/build-identity checks passed. [Builds run 49209024696](https://github.com/walladanger/Revline/actions/runs/49209024696) passed all 6/6 jobs with `macos=true` and all 5 artifacts carry label `0.1.19+21939393.gh.49209024696.1`; [Create APK run 49204512331](https://github.com/walladanger/Revline/actions/runs/49204512331) verified with signature. `app/pubspec.yaml` remains `0.1.19+19`. Implementation is already on `main`.
 - Checkpoint: On `4204f62`, the version job and Linux package passed. The Android job stopped at partial signing configuration. The next checkpoint guards all release inputs on PRs and orders APK version codes across both workflows.
 - Rollback: revert the versioning PR. Preserve the Windows launch and Defender investigation in #26 and #27.
+
+### PROD-100.3 — Windows code signing and Microsoft Defender Security Intelligence submission
+- Parent: PROD-100 · Owner: unassigned · Status: BACKLOG · External/owner action.
+- Scope: Sign distributed Windows builds with an external code-signing certificate and submit the signed build to Microsoft Defender Security Intelligence.
+- Current state: Windows builds are unsigned; signing and Microsoft Defender Security Intelligence submission are not yet configured.
+- Acceptance: Valid code signature on distributed Windows setup and portable artifacts; Defender Security Intelligence submission recorded for the signed build.
+- Blockers: Requires an external code-signing certificate and owner action for signing and Defender submission.
+- Track signed distribution separately from unsigned verification in [issue #26](https://github.com/walladanger/Revline/issues/26).
 
 ### PROD-110 — Release and handover
 - Owner: unassigned · Dependencies: PROD-100 · Status: BACKLOG
@@ -561,6 +679,67 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects:
 - Handover: last verified action, exact next action, owner, branch, SHA, PR.
 ```
+
+### PROD-040.25 - Mode 09 information discovery
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / ELM transport.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Read supported Mode 09 information types per ECU and show them in Vehicle Details. Native dongles are excluded from this increment.
+- Acceptance: Follow advertised bitmap pages, retain ECU identity, handle benign errors, and verify with the demo adapter and a supported physical adapter.
+- Files: `obd_client.dart`, `car_panel.dart`, `vehicle_info_types_test.dart`.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH, so tests and compilation remain unverified.
+- Risks / handover: Verify SDK build, adapter responses and UI before integration. Revert the task commit if needed.
+
+### PROD-040.26 - Alarm activation delay
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / alarm monitor.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Persist optional activation delay, expose it in settings, and record alarm activations during logging. Existing rules default to immediate.
+- Acceptance: Verify delay, reset, hysteresis, persistence and missing reads with `computed_test.dart`, plus Flutter settings and logging checks.
+- Files: `alarms.dart`, `alarm_settings.dart`, `vehicle_repository.dart`, `computed_test.dart`.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH. Computed signals may still depend on cached inputs.
+- Risks / handover: Verify with the SDK and replayed polling before integration. Revert the task commit if needed.
+
+### PROD-040.27 - KW1281 pilot decoding regression tests
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / existing pilot decoder.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Test ECU matching, four measurement formats, raw preservation, zero divisor and incomplete groups. No hardware writes.
+- Acceptance: Run `dart test test/kline_measurements_test.dart` in `packages/obd_core` and the full package suite.
+- Verification: `git diff --check` passed. Dart unavailable on PATH, so tests have not run.
+- Risks / handover: Verify against the SDK and independently captured read-only fixtures before expanding the pilot.
+
+### PROD-060.2 - Shared signal overview
+
+- Parent / priority / owner / status / dependencies: PROD-060 / P2 / Codex / TESTING / live dashboard.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Toggle a shared phone and desktop overview of selected signals, units, alarms, missing readings and link loss.
+- Acceptance: Verify narrow and wide layouts, missing values and alarm status with Flutter tests and visual review.
+- Files: `signal_overview.dart`, `live_view.dart`. Read-only K-line regression coverage was also added in `kline_measurements_test.dart` for the existing KW1281 pilot.
+- Verification: `git diff --check` passed. Flutter and Dart unavailable on PATH. Per-signal freshness remains future work.
+- Risks / handover: Run Flutter analysis and tests, then inspect both layouts. Revert the task commit if needed.
+
+### PROD-040.28 - Desktop CAN trace analysis
+
+- Parent / priority / owner / status / dependencies: PROD-040 / P2 / Codex / TESTING / existing Terminal.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Open or paste timestamped classic `candump -L` traces. Group by interface and ID with counts, changes and mean interval. Offline only.
+- Acceptance: Verify parsing, invalid frames, size limits, desktop file selection and filtering. CAN FD, remote and error frames are skipped.
+- Verification: Tests added in `can_trace_test.dart`. Dart and Flutter unavailable on PATH. Run package tests and Flutter analysis before integration.
+- Risks / handover: No physical capture or live link in this increment. Revert the task changes if needed.
+
+### PROD-040.29 through PROD-040.34 - Desktop-first follow-up work
+
+See [desktop-first roadmap](docs/research/desktop-first-roadmap.md) for scope, dependencies and verification. All remain BACKLOG and unassigned. OpenBot dispatch was attempted through a local bridge status check and was unavailable because the automation directory was missing. No task was delivered. Create individual implementation records before starting each task.
+
+### PROD-060.3 - Unified desktop CAN workspace
+
+- Parent / priority / owner / status / dependencies: PROD-060 / P2 / Codex / TESTING / existing adapter traffic and trace parser.
+- Branch / base / remote / PR: `codex/desktop-first-can-workspace` / `227359fec058d50c81f8b844ec062776ee5aaa2b` / `320a302` / draft PR #43.
+- Scope: Put live adapter traffic, offline trace analysis and the existing console in one desktop workspace. Preserve the phone terminal.
+- Acceptance: Verify navigation, selected ID payload inspection, traffic filtering and pause/resume, and desktop layout at multiple widths.
+- Verification: `git diff --check` passed. Dart and Flutter unavailable on PATH. Compilation and UI tests remain pending.
+- Risks / handover: Live traffic is buffered adapter text. Raw physical capture and transmission require supported interfaces. Revert the workspace change if needed.
 
 ## 6. Evidence and change history
 

@@ -7,6 +7,7 @@ import 'package:revline/data/repositories/pack_repository.dart';
 import 'package:revline/data/repositories/settings_repository.dart';
 import 'package:revline/data/repositories/simulator_repository.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
+import 'package:revline/data/services/drives/drive_io.dart' show isDesktopPlatform;
 import 'package:revline/main.dart';
 import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/features/connect/connection_stages_view.dart';
@@ -50,6 +51,17 @@ Future<void> _openSimulator(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('desktop sidebar opens CAN workspace and simulator', (tester) async {
+    await _boot(tester);
+    if (isDesktopPlatform) {
+      await tester.tap(find.text('CAN workspace'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Adapter traffic'), findsOneWidget);
+    }
+    await _openSimulator(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('native sidebar opens simulator; all 12 sections and live themes render', (tester) async {
     final (settings, sim) = await _boot(tester);
     await _openSimulator(tester);

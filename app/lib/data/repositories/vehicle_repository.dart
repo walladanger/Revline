@@ -300,7 +300,20 @@ class VehicleRepository extends ChangeNotifier {
       if (d != null) {
         moduleScan = await _dongleExclusive(d, (d) => d.scanModules(onProgress: onProgress));
       } else {
-        moduleScan = await exclusive((c) => scanUdsModules(c.session, onProgress: onProgress));
+        moduleScan = await exclusive((c) {
+          // 29-bit CAN cars (Honda, many GM/Toyota/Hyundai) use normal-fixed
+          // addressing (18DA<ecu>F1): the brand-agnostic scan, with Honda's
+          // module list when the VIN says Honda/Acura. 11-bit cars keep the
+          // VAG UDS + TP2.0 scan.
+          if (c.session.protocol.is29Bit) {
+            return scanGenericUdsModules(
+              c.session,
+              options: GenericScanOptions(targets: isHondaVin(vin) ? hondaUdsTargets : genericObd29Targets),
+              onProgress: onProgress,
+            );
+          }
+          return scanUdsModules(c.session, onProgress: onProgress);
+        });
       }
       moduleScanAt = DateTime.now();
       final found = moduleScan!.where((r) => r.present).length;
@@ -308,6 +321,12 @@ class VehicleRepository extends ChangeNotifier {
       _snap(SnapKind.modules, encodeModules(moduleScan!));
       _mods.info('module scan: ${moduleScan!.where((r) => r.present).length} found in '
           '${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
+    } on NotCanBusException catch (e) {
+      // Not a failure: an older K-line / J1850 car has no CAN modules.
+      scanError = e.message;
+      moduleScan = null;
+      _event('module scan skipped: not a CAN car (${e.protocol.code})');
+      _mods.info('module scan skipped: ${e.protocol.description} is not CAN');
     } catch (e, st) {
       scanError = 'Scan failed: $e';
       _event('module scan failed: $e');
@@ -485,6 +504,46 @@ class VehicleRepository extends ChangeNotifier {
     final c = _dongleClient;
     if (c == null) return false;
     return _dongleExclusive(c, (d) => d.clearVagDtcs(tx: tx, rx: rx));
+  }
+
+  // ── pack live values (manufacturer `22` DIDs from an installed pack) ──
+  /// Last reading per pack row, keyed by [packLiveKey]. Kept until the next connect.
+  final packLive = <String, BrandLiveReading>{};
+
+  /// When each group was last read.
+  final packLiveAt = <String, DateTime>{};
+
+  /// The group being read now (one at a time; live polling pauses meanwhile).
+  String? packLiveGroup;
+  String? packLiveError;
+
+  /// Read one group of pack rows with the adapter to itself. Read-only: only
+  /// `22` and, for rows that ask for it, `10 03` … `10 01` (see `readBrandLive`).
+  Future<void> readPackLive(String group, List<BrandLivePid> rows) async {
+    if (packLiveGroup != null || !isConnected || rows.isEmpty) return;
+    if (isDongle) {
+      packLiveError = 'Pack values need an ELM327-type adapter.';
+      notifyListeners();
+      return;
+    }
+    packLiveGroup = group;
+    packLiveError = null;
+    notifyListeners();
+    _event('pack live read: $group (${rows.length})');
+    try {
+      final out = await exclusive((c) => readBrandLive(c.session, rows));
+      for (final r in out) {
+        packLive[packLiveKey(r.pid)] = r;
+      }
+      packLiveAt[group] = DateTime.now();
+      _mods.info('pack live $group: ${out.where((r) => r.ok).length}/${out.length} read');
+    } catch (e) {
+      packLiveError = e is StateError ? e.message : 'Read failed: $e';
+      _mods.warning('pack live $group failed: $e');
+    } finally {
+      packLiveGroup = null;
+      notifyListeners();
+    }
   }
 
   // ── exclusive access (adapter self-test, module scans, VAG work) ──
@@ -696,6 +755,9 @@ class VehicleRepository extends ChangeNotifier {
     _reopenKLine = null;
     moduleScan = null;
     moduleScanAt = null;
+    packLive.clear();
+    packLiveAt.clear();
+    packLiveError = null;
     identityRead = false;
     // The adapter may be a different one too: its protocol and firmware
     // mustn't show against the new one if this connect fails.
@@ -1465,8 +1527,20 @@ class VehicleRepository extends ChangeNotifier {
           lows[e.key] = lows[e.key] == null ? v : math.min(v, lows[e.key]!);
           highs[e.key] = highs[e.key] == null ? v : math.max(v, highs[e.key]!);
         }
-        final fresh = alarms.check(alarmRules, values, now);
+        // A failed read must interrupt a pending alarm for that PID. Other
+        // signals may be scheduled for a later polling cycle.
+        final alarmValues = Map<int, double>.of(values);
+        for (final p in due) {
+          if (!r.containsKey(p.pid)) alarmValues.remove(p.pid);
+        }
+        final fresh = alarms.check(alarmRules, alarmValues, now);
         silencedAlarms.retainWhere(alarms.active.containsKey);
+        if (logging) {
+          for (final a in fresh) {
+            final name = pidById[a.rule.pid]?.label ?? 'PID ${a.rule.pid}';
+            _logEvent('Alarm: $name ${a.high ? 'above' : 'below'} threshold');
+          }
+        }
         if (fresh.isNotEmpty) onAlarm?.call(fresh);
         final spd = r[0x0D]?.value;
         if (spd != null) {
@@ -2038,4 +2112,5 @@ class VehicleRepository extends ChangeNotifier {
   }
 }
 
-
+/// Stable key of a pack live row: its id, else module + DID + name.
+String packLiveKey(BrandLivePid p) => p.id ?? '${p.tx ?? 0}:${p.did}:${p.name}';
