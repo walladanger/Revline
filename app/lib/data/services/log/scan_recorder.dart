@@ -6,6 +6,7 @@ import '../../../version.dart';
 import '../../repositories/vehicle_repository.dart';
 import 'capture_file.dart';
 import 'debug_log.dart';
+import 'log_store.dart';
 
 /// What one scan-and-record run produced.
 class ScanCapture {
@@ -52,6 +53,12 @@ class ScanRecorder {
 
   static String _two(int v) => v.toString().padLeft(2, '0');
 
+  /// Platform-native join (the debug log's rule): `/` would not match the
+  /// paths `listSync` reports on Windows.
+  static String _join(String dir, String name) => dir.endsWith(logPathSeparator)
+      ? '$dir$name'
+      : '$dir$logPathSeparator$name';
+
   static String fileName(DateTime t) =>
       'tp20-scan-${t.year}${_two(t.month)}${_two(t.day)}-${_two(t.hour)}${_two(t.minute)}${_two(t.second)}.log';
 
@@ -93,7 +100,7 @@ class ScanRecorder {
     String? path;
     String? writeError;
     try {
-      path = '${await dir()}/${fileName(started)}';
+      path = _join(await dir(), fileName(started));
       sub = Logger.root.onRecord.listen((r) {
         try {
           lines.add(RevLog.format(r));
@@ -142,7 +149,8 @@ class ScanRecorder {
 
   Future<void> _prune(String justWritten) async {
     try {
-      final dirPath = justWritten.substring(0, justWritten.lastIndexOf('/'));
+      // Both separators: the capture path is platform-native (see [_join]).
+      final dirPath = justWritten.substring(0, justWritten.lastIndexOf(RegExp(r'[\\/]')));
       final files = await listCaptureFiles(dirPath);
       for (final f in files.skip(keep)) {
         if (f.path != justWritten) await deleteCaptureFile(f.path);
