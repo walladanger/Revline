@@ -38,7 +38,7 @@ class SignalOverview extends StatelessWidget {
                     color: color, size: 18),
                 const SizedBox(width: 8),
                 Expanded(child: Text(p.label, style: TextStyle(color: t.text))),
-                Text(missing ? '--' : '${units.format(p, value!)} ${units.unit(p)}',
+                Text(missing ? '--' : '${units.format(p, value)} ${units.unit(p)}',
                     style: TextStyle(color: t.text)),
                 const SizedBox(width: 12),
                 Text(status, style: TextStyle(color: color, fontSize: 12)),
