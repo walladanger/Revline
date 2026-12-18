@@ -177,7 +177,8 @@ class CarPhotoCredit extends StatelessWidget {
 
 /// Level with the name (which overlaps it); clear of the chips on the left
 /// and the buttons bottom right.
-const _pictureInsets = EdgeInsets.fromLTRB(104, 14, 14, 40);
+// The name and the small controls take the top 52 px; the rest is the car's.
+const _pictureInsets = EdgeInsets.fromLTRB(16, 52, 16, 18);
 
 /// The model's line drawing, when there's no photo.
 TracedDrawings? _fallbackTraced;
