@@ -76,6 +76,7 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
 - [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
+- [ ] PROD-060.7 — Garage car card: controls moved off the car picture — REVIEW (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -521,6 +522,16 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Acceptance: no service line in the header; name/details readable over the picture (floor 15/12 pt); chips stacked left; every catalogue row draws without NaN; nothing added to the app bundle beyond the table.
 - Test plan: `flutter analyze`; `flutter test --exclude-tags shots` (new: `car_photo_test.dart`, `car_shape_test.dart`, `traced_drawings_test.dart`); visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart` (two pre-existing failures there on `46d153c`: the tests tap a "Care" tab that PROD-060.1 removed).
 - Evidence (2026-12-16 UTC, Linux, Flutter 3.50.1): `flutter analyze` — only the known `signal_overview.dart:41` warning; `flutter test --exclude-tags shots` 257 passed, 1 skipped, 1 failed (`can_workspace_test`, fails on main too). Independent review pending.
+- Rollback: revert the branch.
+
+### PROD-060.7 — Garage car card: controls off the car picture
+- Parent / requirement / issue: PROD-060; owner request 2026-12-18 (annotated screenshot): the rotate / edit / menu buttons and the codes / Loaded / Connect chips sat on the car drawing and kept it small; move them and make them smaller so the car can be larger.
+- Priority / owner / status / dependencies: P2 / Claude / REVIEW / PROD-060.6 (merged).
+- Branch / base SHA / PR: `feat/prod-060.7-card-controls` / `e58b4e5` / draft PR.
+- Scope: `car_panel.dart` open header — status becomes 22 px dots after the name (codes count, Loaded ✓ / Connected link, Connect power; Load stays a small labelled button on cars that aren't loaded), rotate / edit / ⋮ become 18 px icons in 32 px buttons beside the collapse arrow, top right. `car_photo.dart` — picture insets `(16, 52, 16, 18)` (was `(104, 14, 14, 40)`), so the drawing spans the banner's width. Non-goals: banner height, closed-card row.
+- Acceptance: nothing drawn over the car on the open card; every control still reachable with one tap and has a tooltip / semantics label.
+- Test plan: `flutter analyze`; `flutter test --exclude-tags shots`; visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart --plain-name "phone: "` (2 pre-existing failures that tap the removed Care tab).
+- Evidence (2026-12-18 UTC, Linux, Flutter 3.50.1): `flutter analyze` no issues; `flutter test --exclude-tags shots` 267 passed, 1 skipped; before/after shots reviewed.
 - Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
