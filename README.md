@@ -61,6 +61,8 @@
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.44 — 29-bit CAN module scan (normal-fixed 18DA<ecu>F1, Honda first) — REVIEW (Claude; owner Honda car check pending)
+- [ ] PROD-040.45 — Add nullable min/max to BrandLivePid (match DataObjectSpec) — BACKLOG (unassigned)
+- [ ] PROD-040.46 — Live-data screen for pack values (BrandLivePid/UdsProfile) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
 - [ ] PROD-060 - Verify UI/UX and supported platform behavior - REVIEW (OpenBot)
 - [ ] PROD-060.4 - Accessibility audit and semantics pass - BACKLOG (unassigned)
@@ -68,8 +70,9 @@
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
-- [ ] PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
+- [ ] PROD-060.7 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
+- [ ] PROD-060.8 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
+- [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG

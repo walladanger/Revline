@@ -33,7 +33,8 @@ void main() {
 bad line
 ''');
     expect(result.accepted, 1);
-    expect(result.skipped, 5);
+    // Six nonblank lines are rejected: timestamp, FD, remote, ID, data, syntax.
+    expect(result.skipped, 6);
     expect(result.channels.single.meanIntervalMs, isNull);
   });
 

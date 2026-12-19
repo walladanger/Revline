@@ -101,6 +101,8 @@ class VehicleRepository extends ChangeNotifier {
   HandshakeAttemptSnapshot? get handshakeSnapshot => _handshake?.snapshot;
   int get handshakeAttemptId => _attemptId;
 
+  bool _disposed = false;
+
   /// Successful automatic reconnections this session.
   int reconnects = 0;
 
@@ -1437,7 +1439,7 @@ class VehicleRepository extends ChangeNotifier {
     values.clear();
     hz = 0;
     voltage = null;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   static const _fast = {0x0C, 0x0D, 0x11, 0x04, 0x0B, 0x10, 0x0E, 0x45, 0x49, 0x4C, 0x06, 0x14, 0x44, 0x62, 0x47, 0x5A};
@@ -2101,13 +2103,15 @@ class VehicleRepository extends ChangeNotifier {
     try {
       await ss?.close();
     } catch (_) {}
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     return path ?? logPath;
   }
 
   @override
   void dispose() {
-    disconnect();
+    // Socket and recording cleanup may finish after the notifier is disposed.
+    _disposed = true;
+    unawaited(disconnect());
     super.dispose();
   }
 }

@@ -66,6 +66,8 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-040.41 — PDF health report export (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.43 — CAN bus monitor: ATMA capture, frame analysis, DBC import (P1 gap) — BACKLOG (unassigned)
 - [ ] PROD-040.44 — 29-bit CAN module scan (normal-fixed 18DA<ecu>F1, Honda first) — REVIEW (Claude; owner Honda car check pending)
+- [ ] PROD-040.45 — Add nullable min/max to BrandLivePid (match DataObjectSpec) — BACKLOG (unassigned)
+- [ ] PROD-040.46 — Live-data screen for pack values (BrandLivePid/UdsProfile) — BACKLOG (unassigned)
 - [ ] PROD-050 - Verify integrations, persistence, compatibility and recovery - REVIEW (OpenBot)
 - [ ] PROD-060 - Verify UI/UX and supported platform behavior - REVIEW (OpenBot)
 - [ ] PROD-060.4 - Accessibility audit and semantics pass - BACKLOG (unassigned)
@@ -73,8 +75,10 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
-- [ ] PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
+- [ ] PROD-060.7 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
+- [ ] PROD-060.8 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
+
+- [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
@@ -281,6 +285,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: no clean-room content yet for any specific make — pack content must be derived from public standards or own measurements, never from Car Scanner/CaRPM tables.
 - Handover: next action — author 3–4 packs (e.g. VAG, Toyota, Ford, Hyundai/Kia) from public address ranges, marking confidence per row.
 - Update 2026-12-07: seed-from-scan added (`fromScan`/`toJson`), so the pack content comes from a measured car. Full suite now 469 passing. Authoring the first real packs still needs a scan of each car; no addresses were invented.
+- Update 2026-12-15: `BrandLivePid`/`UdsProfile` gained a `models` list (VIN chars 7–8) so a live PID can be scoped to one platform instead of every car the pack covers; added `UdsProfile.livePidsFor(vin)`. Merged PR #38, with the first model-gated data (10 CC-only PQ35 signals) in the companion `revline-data-pack#1` (merged). Full `obd_core` suite 528 passing. Not in that PR, tracked separately: PROD-040.46 (an app screen that actually shows these pack-declared live values) and PROD-040.45 (nullable `min`/`max` on `BrandLivePid`, matching `DataObjectSpec`).
 
 ### PROD-040.3 — Mode 06 and Mode 05 read-only support
 - Parent / requirement / issue: PROD-040; gap found in the protocol audit (no Mode 05/06 in `obd_client.dart`).
@@ -490,6 +495,17 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Evidence: `packages/obd_core/test/uds29_scan_test.dart` against a fake genuine-v1.5 ELM on CAN 29/500 (`test/support/uds29_elm.dart`); obd_core `dart test`, app `flutter analyze` + `flutter test --exclude-tags shots`.
 - Acceptance still open: one read-only scan on a real CAN-era Honda (hardware; mocks can't establish it). Rollback: revert the branch; 11-bit paths are untouched.
 
+### PROD-040.45 — Add nullable min/max to BrandLivePid
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.2 (merged); informs PROD-040.46 (gauge range needs a min/max to show).
+- Scope: add `min`/`max` (both nullable `num?`) to `BrandLivePid`, parsed/serialized the same way `DataObjectSpec` already carries them (validation/display hints only, never range-enforced on write). Acceptance: a pack row with `min`/`max` round-trips through `BrandLivePid.parse`/`toJson`; a row without them stays `null` rather than defaulting to 0.
+- Handover: reconcile with the overlapping min/max implementation in open PR #39 before starting.
+
+### PROD-040.46 — Live-data screen for pack values
+- ID note: renumbered from PROD-040.44 when main assigned that ID to the 29-bit CAN scan.
+- Owner: unassigned · Status: BACKLOG · Dependencies: PROD-040.2 (merged — provides `UdsProfile.livePidsFor`).
+- Scope: a Live-screen source that reads a connected car's `uds.live` entries (`DongleVag.readDid`/`readDataObject`, decoded with `BrandLivePid.decode`) alongside the existing standard-PID gauges, filtered through `livePidsFor(vin)` so a model-gated signal (e.g. a CC-only PQ35 identifier) only ever appears on a car whose VIN matches. Acceptance: a pack declaring a model-gated live PID shows as a gauge/row on a matching VIN and never on a non-matching one from the same brand pack; an ungated PID shows on every car the pack covers.
+- Handover: reconcile with PR #44 (merged into the branch for open PR #39, not main) before starting.
+
 ### PROD-060.1 — Phone bar: Care folded into Vehicle, ← back
 - Parent / requirement / issue: PROD-060; owner request 2026-12-13 (screenshot) "Merge vehicle and care … Replace the care button with a navigation back button"; approved Agent-tab design §8 (2026-12-01).
 - Priority / owner / status / dependencies: P1 / Claude / REVIEW / none.
@@ -498,7 +514,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Test plan: `flutter test test/tp20_scan_record_test.dart test/glass_bars_test.dart`.
 - Rollback: revert the branch.
 
-### PROD-060.2 — Live eight-stage diagnostic connection screen driven by actual ECU handshake
+### PROD-060.7 — Live eight-stage diagnostic connection screen driven by actual ECU handshake
 - Parent / requirement / issue: PROD-060; [issue #30](https://github.com/walladanger/Revline/issues/30) (P0: Live eight-stage diagnostic connection screen driven by actual ECU handshake).
 - Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / none.
 - Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.2-eight-stage-connect` / `227359fec058d50c81f8b844ec062776ee5aaa2b` (main has since moved to `80ede1f`; no rebase performed on this tracker refresh) / `4b125b2` + this tracker-refresh commit / [PR #41](https://github.com/walladanger/Revline/pull/41) (open, CI Auditor: code and tests approved).
@@ -526,11 +542,11 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: independent review, CI, and physical hardware verification remain pending; VIN/optional identity availability depends on ECU support.
 - Handover: next action — Github Ops commit/push/open PR and CI Auditor verify; Track C #31 reuses exported handshake stage contract.
 
-### PROD-060.3 — Native Vehicle Simulator workspace inside Revline desktop
+### PROD-060.8 — Native Vehicle Simulator workspace inside Revline desktop
 - Parent / requirement / issue: PROD-060; [issue #31](https://github.com/walladanger/Revline/issues/31) (P0: Native Vehicle Simulator workspace inside Revline desktop).
-- Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / shares the PROD-060.2 eight-stage handshake contract.
+- Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / shares the PROD-060.7 eight-stage handshake contract.
 - Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.3-desktop-vehicle-simulator` / **retargeted onto `feat/prod-060.2-eight-stage-connect` head `6c84974`** — the simulator genuinely imports #41's `connection_stages.dart` contract (models, engine and `simulator_view.dart` checklist), so the eight-stage commit cannot be dropped; PR #42's base is now the #41 branch and its diff against that base is simulator-only / post-retarget checkpoint: simulator `fb4a3d1` + tracker flags / [PR #42](https://github.com/walladanger/Revline/pull/42) (open). Earlier same-day rebase onto main `80ede1f` (head `d9bf3ed`) superseded by this retarget.
-- Owner decision needed (ID collision / supersession check): main now carries its own PROD-060.2 "Shared signal overview" and PROD-060.3 "Unified desktop CAN workspace" (Codex, merged via #43), while this branch's records and checklist rows reuse those IDs for the eight-stage connect screen (#30) and the Vehicle Simulator (#31). The features look distinct — the simulator generates synthetic ECU traffic for development/testing, the CAN workspace analyses captured real traffic — so nothing here appears superseded, but the duplicate IDs (and whether the simulator should later feed the CAN workspace) are the owner's call; branch content is kept as-is per Lead instruction. The branch now sits directly on #41's post-tracker-fix head `6c84974`, so it inherits the corrected eight-stage record text; #41 must merge before #42.
+- ID collision resolved (2026-12-19, owner-approved): this record was PROD-060.3 in PR #41 and is now PROD-060.8; the eight-stage record was PROD-060.2 and is now PROD-060.7. Main's PROD-060.2 "Shared signal overview" and PROD-060.3 "Unified desktop CAN workspace" records are unchanged. The simulator still shares the PROD-060.7 eight-stage contract.
 - Scope: permanent **Simulator** item in the existing desktop sidebar opening in the main workspace; shared pure-Dart deterministic simulator core, in-process transport and opt-in LAN TCP ELM-compatible endpoint; editable synthetic profiles/modules/sensors/ignition/voltage/DTC/freeze-frame/faults; scenario import/export, seed, runner, results export, reset and emergency stop; all 12 internal sections with real TX/RX console and #30 eight-stage integration; persistent session status/stop across navigation and safe exit shutdown; existing Revline tokens/cards/glass/typography/icons only. Non-goals: separate app/window/installer, independent palette, physical vehicle forwarding or real ECU writes, WAN/public bind, invented hardware validation.
 - Affected code paths/interfaces/data: `packages/obd_core/lib/src/simulator/{simulator_models.dart,vehicle_simulator.dart}` (new, exported from `obd_core.dart`), `app/lib/data/repositories/simulator_repository.dart` (new), `app/lib/data/services/simulator_server*.dart` (new conditional TCP server), `app/lib/ui/features/simulator/{simulator_view.dart,simulator_forms.dart}` (new), `app/lib/ui/shell.dart`, `app/lib/main.dart`, `app/lib/data/repositories/vehicle_repository.dart`, `app/lib/ui/features/connect/connect_sheet.dart`, tests under `packages/obd_core/test/` and `app/test/`.
 - Implementation:
@@ -554,6 +570,18 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Risks / rollback: simulator data is in-memory and synthetic only; rollback removes new simulator files/exports and the shell/main/connect-sheet hooks without changing real transport behavior or the merged #30 contract.
 - Blockers / open defects: independent review, CI/Windows build and physical Android Wi-Fi validation pending; no hardware validation claim.
 - Handover: next action — Github Ops commit/push/open PR (`Fixes #31`), CI Auditor verify checks and Windows Builds; owner merge; physical Android validation tracked separately.
+
+### PROD-060.6 — Garage car card: car photo banner
+- Parent / requirement / issue: PROD-060; owner request 2026-12-16 (annotated screenshot of the Vehicle tab): remove the service line under the car name, add a stock photo of the car with its background removed, shrink the car's name and details a little and lay them over the photo without making them hard to read; photos fetched automatically for most major makes and models.
+- Priority / owner / status / dependencies: P2 / Claude / IMPLEMENTING / none.
+- Branch / base SHA / PR: `feat/prod-060.6-car-photo-banner` / `46d153c` / draft PR (this change).
+- Scope: `car_panel.dart` header — closed card stays a compact row (service line removed); the open card is a 212 px picture banner from the name down to the buttons: name (15.5) and details (12) over a dark top fade, codes / Loaded / Connect stacked compact (92 px) down the left, edit and menu bottom right (owner markup 2026-12-16). `car_photo.dart` — `CarPhotoKey`, pluggable `CarPhotoSource`, `CarPhotos` (on-demand fetch, disk cache, a week's negative cache, offline-safe), credit line. `data/cars/` — side-view line drawings: `car_shape.dart` (9 body styles, proportions from each model's length/height/wheelbase, `toSvg()`), `car_catalogue.dart` (~220 rows, major makes), `car_lookup.dart` (make aliases, model word match, year ranges); `tool/car_gallery.dart` renders all of them for review. Order: photo if a source has one → the model's drawing → plain outline. Non-goals: bundling photos.
+- Traced drawings (owner chose 2026-12-16): `tools/car_trace/trace.py` finds a CC0/PD/CC BY/CC BY-SA photo per catalogue row on Wikimedia Commons, removes the background (rembg U²-Net), keeps true side views (cut-out 2–3.8× wider than tall, turned to face left) or front three-quarter views (`--view 34`, 1.25–2×), and traces outline + inner edges into an SVG (≤2,400 points) with a `.json` credit. `.github/workflows/car-drawings.yml`: samples on PRs as an artifact; full run by hand, `publish` uploads to the `car-drawings` release (never committed or bundled — each drawing keeps its photo's licence). App: `traced_drawings.dart` downloads `<slug>.svg` / `<slug>-34.svg` on demand, caches them, shows the credit; rotate button on the banner switches side ↔ angled (traced three-quarter view, else the side view turned 28° in perspective), drag to turn by hand. `tools/car_trace/LOCAL_AGENT_PROMPT.md`: hand-off for the owner's local agent to grow the catalogue to every model and run/check the trace.
+- Local check (2026-12-16): `trace.py --photo` on a synthetic test image → background removed, flipped to face left, 5.0 KB SVG (2.1 KB gzipped). Real Commons photos not reachable from this cloud workspace; first real run is the PR's workflow sample.
+- Acceptance: no service line in the header; name/details readable over the picture (floor 15/12 pt); chips stacked left; every catalogue row draws without NaN; nothing added to the app bundle beyond the table.
+- Test plan: `flutter analyze`; `flutter test --exclude-tags shots` (new: `car_photo_test.dart`, `car_shape_test.dart`, `traced_drawings_test.dart`); visual review via `flutter test --update-goldens --run-skipped --tags shots test/garage_shots_test.dart` (two pre-existing failures there on `46d153c`: the tests tap a "Care" tab that PROD-060.1 removed).
+- Evidence (2026-12-16 UTC, Linux, Flutter 3.50.1): `flutter analyze` — only the known `signal_overview.dart:41` warning; `flutter test --exclude-tags shots` 257 passed, 1 skipped, 1 failed (`can_workspace_test`, fails on main too). Independent review pending.
+- Rollback: revert the branch.
 
 ### PROD-050 — Integration, persistence and recovery
 - Owner: Lead Programmer (OpenBot) · Dependencies: PROD-030, PROD-040 · Status: REVIEW

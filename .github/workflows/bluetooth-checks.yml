@@ -1,5 +1,11 @@
 name: Bluetooth reliability checks
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "packages/**"
+      - ".github/workflows/bluetooth-checks.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -8,11 +14,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   core:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           flutter-version: '3.50.1'
           channel: stable
@@ -21,11 +30,14 @@ jobs:
         working-directory: packages/obd_core
         run: dart pub get && dart test
   app:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           flutter-version: '3.50.1'
           channel: stable
