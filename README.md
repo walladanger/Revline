@@ -70,8 +70,8 @@
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-060.7 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
-- [ ] PROD-060.8 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
+- [ ] PROD-060.8 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
+- [ ] PROD-060.9 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
 - [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG

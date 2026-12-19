@@ -75,8 +75,8 @@ The README's visible checklist is a short mirror of this section, not a second s
 - [ ] PROD-060.2 - Shared signal overview inspired by muki01 dashboard - TESTING (Codex)
 - [ ] PROD-060.3 - Unified desktop CAN workspace - TESTING (Codex)
 - [ ] PROD-060.1 — Phone bar: Care folded into Vehicle, ← back button and phone back history — REVIEW (Claude)
-- [ ] PROD-060.7 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
-- [ ] PROD-060.8 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
+- [ ] PROD-060.8 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
+- [ ] PROD-060.9 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
 
 - [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
@@ -514,7 +514,7 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Test plan: `flutter test test/tp20_scan_record_test.dart test/glass_bars_test.dart`.
 - Rollback: revert the branch.
 
-### PROD-060.7 — Live eight-stage diagnostic connection screen driven by actual ECU handshake
+### PROD-060.8 — Live eight-stage diagnostic connection screen driven by actual ECU handshake
 - Parent / requirement / issue: PROD-060; [issue #30](https://github.com/walladanger/Revline/issues/30) (P0: Live eight-stage diagnostic connection screen driven by actual ECU handshake).
 - Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / none.
 - Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.2-eight-stage-connect` / `227359fec058d50c81f8b844ec062776ee5aaa2b` (main has since moved to `80ede1f`; no rebase performed on this tracker refresh) / `4b125b2` + this tracker-refresh commit / [PR #41](https://github.com/walladanger/Revline/pull/41) (open, CI Auditor: code and tests approved).
@@ -542,11 +542,11 @@ Every actionable task has a persistent record with a unique stable ID. Use one r
 - Blockers / open defects: independent review, CI, and physical hardware verification remain pending; VIN/optional identity availability depends on ECU support.
 - Handover: next action — Github Ops commit/push/open PR and CI Auditor verify; Track C #31 reuses exported handshake stage contract.
 
-### PROD-060.8 — Native Vehicle Simulator workspace inside Revline desktop
+### PROD-060.9 — Native Vehicle Simulator workspace inside Revline desktop
 - Parent / requirement / issue: PROD-060; [issue #31](https://github.com/walladanger/Revline/issues/31) (P0: Native Vehicle Simulator workspace inside Revline desktop).
-- Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / shares the PROD-060.7 eight-stage handshake contract.
+- Priority / owner / status / dependencies: P0 / Lead Programmer / REVIEW / shares the PROD-060.8 eight-stage handshake contract.
 - Branch / base SHA / latest remote checkpoint / PR: `feat/prod-060.3-desktop-vehicle-simulator` / **retargeted onto `feat/prod-060.2-eight-stage-connect` head `6c84974`** — the simulator genuinely imports #41's `connection_stages.dart` contract (models, engine and `simulator_view.dart` checklist), so the eight-stage commit cannot be dropped; PR #42's base is now the #41 branch and its diff against that base is simulator-only / post-retarget checkpoint: simulator `fb4a3d1` + tracker flags / [PR #42](https://github.com/walladanger/Revline/pull/42) (open). Earlier same-day rebase onto main `80ede1f` (head `d9bf3ed`) superseded by this retarget.
-- ID collision resolved (2026-12-19, owner-approved): this record was PROD-060.3 in PR #41 and is now PROD-060.8; the eight-stage record was PROD-060.2 and is now PROD-060.7. Main's PROD-060.2 "Shared signal overview" and PROD-060.3 "Unified desktop CAN workspace" records are unchanged. The simulator still shares the PROD-060.7 eight-stage contract.
+- ID collision resolved (2026-12-19, owner-approved): this record was PROD-060.3 in PR #41 and is now PROD-060.9; the eight-stage record was PROD-060.2 and is now PROD-060.8. Main's PROD-060.2 "Shared signal overview" and PROD-060.3 "Unified desktop CAN workspace" records are unchanged. The simulator still shares the PROD-060.8 eight-stage contract. PROD-060.7 was taken on feat/prod-060.7-card-controls (garage card controls), so the eight-stage record moved from .7 to .8 on 2026-12-19.
 - Scope: permanent **Simulator** item in the existing desktop sidebar opening in the main workspace; shared pure-Dart deterministic simulator core, in-process transport and opt-in LAN TCP ELM-compatible endpoint; editable synthetic profiles/modules/sensors/ignition/voltage/DTC/freeze-frame/faults; scenario import/export, seed, runner, results export, reset and emergency stop; all 12 internal sections with real TX/RX console and #30 eight-stage integration; persistent session status/stop across navigation and safe exit shutdown; existing Revline tokens/cards/glass/typography/icons only. Non-goals: separate app/window/installer, independent palette, physical vehicle forwarding or real ECU writes, WAN/public bind, invented hardware validation.
 - Affected code paths/interfaces/data: `packages/obd_core/lib/src/simulator/{simulator_models.dart,vehicle_simulator.dart}` (new, exported from `obd_core.dart`), `app/lib/data/repositories/simulator_repository.dart` (new), `app/lib/data/services/simulator_server*.dart` (new conditional TCP server), `app/lib/ui/features/simulator/{simulator_view.dart,simulator_forms.dart}` (new), `app/lib/ui/shell.dart`, `app/lib/main.dart`, `app/lib/data/repositories/vehicle_repository.dart`, `app/lib/ui/features/connect/connect_sheet.dart`, tests under `packages/obd_core/test/` and `app/test/`.
 - Implementation:
