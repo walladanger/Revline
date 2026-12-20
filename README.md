@@ -73,6 +73,7 @@
 - [ ] PROD-060.8 — Live eight-stage diagnostic connection screen driven by actual ECU handshake — REVIEW (Lead Programmer)
 - [ ] PROD-060.9 — Native Vehicle Simulator workspace inside Revline desktop — REVIEW (Lead Programmer)
 - [ ] PROD-060.6 — Garage car card: car picture banner (photo or line drawing) with the name over it — IMPLEMENTING (Claude)
+- [ ] PROD-060.7 — Garage car card: controls moved off the car picture — REVIEW (Claude)
 - [ ] PROD-070 - Complete security, privacy, dependency and license review - REVIEW (OpenBot)
 - [ ] PROD-080 — Measure performance, resource usage and regressions — BACKLOG
 - [ ] PROD-090 — Independent end-to-end QA and acceptance — BACKLOG
