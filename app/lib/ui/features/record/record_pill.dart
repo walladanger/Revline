@@ -124,7 +124,7 @@ class _RecGlowState extends State<RecGlow> {
   }
 }
 
-/// The record button on every preset (PROD-040.18), efi2000-style split pill:
+/// The record button on every preset (PROD-040.47), efi2000-style split pill:
 /// "● Record | ⌄". Tap records the default set; the chevron opens the quick
 /// menu. Recording: "Stop · m:ss" with a slow red glow; amber "· low" while
 /// the data quality is low. Greyed until an adapter is connected.

@@ -80,6 +80,49 @@ void main() {
       await client.disconnect();
     });
 
+    test('live PIDs with a models list only apply to that VIN model code', () {
+      final p = DataPack.parse(jsonEncode({
+        'meta': {'format': 'revline-pack', 'schema': 1, 'id': 'x', 'make': 'Example', 'version': '1'},
+        'uds': {
+          'live': [
+            {'did': '1626', 'name': 'Radiator output coolant T', 'unit': 'celsius', 'bytes': 2, 'scale': 0.1, 'offset': -273.1, 'models': ['AN']},
+            {'did': 'F190', 'name': 'Generic signal', 'unit': ''},
+          ],
+        },
+      }));
+
+      final u = p.uds!;
+      const ccVin = 'WVWBN7AN7EE512345';
+      const otherVin = 'WAULFAFR4EA054648';
+      final cc = u.livePidsFor(ccVin);
+      final other = u.livePidsFor(otherVin);
+
+      expect(cc.map((e) => e.name), containsAll(['Radiator output coolant T', 'Generic signal']));
+      expect(other.map((e) => e.name), ['Generic signal'], reason: 'CC-only signal stays off another VW-group car');
+
+      final ccOnly = u.livePids.firstWhere((e) => e.name == 'Radiator output coolant T');
+      expect(ccOnly.appliesToVin(ccVin), isTrue);
+      expect(ccOnly.appliesToVin(otherVin), isFalse);
+      expect(ccOnly.appliesToVin(null), isFalse);
+      expect(ccOnly.models, ['AN']);
+    });
+
+    test('BrandLivePid.toJson round-trips including models', () {
+      const p = BrandLivePid(
+        did: 0x1626,
+        name: 'Radiator output coolant T',
+        unit: 'celsius',
+        bytes: 2,
+        scale: 0.1,
+        offset: -273.1,
+        models: ['AN'],
+      );
+      final back = BrandLivePid.parse(p.toJson())!;
+      expect(back.did, p.did);
+      expect(back.models, ['AN']);
+      expect(back.decode([0x0B, 0xB8]), closeTo(p.decode([0x0B, 0xB8])!, 0.0001));
+    });
+
     test('absent modules and K-line results are left out of a seeded profile', () {
       final prof = UdsProfile.fromScan([
         ModuleResult(UdsModule('01', 'Engine', 0x7E0, 0x7E8))

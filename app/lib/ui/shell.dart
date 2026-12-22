@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:material_ui/material_ui.dart';
 import 'package:obd_core/obd_core.dart';
 import 'package:provider/provider.dart';
@@ -17,6 +18,7 @@ import '../data/services/frame_stats.dart';
 import '../data/services/storage/data_folder.dart';
 import '../data/repositories/link_repository.dart';
 import '../data/repositories/settings_repository.dart';
+import '../data/repositories/simulator_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
 import '../data/services/usb_otg.dart';
 import 'core/tokens.dart';
@@ -38,13 +40,15 @@ import 'features/live/live_view.dart';
 import 'features/more/more_view.dart';
 import 'features/service/service_view.dart';
 import 'features/settings/settings_view.dart';
+import 'features/simulator/simulator_view.dart';
 import 'features/storage/storage_view.dart' show moveDataFolder;
 import 'features/terminal/terminal_view.dart';
+import 'features/terminal/can_workspace_view.dart';
 import 'features/vehicle/car_panel.dart' show carTitle;
 import 'features/vehicle/vehicle_view.dart';
 import 'features/settings/alarm_settings.dart';
 
-enum Section { live, codes, vehicle, service, care, drives, dash, terminal, link, settings, more }
+enum Section { live, codes, vehicle, service, care, drives, dash, terminal, simulator, link, settings, more }
 
 extension SectionX on Section {
   String get label => switch (this) {
@@ -55,7 +59,8 @@ extension SectionX on Section {
         Section.care => 'Care',
         Section.drives => 'Drives',
         Section.dash => 'Dash',
-        Section.terminal => 'Terminal',
+        Section.terminal => isDesktopPlatform ? 'CAN workspace' : 'Terminal',
+        Section.simulator => 'Simulator',
         Section.link => 'Link',
         Section.settings => 'Settings',
         Section.more => 'More',
@@ -68,7 +73,8 @@ extension SectionX on Section {
         Section.care => Icons.build_rounded,
         Section.drives => Icons.stacked_line_chart_rounded,
         Section.dash => Icons.dashboard_customize_rounded,
-        Section.terminal => Icons.terminal_rounded,
+        Section.terminal => isDesktopPlatform ? Icons.hub_rounded : Icons.terminal_rounded,
+        Section.simulator => Icons.science_rounded,
         Section.link => Icons.devices_rounded,
         Section.settings => Icons.tune_rounded,
         Section.more => Icons.apps_rounded,
@@ -83,7 +89,8 @@ extension SectionX on Section {
         Section.care => Icons.build_outlined,
         Section.drives => Icons.stacked_line_chart_outlined,
         Section.dash => Icons.dashboard_outlined,
-        Section.terminal => Icons.terminal_outlined,
+        Section.terminal => isDesktopPlatform ? Icons.hub_outlined : Icons.terminal_outlined,
+        Section.simulator => Icons.science_outlined,
         Section.link => Icons.devices_outlined,
         Section.settings => Icons.tune_outlined,
         Section.more => Icons.apps_outlined,
@@ -108,9 +115,61 @@ class _ShellState extends State<Shell> {
   static final _ui = RevLog.of('ui');
   Section current = Section.live;
 
+  /// Sections visited before [current], oldest first (phone back history,
+  /// Warwick 2026-12-13: "I currently have no way of going back to the last
+  /// screen"). A section opened again moves to the end instead of repeating.
+  final _history = <Section>[];
+  static const _maxHistory = 20;
+  DateTime? _exitArmedAt;
+  final _headerKey = GlobalKey<_HeaderState>();
+
   void _go(Section s) {
-    if (s != current) _ui.fine('section: ${current.name} → ${s.name}');
-    setState(() => current = s);
+    if (s == current) return;
+    _ui.fine('section: ${current.name} → ${s.name}');
+    setState(() {
+      _history
+        ..remove(current)
+        ..remove(s)
+        ..add(current);
+      if (_history.length > _maxHistory) _history.removeAt(0);
+      current = s;
+    });
+  }
+
+  bool get _canGoBack => _history.isNotEmpty;
+
+  /// The bar's ← and the phone's back button: back one section.
+  void _back() {
+    if (!_canGoBack) return;
+    final to = _history.removeLast();
+    _ui.fine('back: ${current.name} → ${to.name}');
+    setState(() => current = to);
+  }
+
+  /// Phone back with nothing to go back to: a second press within 2 s leaves.
+  void _onSystemBack() {
+    // An open connection-details panel closes first.
+    final header = _headerKey.currentState;
+    if (header != null && header._open) {
+      header._hide();
+      return;
+    }
+    if (_canGoBack) {
+      _back();
+      return;
+    }
+    final now = DateTime.now();
+    final armed = _exitArmedAt;
+    if (armed != null && now.difference(armed) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _exitArmedAt = now;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+      key: ValueKey('pressBackToExit'),
+      duration: Duration(seconds: 2),
+      content: Text('Press back again to exit'),
+    ));
   }
   bool _wake = false;
   StreamSubscription<OtgDevice>? _usbAttach;
@@ -192,11 +251,13 @@ class _ShellState extends State<Shell> {
       ),
     ));
   }
-  static const wide = [
+  static final wide = [
     Section.live, Section.codes, Section.vehicle, Section.service, Section.care,
-    Section.drives, Section.dash, Section.terminal, Section.link, Section.settings,
+    Section.drives, Section.dash, if (isDesktopPlatform) Section.terminal,
+    Section.simulator, Section.link, Section.settings,
   ];
-  static const narrow = [Section.live, Section.codes, Section.vehicle, Section.care, Section.more];
+  /// Phone bar: Care opens from the car on Vehicle; the last slot is ← (back).
+  static const narrow = [Section.live, Section.codes, Section.vehicle, Section.more];
 
   @override
   Widget build(BuildContext context) {
@@ -247,16 +308,27 @@ class _ShellState extends State<Shell> {
     }
 
     final body = _page(current);
+    // The phone's back button (any width: phones in landscape and tablets get
+    // the wide layout) goes back a section instead of leaving the app.
     return ShellNav(
       go: _go,
-      child: LayoutBuilder(builder: (context, c) {
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _onSystemBack();
+        },
+        child: LayoutBuilder(builder: (context, c) {
         final isWide = c.maxWidth >= 640;
         final items = isWide ? wide : narrow;
-        final sel = items.contains(current) ? items.indexOf(current) : items.length - 1;
+        // On the phone Care belongs to Vehicle; other pages without a bar slot sit under More.
+        final shown = !isWide && current == Section.care ? Section.vehicle : current;
+        final sel = items.contains(shown) ? items.indexOf(shown) : items.length - 1;
         final codes = context.select<VehicleRepository, int>((v) => v.dtcs.length);
         final care = context.select<CareRepository, int>((c) => c.attentionCount);
         Widget badge(Section s, Widget icon) {
-          final n = s == Section.codes ? codes : (s == Section.care ? care : 0);
+          // The phone has no Care slot: Vehicle carries its count.
+          final careSlot = isWide ? Section.care : Section.vehicle;
+          final n = s == Section.codes ? codes : (s == careSlot ? care : 0);
           return n == 0 ? icon : Badge(label: Text('$n', style: TextStyle(color: t.mono ? t.text : Colors.white)), backgroundColor: t.mono ? t.surfaceHigh : t.danger, child: icon);
         }
 
@@ -270,14 +342,24 @@ class _ShellState extends State<Shell> {
           ..measuring = current == Section.live;
         const scrollers = {
           Section.live, Section.codes, Section.vehicle, Section.care, Section.settings,
-          Section.more, Section.service, Section.link,
+          Section.more, Section.service, Section.simulator, Section.link,
         };
-        final header = current == Section.dash
+        SimulatorRepository? simRepo;
+        try {
+          simRepo = Provider.of<SimulatorRepository?>(context);
+        } catch (_) {
+          simRepo = null;
+        }
+        final simBar = simRepo != null && simRepo.hasActiveWork ? SimulatorSessionBar(repo: simRepo) : null;
+        final header = current == Section.dash && simBar == null
             ? null
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [_Header(section: current), const AlarmBanner()],
+                children: [
+                  if (current != Section.dash) ...[_Header(key: _headerKey, section: current), const AlarmBanner()],
+                  ?simBar,
+                ],
               );
         Widget frame({Widget? bottom}) => glass
             ? GlassFrame(header: header, bottom: bottom, body: body, scrollsUnder: scrollers.contains(current))
@@ -347,23 +429,31 @@ class _ShellState extends State<Shell> {
           elevation: glass ? 0 : null,
           shadowColor: glass ? Colors.transparent : null,
           surfaceTintColor: glass ? Colors.transparent : null,
-          onDestinationSelected: (i) => _go(items[i]),
+          onDestinationSelected: (i) => i < items.length ? _go(items[i]) : _back(),
           destinations: [
             for (final s in items) NavigationDestination(icon: badge(s, Icon(s.icon)), label: s.label),
+            NavigationDestination(
+              key: const ValueKey('nav:back'),
+              enabled: _canGoBack,
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: 'Back',
+              tooltip: 'Back to the last screen',
+            ),
           ],
         );
-        if (glass) {
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            body: Backdrop(child: frame(bottom: nav)),
-          );
-        }
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Backdrop(child: content),
-          bottomNavigationBar: nav,
-        );
+        final phone = glass
+            ? Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Backdrop(child: frame(bottom: nav)),
+              )
+            : Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Backdrop(child: content),
+                bottomNavigationBar: nav,
+              );
+        return phone;
       }),
+      ),
     );
   }
 
@@ -375,7 +465,8 @@ class _ShellState extends State<Shell> {
         Section.care => const CareView(),
         Section.drives => const DrivesView(),
         Section.dash => const DashView(),
-        Section.terminal => const TerminalView(),
+        Section.terminal => isDesktopPlatform ? const CanWorkspaceView() : const TerminalView(),
+        Section.simulator => const SimulatorView(),
         Section.link => const LinkView(),
         Section.settings => const SettingsView(),
         Section.more => const MoreView(),
@@ -422,7 +513,7 @@ class _Brand extends StatelessWidget {
 /// the app's overlay, so the bar's height (which the see-through bars
 /// measure) never changes.
 class _Header extends StatefulWidget {
-  const _Header({required this.section});
+  const _Header({super.key, required this.section});
 
   /// The page on screen; the panel closes when it changes.
   final Section section;

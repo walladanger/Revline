@@ -172,6 +172,15 @@ void main() {
   Future<void> shot(WidgetTester tester, String name) =>
       expectLater(find.byType(RevlineApp), matchesGoldenFile('shots/$name.png'));
 
+  testWidgets('phone: car picture turned to the angled view', (tester) async {
+    final (settings, garage, _) = await boot(tester, phone);
+    settings.setPreset(Presets.garage);
+    await go(tester, 'Vehicle');
+    await tester.tap(find.byKey(ValueKey('car-turn-${garage.loaded!.id}')));
+    await settle(tester);
+    await shot(tester, 'garage_phone_angled');
+  });
+
   testWidgets('phone: two cars, not connected', (tester) async {
     final (settings, garage, _) = await boot(tester, phone);
     settings.setPreset(Presets.garage);

@@ -4,6 +4,16 @@ import '../uds/module_scan.dart';
 import 'data_object.dart';
 import 'dongle_session.dart';
 
+/// Routine-control subfunctions (`0x31 <sub>`).
+enum RoutineAction {
+  start(0x01),
+  stop(0x02),
+  requestResults(0x03);
+
+  const RoutineAction(this.sub);
+  final int sub;
+}
+
 /// High-level VAG UDS operations over a binary-framed dongle.
 ///
 /// The dongle runs ISO-TP itself; before talking to a specific control module
@@ -24,6 +34,14 @@ class DongleVag {
   static const int didSoftwareVersion = 0xF189;
   static const int didHardwareNumber = 0xF191;
   static const int didSystemName = 0xF197;
+
+  /// VW diagnostic-session types (`10 <type>`). "Control" and the two
+  /// programming variants are VW-specific; the others are the plain UDS ones.
+  static const int sessionDefault = 0x01;
+  static const int sessionProgramming = 0x02;
+  static const int sessionExtended = 0x03;
+  static const int sessionVwControl = 0x04;
+  static const int sessionDevel = 0x40;
 
   /// 29-bit extended id flag OR'd into the CAN id before encoding.
   static const int _extendedFlag = 0x80000000;
@@ -67,7 +85,10 @@ class DongleVag {
 
   /// `10 03` — extended diagnostic session, the usual prerequisite for
   /// coding and adaptation writes.
-  Future<bool> enterExtendedSession() => sessionControl(0x03);
+  Future<bool> enterExtendedSession() => sessionControl(sessionExtended);
+
+  /// `10 01` — back to the default session.
+  Future<bool> enterDefaultSession() => sessionControl(sessionDefault);
 
   Future<void> testerPresent() async {
     final data = await session.sendRequest([0x3E, 0x00]);
@@ -105,11 +126,24 @@ class DongleVag {
 
   /// Write a data object by identifier (`2E <did> <bytes>`).
   ///
-  /// Most modules require an extended session ([sessionControl] with `0x03`)
-  /// and, on newer cars, a successful [securityAccess] before they accept the
+  /// Most modules require an extended session ([enterExtendedSession]) and,
+  /// on newer cars, a successful [securityAccess] before they accept the
   /// write.
   Future<bool> writeDataObject(int did, List<int> bytes) =>
       writeDid(did, bytes);
+
+  /// `2F <did> <control>` — IO control by identifier (VW "Stellglieddiagnose"
+  /// actuator test): activates or deactivates one actuator output.
+  ///
+  /// VW keeps the control record to a single byte rather than the generic
+  /// ISO 14229 controlOptionRecord/controlEnableMaskRecord pair: `on` sends
+  /// `0x01` (activate) or `0x00` (deactivate, return control to the ECU).
+  /// Returns true on the `6F <did> ...` echo.
+  Future<bool> ioControl(int did, bool on) async {
+    final data = await session.sendRequest([0x2F, ..._did(did), on ? 0x01 : 0x00]);
+    _rejectNegative(data);
+    return data.isNotEmpty && data[0] == 0x6F;
+  }
 
   /// Read one adaptation channel: the `did` payload plus the [entry]'s field
   /// decoded out of it.
@@ -251,6 +285,40 @@ class DongleVag {
     if (seed.isEmpty || seed.every((b) => b == 0)) return true;
     return sendKey(keyFor(seed), level);
   }
+
+  /// `31 <action> <routineId> <params...>` — routine control: VW's "dojob"
+  /// guided functions (basic settings, calibration, service resets) are each
+  /// a named routine rather than a plain adaptation channel on UDS modules.
+  ///
+  /// A pending reply (`NRC 0x78`) is already retried by
+  /// [DongleSession.sendRequest], so a long-running routine (e.g. throttle
+  /// adaptation) is simply awaited rather than polled here. [params] is the
+  /// optional record VW sends with [RoutineAction.start]; returns the
+  /// routine's status/result record after the `71 <action> <routineId>` echo.
+  Future<List<int>> routineControl(
+    int routineId,
+    RoutineAction action, [
+    List<int> params = const [],
+  ]) async {
+    final data = await session.sendRequest(
+      [0x31, action.sub, ..._did(routineId), ...params],
+    );
+    _rejectNegative(data);
+    if (data.length >= 4 && data[0] == 0x71) return data.sublist(4);
+    return data;
+  }
+
+  /// `31 01 <routineId> <params>` — start a routine.
+  Future<List<int>> startRoutine(int routineId, [List<int> params = const []]) =>
+      routineControl(routineId, RoutineAction.start, params);
+
+  /// `31 02 <routineId>` — stop a routine.
+  Future<List<int>> stopRoutine(int routineId) =>
+      routineControl(routineId, RoutineAction.stop);
+
+  /// `31 03 <routineId>` — request a (possibly still-running) routine's results.
+  Future<List<int>> routineResults(int routineId) =>
+      routineControl(routineId, RoutineAction.requestResults);
 
   /// Best-effort DID read: returns null on any error (negative response or
   /// link error) so optional identifiers never abort a scan.

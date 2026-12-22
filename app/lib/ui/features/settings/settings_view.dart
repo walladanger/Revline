@@ -5,14 +5,13 @@ import 'package:provider/provider.dart';
 import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/settings_repository.dart';
 import '../../../data/services/storage/data_folder.dart';
-import '../../../data/models/record_set.dart';
-import '../logging/logging_view.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/glass_bars.dart';
 import '../../core/units.dart';
 import '../../core/widgets/surfaces.dart';
 import '../../../data/services/frame_stats.dart';
 import '../../../data/services/reminder_service.dart';
+import '../debuglog/debug_menu_view.dart';
 import '../packs/packs_view.dart';
 import '../storage/storage_view.dart';
 import 'alarm_settings.dart';
@@ -138,7 +137,7 @@ class SettingsView extends StatelessWidget {
   }
 }
 
-/// Settings → Data: where the Revline folder is, and the debug log.
+/// Settings → Data: where the Revline folder is, and Debugging & logging.
 class _DataCard extends StatelessWidget {
   const _DataCard();
 
@@ -147,7 +146,6 @@ class _DataCard extends StatelessWidget {
     final t = context.rev;
     final folder = context.watch<DataFolder?>();
     final level = context.select<SettingsRepository, DebugLevel>((s) => s.debugLevel);
-    final rec = context.select<SettingsRepository, RecordSet>((s) => s.recordDefault);
     return RevCard(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(children: [
@@ -165,12 +163,13 @@ class _DataCard extends StatelessWidget {
           onTap: folder == null ? null : () => openStorage(context),
         ),
         ListTile(
-          key: const ValueKey('settings:logging'),
-          leading: Icon(Icons.receipt_long_outlined, color: t.text),
-          title: Text('Data logging & diagnostics', style: TextStyle(color: t.text)),
-          subtitle: Text('Debug log ${level.label} · record ${rec.label.toLowerCase()}', style: TextStyle(color: t.muted)),
+          key: const ValueKey('settings:debugMenu'),
+          leading: Icon(Icons.bug_report_outlined, color: t.text),
+          title: Text('Debugging & logging', style: TextStyle(color: t.text)),
+          subtitle: Text('Debug log (${level.label}), diagnostics, TP2.0 scan, terminal, recording',
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: t.muted)),
           trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
-          onTap: () => openLoggingView(context),
+          onTap: () => openDebugMenu(context),
         ),
       ]),
     );

@@ -16,7 +16,7 @@ import 'package:revline/ui/core/units.dart';
 import 'package:revline/ui/features/record/record_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// PROD-040.18: one record pill on every preset, with a quick menu of what
+/// PROD-040.47: one record pill on every preset, with a quick menu of what
 /// to record, estimates from the adapter benchmark, and a quick benchmark.
 
 BenchResult bench(String key, {double hz16 = 2.1, bool demo = false}) =>

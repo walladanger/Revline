@@ -165,7 +165,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('phone: Studio Night record menu with a benchmark (PROD-040.18)', (tester) async {
+  testWidgets('phone: Studio Night record menu with a benchmark (PROD-040.47)', (tester) async {
     final (settings, v) = await boot(tester);
     settings.setPreset(Presets.studioNight);
     await connect(tester, v, TransportSpec('Demo car', () => DemoTransport(latency: const Duration(milliseconds: 1))));

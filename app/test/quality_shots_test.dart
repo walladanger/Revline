@@ -1,4 +1,4 @@
-// Screenshots for PROD-040.18: drive quality badges, the System tab and the
+// Screenshots for PROD-040.47: drive quality badges, the System tab and the
 // low-quality pop-up. Run: flutter test --update-goldens --run-skipped --tags shots test/quality_shots_test.dart
 @Tags(['shots'])
 library;

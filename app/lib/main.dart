@@ -13,11 +13,13 @@ import 'data/repositories/garage_repository.dart';
 import 'data/repositories/link_repository.dart';
 import 'data/recording_binding.dart';
 import 'data/repositories/settings_repository.dart';
+import 'data/repositories/simulator_repository.dart';
 import 'data/repositories/pack_repository.dart';
 import 'data/repositories/vehicle_repository.dart';
 import 'data/services/export/exporter.dart';
 import 'data/services/frame_stats.dart';
 import 'data/services/log/debug_log.dart';
+import 'data/services/log/scan_recorder.dart';
 import 'data/services/log/debug_settings.dart';
 import 'data/services/log/error_hooks.dart';
 import 'data/services/platform/io_bits.dart' show homeAndUser;
@@ -76,6 +78,7 @@ Future<void> _run() async {
   final garage = GarageRepository(prefs, imperial: imperial);
   final care = CareRepository(prefs, imperial: imperial, garage: garage);
   final link = LinkRepository();
+  final simulator = SimulatorRepository();
   final drives = DriveLibrary(prefs, defaultDir: () => folder.ensure(DataKind.drives));
   final vehicle = VehicleRepository()
     ..drivesDir = drives.dir
@@ -154,10 +157,12 @@ Future<void> _run() async {
     },
     onDetach: () {
       _app.info('detached');
+      unawaited(simulator.shutdown());
       unawaited(log.markEnded());
     },
     onExitRequested: () async {
       _app.info('exit requested');
+      await simulator.shutdown();
       await log.markEnded();
       return AppExitResponse.exit;
     },
@@ -170,12 +175,14 @@ Future<void> _run() async {
       ChangeNotifierProvider.value(value: garage),
       ChangeNotifierProvider.value(value: care),
       ChangeNotifierProvider.value(value: link),
+      ChangeNotifierProvider.value(value: simulator),
       ChangeNotifierProvider.value(value: vehicle),
       ChangeNotifierProvider.value(value: packs),
       ChangeNotifierProvider.value(value: drives),
       ChangeNotifierProvider.value(value: folder),
       ChangeNotifierProvider.value(value: log),
       Provider.value(value: exporter),
+      Provider.value(value: ScanRecorder(vehicle: vehicle, debug: log, dir: () => folder.ensure(DataKind.debug))),
       Provider.value(value: reminders),
       Provider.value(value: platform),
     ],

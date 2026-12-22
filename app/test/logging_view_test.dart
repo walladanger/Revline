@@ -16,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'storage_test_fakes.dart';
 
-/// PROD-040.18: Settings → Data logging & diagnostics, in the app's own look,
+/// PROD-040.47: Settings → Data logging & diagnostics, in the app's own look,
 /// with the Debug log page folded in.
 
 void main() {

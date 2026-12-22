@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'dtc.dart';
 import 'elm/elm_response.dart';
+import 'handshake/connection_stages.dart';
 import 'elm/elm_session.dart';
 import 'elm/protocols.dart';
 import 'log/rev_log.dart';
@@ -15,10 +16,23 @@ final _log = RevLog.of('elm');
 
 /// One decoded reading.
 class PidReading {
-  PidReading(this.pid, this.value, this.at);
+  PidReading(this.pid, this.value, this.at, {this.ecu});
   final PidDef pid;
   final double value;
   final DateTime at;
+
+  /// The module that answered ("7E8", "18DAF110", "10"…), when known.
+  /// Set by [ObdClient.readPidAll]; null for readings from [ObdClient.readPids],
+  /// which keep one value per PID.
+  final String? ecu;
+}
+
+/// Orders ECU ids the way J1979 tools usually list them: shorter ids first
+/// (11-bit CAN before 29-bit), then by value, so the engine ECU (7E8 /
+/// 18DAF110) comes first.
+int compareEcuIds(String a, String b) {
+  final c = a.length.compareTo(b.length);
+  return c != 0 ? c : a.compareTo(b);
 }
 
 /// A batch of readings from one polling cycle.
@@ -56,18 +70,96 @@ class ObdClient {
   /// The car answered Mode 01 (ignition on, bus found).
   bool get carConnected => session.info?.carConnected ?? false;
 
-  Future<AdapterInfo> connect({ObdProtocol? forceProtocol}) async {
-    await transport.connect();
-    final info = await session.initialize(forceProtocol: forceProtocol);
-    if (info.carConnected) supportedPids = await discoverSupportedPids();
+  Future<AdapterInfo> connect({
+    ObdProtocol? forceProtocol,
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+  }) async {
+    final sw = Stopwatch()..start();
+    void emit(
+      HandshakeStageId stage,
+      HandshakeStageStatus? status, {
+      String? summary,
+      String? error,
+      String? recovery,
+      String? attemptedProtocol,
+      String? confirmedProtocol,
+    }) {
+      onStage?.call(HandshakeStageEvent(
+        attemptId: attemptId,
+        stage: stage,
+        status: status,
+        at: sw.elapsed,
+        summary: summary,
+        error: error,
+        recovery: recovery,
+        attemptedProtocol: attemptedProtocol,
+        confirmedProtocol: confirmedProtocol,
+      ));
+    }
+
+    emit(HandshakeStageId.establishTransport, HandshakeStageStatus.running,
+        summary: 'Opening ${transport.kind.label} transport (${transport.name})…');
+    try {
+      await transport.connect();
+      emit(HandshakeStageId.establishTransport, HandshakeStageStatus.passed,
+          summary: '${transport.kind.label} transport connected (${transport.name}).');
+    } catch (e) {
+      emit(HandshakeStageId.establishTransport, HandshakeStageStatus.failed,
+          summary: 'Could not open ${transport.kind.label} transport.',
+          error: '$e',
+          recovery: 'Check the adapter is powered, in range, and not used by another app, then retry.');
+      rethrow;
+    }
+    final info = await session.initialize(
+      forceProtocol: forceProtocol,
+      onStage: onStage,
+      attemptId: attemptId,
+    );
+    if (info.carConnected) {
+      emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.running,
+          summary: 'Reading supported PIDs and vehicle identity (read-only)…');
+      supportedPids = await discoverSupportedPids();
+      emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.passed,
+          summary: '${supportedPids.length} supported PIDs discovered (read-only).');
+      emit(HandshakeStageId.vehicleReady, HandshakeStageStatus.passed,
+          summary: 'Validated ECU response and capability discovery complete.');
+    }
     return info;
   }
 
   /// Retry the car while only the adapter is up (ignition was off). Returns
   /// true once the car answers and its supported PIDs are known.
-  Future<bool> waitForCar({Duration timeout = const Duration(seconds: 10)}) async {
-    if (!await session.probeCar(timeout: timeout)) return false;
+  Future<bool> waitForCar({
+    Duration timeout = const Duration(seconds: 10),
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+  }) async {
+    final sw = Stopwatch()..start();
+    void emit(
+      HandshakeStageId stage,
+      HandshakeStageStatus? status, {
+      String? summary,
+    }) {
+      onStage?.call(HandshakeStageEvent(
+        attemptId: attemptId,
+        stage: stage,
+        status: status,
+        at: sw.elapsed,
+        summary: summary,
+      ));
+    }
+
+    if (!await session.probeCar(timeout: timeout, onStage: onStage, attemptId: attemptId)) {
+      return false;
+    }
+    emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.running,
+        summary: 'Reading supported PIDs and vehicle identity (read-only)…');
     supportedPids = await discoverSupportedPids();
+    emit(HandshakeStageId.identifyVehicleCapabilities, HandshakeStageStatus.passed,
+        summary: '${supportedPids.length} supported PIDs discovered (read-only).');
+    emit(HandshakeStageId.vehicleReady, HandshakeStageStatus.passed,
+        summary: 'Validated ECU response and capability discovery complete.');
     return true;
   }
 
@@ -165,6 +257,42 @@ class ObdClient {
     return out;
   }
 
+  /// Reads Mode 01 [pid] once and returns one reading per ECU that answered,
+  /// in [compareEcuIds] order (engine ECU first).
+  ///
+  /// [readPids] keeps only the first answer for each PID, which hides the
+  /// others when several modules report the same PID (for example vehicle
+  /// speed from both the engine and the transmission). Use this when you
+  /// need to see every module's value.
+  ///
+  /// Returns an empty map when no ECU supports the PID (`NO DATA`). An ECU
+  /// whose reply is malformed is left out. Other adapter errors are thrown
+  /// as [ElmException].
+  Future<Map<String, PidReading>> readPidAll(PidDef pid) async {
+    if (pid.pid > 0xFF) {
+      throw ArgumentError.value(pid.pid, 'pid', 'computed PIDs are derived locally and cannot be requested');
+    }
+    List<ObdMessage> msgs;
+    try {
+      msgs = await session.request(pid.request);
+    } on ElmException catch (e) {
+      if (e.isBenign) return {};
+      rethrow;
+    }
+    final now = DateTime.now();
+    final byEcu = <String, PidReading>{};
+    for (final m in msgs) {
+      if (byEcu.containsKey(m.ecu)) continue;
+      final data = splitMode01(m.data)[pid.pid];
+      if (data == null) continue;
+      try {
+        byEcu[m.ecu] = PidReading(pid, pid.decode(data), now, ecu: m.ecu);
+      } catch (_) {/* malformed frame from this ECU; skip it */}
+    }
+    final ids = byEcu.keys.toList()..sort(compareEcuIds);
+    return {for (final id in ids) id: byEcu[id]!};
+  }
+
   /// Continuous polling. Fast PIDs every cycle, others every [slowEvery] cycles.
   Stream<LiveFrame> poll(List<PidDef> pids, {int slowEvery = 5, Duration minCycle = Duration.zero}) async* {
     var cycle = 0;
@@ -231,6 +359,30 @@ class ObdClient {
   Future<String?> readVin() => _readMode09String('02', 17);
   Future<String?> readCalibrationId() => _readMode09String('04', null);
   Future<String?> readEcuName() => _readMode09String('0A', null);
+
+  /// Read the supported Mode 09 information types, preserving ECU identity.
+  /// Only request the next bitmap when at least one ECU advertises it.
+  Future<Map<String, Set<int>>> discoverVehicleInfoTypes() async {
+    final result = <String, Set<int>>{};
+    var more = true;
+    for (var base = 0; base <= 0xE0 && more; base += 0x20) {
+      final List<ObdMessage> messages;
+      try {
+        messages = await session.request('09${_hex2(base)}');
+      } on ElmException catch (e) {
+        if (e.isBenign) break;
+        rethrow;
+      }
+      more = false;
+      for (final m in messages) {
+        if (m.data.length < 6 || m.data[0] != 0x49 || m.data[1] != base) continue;
+        final types = decodeSupportedPids(base, m.data.sublist(2, 6));
+        result.putIfAbsent(m.ecu, () => <int>{}).addAll(types);
+        if (types.contains(base + 0x20)) more = true;
+      }
+    }
+    return result;
+  }
 
   /// Mode 09 info type 06: Calibration Verification Number (CVN). Used with
   /// the VIN for emissions and recall lookups.

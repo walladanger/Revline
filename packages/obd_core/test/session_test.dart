@@ -219,7 +219,7 @@ void main() {
     expect(startFromFileName('drive.revline'), isNull);
   });
 
-  group('format 2 (PROD-040.18)', () {
+  group('format 2 (PROD-040.47)', () {
     String fmt2() {
       final lines = <String>[];
       final w = SessionWriter(

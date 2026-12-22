@@ -18,7 +18,7 @@ Future<void> openLoggingView(BuildContext context, {int tab = 0}) => Navigator.o
       ),
     );
 
-/// Settings → Data logging & diagnostics (PROD-040.18): what Record records,
+/// Settings → Data logging & diagnostics (PROD-040.47): what Record records,
 /// data quality, the adapter benchmark and the debug log, in the app's own
 /// cards and pill tabs (the old Debug log page had its own Material look).
 class LoggingView extends StatefulWidget {

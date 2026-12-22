@@ -1,6 +1,7 @@
 # Revline changelog
 
-## 0.1.19-recording.1 - 2026-12-12 (`feature/PROD-040.18-recording-quality`, on top of `main` `54ffb31`)
+## 0.1.20-recording.1 - 2026-12-22 (`feature/PROD-040.47-recording-quality`, built on `54ffb31`, merged up to `main` `ba48244`)
+- **Merged with main:** the recording settings page is reached from Settings → Debugging & logging → *Recording & data quality*; that menu's Debug log row opens the same page on its Debug log tab. The auto-stop switch moved from the menu onto the page's Recording tab, so it lives in one place.
 **Recordings say how trustworthy every value is, the adapter benchmark shows what your adapter keeps up with, and one record button works the same on every style.**
 - **One record pill everywhere:** the Studio split pill ("● Record | ⌄") on every preset, greyed until an adapter is connected. Tap records the default set; recording shows "Stop · m:ss", amber "· low" while data quality is low. On phones the top bar drops the battery pill (it's in the details panel) to make room.
 - **Quick menu (chevron):** Gauges on screen · Fast set · Every supported · My saved set, each with the expected rate on this adapter ("≈ 9 Hz", or "slow on this adapter"), Include system data, and a one-tap Quick benchmark (~15 s: 1, 4 and 16 sensors).
@@ -16,6 +17,13 @@
 - Record menu, second pass (Warwick, 2026-12-13): still narrow, but each row has a detail line (sensor count, rate, "slow on this adapter" in amber, adapter traffic MB/h, last benchmark); new **Stop after** row (Off / 1 / 5 / 15 / 60 min).
 - **Recording extras** (Settings → Data logging & diagnostics → Recording → Extras): Stop after; Start when the car moves (re-arms after 30 s still); Read codes and readiness at start (read-only, saved into the drive); Markers (a flag beside the record button while recording drops "marker N" into the drive and CSV; shown on the drive chart).
 - Tests: obd_core 519 pass; app 293 pass, 8 skipped; analyze clean. Not yet run on a real car.
+## 0.1.19 - 2026-12-13 (`feature/prod-040.18-tp20-scan-record`, on top of `main` `54ffb31`)
+**TP2.0 scan & record, a Settings → Debugging & logging page, and a phone bar with a working back button (PROD-040.18, PROD-040.19, PROD-060.1; tracker gains PROD-040.20–040.24 for the rest of TP2.0).**
+- **TP2.0 scan & record** (Settings → Debugging & logging): one tap runs the read-only module scan (UDS, then VW TP2.0) with the debug log on Verbose for the run, writes every log line of the run, the diagnostics text and one result line per module to `debug/tp20-scan-YYYYMMDD-HHMMSS.log`, then puts the log level back. Shows *X of Y answered · TP2.0 a of b*, lists earlier captures (tap to read), and shares the capture with the current debug log as a zip through the debug export (same redaction settings). `ScanRecorder`, `Tp20ScanView`.
+- **Settings → Debugging & logging**: Debug log, Copy diagnostics, TP2.0 scan & record, Terminal (now a page of its own), saved terminal transcripts, and *Stop recording when the engine is off*. Moved, not duplicated: gone from More (Terminal, Copy diagnostics), Settings → Behaviour (the recording switch) and the desktop sidebar (Terminal). Settings → Data's *Debug log* row is now *Debugging & logging*.
+- **Phone bar: Live · Codes · Vehicle · More · ←** (Warwick, 2026-12-13): Care has no slot of its own; it opens from the car on Vehicle (or More → Maintenance), lights Vehicle, and Vehicle carries Care's badge. ← and the phone's back button go back to the previous screen (up to 20, a screen opened again isn't repeated); with nothing to go back to, ← is greyed and the phone's back button asks *Press back again to exit*. More drops Live data, Read & clear faults and Vehicle information (they're on the bar). Desktop unchanged apart from Terminal.
+- **After review:** the recorder can't get stuck if the folder or the write fails (the result says *Capture not saved*), refuses while another module scan runs and on non-CAN cars, keeps the newest 20 captures; back works on the wide layout too (tablets, landscape phones) and closes the connection-details panel first; the transcripts list refreshes after the Terminal. App tests 250 + 1 skipped.
+- Version 0.1.19+19.
 
 ## 0.1.18-bluetooth.1 - 2026-12-07 (`fix/ble-fallback-probe-timeout`, on top of `main` `6a4fa1e`)
 **Bluetooth connects to a slow adapter again, the Wi-Fi finder works on Windows, and the BLE probe wait can be set. The app tests pass on Windows.**

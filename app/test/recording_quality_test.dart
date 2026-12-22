@@ -7,7 +7,7 @@ import 'package:revline/ui/core/units.dart';
 
 import 'sim_dongle.dart';
 
-/// PROD-040.18: every recorded value is marked fresh / stale / timeout /
+/// PROD-040.47: every recorded value is marked fresh / stale / timeout /
 /// no data; low quality is written into the drive; System data adds the
 /// adapter traffic and link stats.
 

@@ -27,6 +27,15 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MINOR=${FLUTT
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_PATCH=${FLUTTER_VERSION_PATCH}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTTER_VERSION_BUILD}")
 
+# Windows fixed file resources have four unsigned 16-bit components.
+if(DEFINED ENV{REVLINE_BUILD_LABEL})
+  math(EXPR REVLINE_WINDOWS_BUILD "${FLUTTER_VERSION_BUILD} % 65536")
+  target_compile_definitions(${BINARY_NAME} PRIVATE
+    "REVLINE_BUILD_LABEL=\"$ENV{REVLINE_BUILD_LABEL}\""
+    "REVLINE_WINDOWS_BUILD=${REVLINE_WINDOWS_BUILD}"
+  )
+endif()
+
 # Disable Windows macros that collide with C++ standard library functions.
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 

@@ -1,4 +1,4 @@
-/// Data quality for recordings (PROD-040.18): how fresh each recorded value
+/// Data quality for recordings (PROD-040.47): how fresh each recorded value
 /// is, and when a recording goes through a low-quality spell.
 library;
 

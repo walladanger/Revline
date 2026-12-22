@@ -12,6 +12,7 @@ import 'package:revline/data/services/log/debug_settings.dart';
 import 'package:revline/data/services/storage/data_folder.dart';
 import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/features/debuglog/debug_export_sheet.dart';
+import 'package:revline/ui/features/debuglog/debug_menu_view.dart';
 import 'package:revline/ui/features/logging/logging_view.dart';
 import 'package:revline/ui/features/settings/settings_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -83,19 +84,20 @@ void main() {
     return (l, exporter);
   }
 
-  testWidgets('Settings has a Data section that opens Storage and Data logging & diagnostics', (tester) async {
+  testWidgets('Settings → Data opens Storage and Debugging & logging, which opens the Debug log', (tester) async {
     await pump(tester, home: const Scaffold(body: SettingsView()));
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('settings:logging')),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    final menu = find.byKey(const ValueKey('settings:debugMenu'));
+    await tester.scrollUntilVisible(menu, 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('/home/u/Documents/Revline'), findsOneWidget);
-    expect(find.text('Debug log Basic · record gauges on screen'), findsOneWidget);
-    // Built in the scroll cache isn't on screen (the Behaviour card grew in 0.1.17).
-    await tester.ensureVisible(find.byKey(const ValueKey('settings:logging')));
+    expect(find.text('Debug log (Basic), diagnostics, TP2.0 scan, terminal, recording'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings:debugLog')), findsNothing, reason: 'moved, not duplicated');
+    await tester.ensureVisible(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings:logging')));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.byType(DebugMenuView), findsOneWidget);
+    expect(find.text('Basic · view, export or clear'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('debugMenu:log')));
     await tester.pumpAndSettle();
     expect(find.byType(LoggingView), findsOneWidget);
     expect(find.text('Data logging & diagnostics'), findsOneWidget);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../dtc.dart';
+import '../handshake/connection_stages.dart';
 import '../obd_client.dart' show PidReading;
 import '../pids/pid_table.dart';
 import '../transport.dart';
@@ -55,12 +56,99 @@ class DongleClient {
 
   _Mode _mode = _Mode.none;
 
-  /// Attach to the byte stream and select the VAG ISO-TP transport.
-  Future<void> connect({DongleProtocol protocol = DongleProtocol.isoTp}) async {
-    await transport.connect();
-    session.attach();
-    await session.setProtocol(protocol);
-    _mode = protocol == DongleProtocol.isoTpObd2 ? _Mode.obd2 : _Mode.vag;
+  /// Attach to the byte stream and select the native transport.
+  ///
+  /// With [onStage], stage events are emitted at the real transport connect,
+  /// SetProtocol ACK and (for [DongleProtocol.isoTpObd2]) CAN-id configuration
+  /// boundaries. No ELM firmware string is ever invented for a native dongle.
+  Future<void> connect({
+    DongleProtocol protocol = DongleProtocol.isoTp,
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+  }) async {
+    final sw = Stopwatch()..start();
+    void emit(
+      HandshakeStageId stage,
+      HandshakeStageStatus? status, {
+      String? summary,
+      String? error,
+      String? recovery,
+      String? evidence,
+      HandshakeEvidenceDirection direction = HandshakeEvidenceDirection.info,
+    }) {
+      onStage?.call(HandshakeStageEvent(
+        attemptId: attemptId,
+        stage: stage,
+        status: status,
+        at: sw.elapsed,
+        summary: summary,
+        error: error,
+        recovery: recovery,
+        evidence: evidence == null ? null : HandshakeEvidenceLine(direction, evidence, at: sw.elapsed),
+      ));
+    }
+
+    emit(HandshakeStageId.establishTransport, HandshakeStageStatus.running,
+        summary: 'Opening ${transport.kind.label} transport (${transport.name})…');
+    try {
+      await transport.connect();
+      emit(HandshakeStageId.establishTransport, HandshakeStageStatus.passed,
+          summary: '${transport.kind.label} transport connected (${transport.name}).');
+    } catch (e) {
+      emit(HandshakeStageId.establishTransport, HandshakeStageStatus.failed,
+          summary: 'Could not open ${transport.kind.label} transport.',
+          error: '$e',
+          recovery: 'Check the dongle is powered, in range, and not used by another app, then retry.');
+      rethrow;
+    }
+    try {
+      emit(HandshakeStageId.identifyAdapter, HandshakeStageStatus.running,
+          summary: 'Attaching to binary-framed native dongle and requesting protocol ACK…',
+          direction: HandshakeEvidenceDirection.tx,
+          evidence: 'SetProtocol(${protocol.id})');
+      session.attach();
+      await session.setProtocol(protocol);
+      _mode = protocol == DongleProtocol.isoTpObd2 ? _Mode.obd2 : _Mode.vag;
+      emit(
+        HandshakeStageId.identifyAdapter,
+        HandshakeStageStatus.passed,
+        summary: 'Binary-framed native dongle — protocol ACK; no AT firmware string',
+        direction: HandshakeEvidenceDirection.rx,
+        evidence: 'SetProtocol(${protocol.id}) ACK status 0',
+      );
+    } catch (e) {
+      emit(HandshakeStageId.identifyAdapter, HandshakeStageStatus.failed,
+          summary: 'Native dongle did not acknowledge SetProtocol.',
+          error: '$e',
+          recovery: 'Make sure this is a supported binary-framed native dongle and retry.');
+      rethrow;
+    }
+    try {
+      emit(HandshakeStageId.testAdapterCommands, HandshakeStageStatus.running,
+          summary: protocol == DongleProtocol.isoTpObd2
+              ? 'Configuring native OBD-II CAN IDs (0x7DF / 0x7E8)…'
+              : 'Selecting native transport (${protocol.name})…');
+      if (protocol == DongleProtocol.isoTpObd2) {
+        await vag.setCanIds(obd2RequestCanId, obd2ResponseCanId);
+      }
+      emit(
+        HandshakeStageId.testAdapterCommands,
+        HandshakeStageStatus.passed,
+        summary: protocol == DongleProtocol.isoTpObd2
+            ? 'Native OBD-II CAN IDs configured (0x7DF / 0x7E8).'
+            : 'Native transport ${protocol.name} configured.',
+        direction: HandshakeEvidenceDirection.info,
+        evidence: protocol == DongleProtocol.isoTpObd2
+            ? 'IoControl set CAN IDs 0x7DF / 0x7E8'
+            : 'SetProtocol(${protocol.id}) ACK status 0',
+      );
+    } catch (e) {
+      emit(HandshakeStageId.testAdapterCommands, HandshakeStageStatus.failed,
+          summary: 'Native dongle command configuration failed.',
+          error: '$e',
+          recovery: 'Check the dongle supports this native OBD-II transport and retry.');
+      rethrow;
+    }
   }
 
   Future<void> disconnect() async {
@@ -77,7 +165,12 @@ class DongleClient {
     _mode = _Mode.vag;
   }
 
-  Future<void> _ensureObd2({bool extended = false}) async {
+  Future<void> _ensureObd2({
+    bool extended = false,
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+    Stopwatch? clock,
+  }) async {
     if (_mode == _Mode.obd2) return;
     await session.setProtocol(DongleProtocol.isoTpObd2);
     await vag.setCanIds(
@@ -86,6 +179,18 @@ class DongleClient {
       extended: extended,
     );
     _mode = _Mode.obd2;
+    onStage?.call(HandshakeStageEvent(
+      attemptId: attemptId,
+      stage: HandshakeStageId.testAdapterCommands,
+      status: HandshakeStageStatus.passed,
+      at: clock?.elapsed ?? Duration.zero,
+      summary: 'Native OBD-II CAN IDs configured (${extended ? '0x18DB33F1 / 0x18DAF110' : '0x7DF / 0x7E8'}).',
+      evidence: HandshakeEvidenceLine(
+        HandshakeEvidenceDirection.info,
+        'IsoTpObd2 ACK and CAN IDs configured',
+        at: clock?.elapsed ?? Duration.zero,
+      ),
+    ));
   }
 
   // ── VAG UDS ──────────────────────────────────────────────────────────────
@@ -151,23 +256,110 @@ class DongleClient {
   // ── Generic OBD-II ───────────────────────────────────────────────────────
 
   /// Walk the 0x00/0x20/0x40… bitmask chain over the OBD-II transport.
-  Future<Set<int>> discoverSupportedPids() async {
+  ///
+  /// Stage 5/6 events are emitted only from real request/response boundaries:
+  /// a valid parsed Mode 01 PID 00 frame is required to confirm the protocol
+  /// and pass stage 6.
+  Future<Set<int>> discoverSupportedPids({
+    HandshakeStageObserver? onStage,
+    int attemptId = 0,
+  }) async {
+    final sw = Stopwatch()..start();
+    void emit(
+      HandshakeStageId stage,
+      HandshakeStageStatus? status, {
+      String? summary,
+      String? error,
+      String? recovery,
+      String? evidence,
+      HandshakeEvidenceDirection direction = HandshakeEvidenceDirection.info,
+      String? attemptedProtocol,
+      String? confirmedProtocol,
+    }) {
+      onStage?.call(HandshakeStageEvent(
+        attemptId: attemptId,
+        stage: stage,
+        status: status,
+        at: sw.elapsed,
+        summary: summary,
+        error: error,
+        recovery: recovery,
+        attemptedProtocol: attemptedProtocol,
+        confirmedProtocol: confirmedProtocol,
+        evidence: evidence == null ? null : HandshakeEvidenceLine(direction, evidence, at: sw.elapsed),
+      ));
+    }
+
+    const attempted = 'ISO-TP OBD-II (CAN 11-bit, 0x7DF / 0x7E8)';
     carConnected = false;
-    await _ensureObd2();
+    emit(HandshakeStageId.detectProtocol, HandshakeStageStatus.running,
+        summary: 'Detecting native vehicle protocol (attempted: $attempted)…',
+        attemptedProtocol: attempted);
+    await _ensureObd2(onStage: onStage, attemptId: attemptId, clock: sw);
+    emit(HandshakeStageId.validateEcuResponse, HandshakeStageStatus.running,
+        summary: 'Requesting Mode 01 PID 00 (01 00) over native dongle…',
+        direction: HandshakeEvidenceDirection.tx,
+        evidence: '01 00');
     final out = <int>{};
+    String? failure;
+    var malformed = false;
     for (var base = 0; base <= 0xC0; base += 0x20) {
       if (base != 0 && !out.contains(base)) break;
+      final request = [0x01, base];
       try {
-        final data = await session.sendRequest([0x01, base]);
-        if (data.length < 6 || data[0] != 0x41 || data[1] != base) break;
-        if (base == 0) carConnected = true;
+        final data = await session.sendRequest(request);
+        final hex = data.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join(' ');
+        emit(HandshakeStageId.validateEcuResponse, null,
+            direction: HandshakeEvidenceDirection.rx,
+            evidence: hex.isEmpty ? '(empty)' : hex);
+        if (data.length < 6 || data[0] != 0x41 || data[1] != base) {
+          if (base == 0) {
+            malformed = true;
+            failure = data.isEmpty
+                ? 'Empty or echo-only ECU response.'
+                : 'Malformed or invalid ECU response: $hex';
+          }
+          break;
+        }
+        if (base == 0) {
+          carConnected = true;
+          emit(
+            HandshakeStageId.detectProtocol,
+            HandshakeStageStatus.passed,
+            summary: 'Confirmed protocol: $attempted',
+            attemptedProtocol: attempted,
+            confirmedProtocol: attempted,
+          );
+          emit(
+            HandshakeStageId.validateEcuResponse,
+            HandshakeStageStatus.passed,
+            summary: 'Valid Mode 01 PID 00 (41 00) ECU response parsed over native dongle.',
+            confirmedProtocol: attempted,
+          );
+        }
         final d = splitMode01(data)[base];
         if (d != null) out.addAll(decodeSupportedPids(base, d));
-      } on DongleException {
+      } on DongleException catch (e) {
+        failure = '$e';
         break;
-      } on DongleNegativeResponse {
+      } on DongleNegativeResponse catch (e) {
+        failure = '$e';
         break;
       }
+    }
+    if (!carConnected) {
+      emit(HandshakeStageId.detectProtocol, HandshakeStageStatus.retrying,
+          summary: 'Native protocol not confirmed; waiting for a valid ECU response…',
+          attemptedProtocol: attempted);
+      emit(
+        HandshakeStageId.validateEcuResponse,
+        HandshakeStageStatus.failed,
+        summary: malformed
+            ? 'No valid Mode 01 PID 00 (41 00) frame was parsed.'
+            : 'ECU response timed out or was not received over the native dongle.',
+        error: failure ?? 'No valid Mode 01 PID 00 response received.',
+        recovery: 'Turn the ignition on and check the dongle is fully seated, then retry.',
+      );
     }
     return out;
   }

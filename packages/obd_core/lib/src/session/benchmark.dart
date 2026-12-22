@@ -1,4 +1,4 @@
-/// Adapter benchmark (PROD-040.18): how fast this adapter really reads
+/// Adapter benchmark (PROD-040.47): how fast this adapter really reads
 /// sensors, so the record options can say what it will keep up with.
 ///
 /// Read-only: it only sends the Mode 01 requests live data already uses.

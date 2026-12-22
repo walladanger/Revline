@@ -15,7 +15,7 @@ Future<SettingsRepository> fresh() async => SettingsRepository(await SharedPrefe
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('recording and quality defaults (PROD-040.18 spec)', () async {
+  test('recording and quality defaults (PROD-040.47 spec)', () async {
     final s = await fresh();
     expect(s.recordDefault, RecordSet.gauges);
     expect(s.savedPids, isEmpty);

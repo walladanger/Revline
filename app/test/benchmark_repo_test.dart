@@ -5,7 +5,7 @@ import 'package:obd_core/obd_core.dart';
 import 'package:revline/data/repositories/vehicle_repository.dart';
 import 'package:revline/ui/core/units.dart';
 
-/// PROD-040.18: the adapter benchmark runs on the connected link, holds live
+/// PROD-040.47: the adapter benchmark runs on the connected link, holds live
 /// data while it runs, and never gets in the way of a recording.
 
 Future<void> waitFor(bool Function() ok, {Duration timeout = const Duration(seconds: 15)}) async {

@@ -1,6 +1,6 @@
 import 'package:obd_core/obd_core.dart';
 
-/// What the record button records (PROD-040.18).
+/// What the record button records (PROD-040.47).
 enum RecordSet {
   gauges,
   fast,

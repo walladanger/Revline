@@ -16,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'drive_fixtures.dart';
 
-/// PROD-040.18: the quality pop-up, drive badges, the System tab and the
+/// PROD-040.47: the quality pop-up, drive badges, the System tab and the
 /// warning before sharing a System data drive.
 
 QualitySummary q(double fresh) => QualitySummary(fresh: fresh, lowSpells: 0, lowSeconds: 0);
