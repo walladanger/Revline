@@ -2,9 +2,15 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:provider/provider.dart';
+
 import '../../../data/repositories/vehicle_repository.dart';
+import '../../../data/repositories/settings_repository.dart';
 import '../../core/tokens.dart';
+import '../../shell.dart' show stopLogAndOffer;
 import '../connect/connection_details.dart' show elapsedText;
+import '../drives/quality_badge.dart' show qualityAmber;
+import 'record_menu.dart';
 
 /// A slow red glow around a pill-shaped [child] while [on] (recording).
 ///
@@ -118,19 +124,22 @@ class _RecGlowState extends State<RecGlow> {
   }
 }
 
-/// The top bar's record button. Idle: outlined red "● REC". Recording: solid
-/// red "■ m:ss" with the time so far and a slow glow; tap to stop.
-class RecPill extends StatefulWidget {
-  const RecPill({super.key, required this.v, required this.onStart, required this.onStop});
+/// The record button on every preset (PROD-040.47), efi2000-style split pill:
+/// "● Record | ⌄". Tap records the default set; the chevron opens the quick
+/// menu. Recording: "Stop · m:ss" with a slow red glow; amber "· low" while
+/// the data quality is low. Greyed until an adapter is connected.
+class RecordPill extends StatefulWidget {
+  const RecordPill({super.key, required this.v, this.compact = false});
   final VehicleRepository v;
-  final VoidCallback onStart;
-  final VoidCallback onStop;
+
+  /// Phone widths: a little tighter so "Stop · m:ss · low" fits.
+  final bool compact;
 
   @override
-  State<RecPill> createState() => _RecPillState();
+  State<RecordPill> createState() => _RecordPillState();
 }
 
-class _RecPillState extends State<RecPill> {
+class _RecordPillState extends State<RecordPill> {
   Timer? _tick;
   String _shown = '';
 
@@ -161,50 +170,86 @@ class _RecPillState extends State<RecPill> {
   @override
   Widget build(BuildContext context) {
     _sync();
+    final v = widget.v;
     final t = context.rev;
-    final rec = widget.v.logging;
-    final red = t.danger;
-    final on = t.brightness == Brightness.dark ? t.bg : Colors.white;
+    final enabled = v.isConnected || v.logging;
+    final rec = v.logging;
+    final low = rec && v.qualityLow;
+    final hot = low ? qualityAmber : t.danger;
+    final fg = !enabled ? t.muted : (rec ? hot : t.text);
+    final bg = rec ? hot.withValues(alpha: 0.10) : t.surfaceHigh;
     _shown = rec ? _elapsed() : '';
-    final label = Text(
-      rec ? _shown : 'REC',
-      key: const ValueKey('rec-label'),
-      style: TextStyle(
-        color: rec ? on : red,
-        fontWeight: FontWeight.w700,
-        fontSize: 13,
-        letterSpacing: rec ? 0.2 : 0.8,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
-    final mark = Container(
-      width: 9,
-      height: 9,
-      decoration: rec
-          ? BoxDecoration(color: on, borderRadius: BorderRadius.circular(1.5))
-          : BoxDecoration(color: red, shape: BoxShape.circle),
-    );
-    final pill = Material(
-      color: rec ? red : red.withValues(alpha: 0.12),
-      shape: StadiumBorder(side: BorderSide(color: red, width: 1.2)),
-      child: InkWell(
-        key: const ValueKey('rec-pill'),
-        customBorder: const StadiumBorder(),
-        onTap: rec ? widget.onStop : widget.onStart,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(9, 5, 11, 5),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [mark, const SizedBox(width: 6), label]),
+    final text = rec ? 'Stop · $_shown${low ? ' · low' : ''}' : 'Record';
+    final markers = context.select<SettingsRepository, bool>((s) => s.markers);
+    final pill = Semantics(
+      button: true,
+      label: rec
+          ? 'Stop recording, $_shown recorded${low ? ', data quality low' : ''}'
+          : enabled
+              ? 'Start recording live data'
+              : 'Record, connect an adapter first',
+      child: RecGlow(
+        on: rec,
+        color: hot,
+        child: Material(
+          color: bg,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Tooltip(
+              message: rec ? 'Stop recording (${v.logRows} rows)' : 'Record ${context.read<SettingsRepository>().recordDefault.label.toLowerCase()}',
+              child: InkWell(
+                key: const ValueKey('rec-pill'),
+                onTap: !enabled
+                    ? null
+                    : () => rec
+                        ? stopLogAndOffer(context, v)
+                        : startRecording(context, v, context.read<SettingsRepository>().recordDefault),
+                child: Padding(
+                  padding: widget.compact ? const EdgeInsets.fromLTRB(11, 9, 9, 9) : const EdgeInsets.fromLTRB(14, 9, 12, 9),
+                  child: Row(children: [
+                    Icon(Icons.circle, size: 11, color: rec ? hot : (enabled ? t.text.withValues(alpha: 0.75) : t.muted)),
+                    SizedBox(width: widget.compact ? 6 : 8),
+                    Text(
+                      text,
+                      key: const ValueKey('rec-label'),
+                      style: TextStyle(
+                        color: fg,
+                        fontWeight: FontWeight.w500,
+                        fontSize: widget.compact ? 13 : 14,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+            Container(width: 1, height: 22, color: t.outline),
+            InkWell(
+              key: const ValueKey('rec-menu'),
+              onTap: enabled && !rec ? () => showRecordMenu(context, v) : null,
+              child: Tooltip(
+                message: 'Recording options',
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: widget.compact ? 5 : 8, vertical: 8),
+                  child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: enabled && !rec ? fg : t.muted),
+                ),
+              ),
+            ),
+          ]),
         ),
       ),
     );
-    return Semantics(
-      button: true,
-      label: rec ? 'Stop recording, $_shown recorded' : 'Start recording live data',
-      excludeSemantics: true,
-      child: Tooltip(
-        message: rec ? 'Stop recording' : 'Record live data',
-        child: RecGlow(on: rec, child: pill),
+    if (!(rec && markers)) return pill;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      pill,
+      IconButton(
+        key: const ValueKey('rec-marker'),
+        tooltip: 'Add marker ${v.markerCount + 1}',
+        visualDensity: VisualDensity.compact,
+        onPressed: v.addMarker,
+        icon: Icon(Icons.flag_rounded, color: hot, size: 20),
       ),
-    );
+    ]);
   }
 }

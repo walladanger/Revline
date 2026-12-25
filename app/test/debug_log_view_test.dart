@@ -12,8 +12,8 @@ import 'package:revline/data/services/log/debug_settings.dart';
 import 'package:revline/data/services/storage/data_folder.dart';
 import 'package:revline/ui/core/tokens.dart';
 import 'package:revline/ui/features/debuglog/debug_export_sheet.dart';
-import 'package:revline/ui/features/debuglog/debug_log_view.dart';
 import 'package:revline/ui/features/debuglog/debug_menu_view.dart';
+import 'package:revline/ui/features/logging/logging_view.dart';
 import 'package:revline/ui/features/settings/settings_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -78,7 +78,7 @@ void main() {
         ChangeNotifierProvider<DebugLog>.value(value: l),
         Provider<Exporter>.value(value: exporter),
       ],
-      child: MaterialApp(theme: Presets.byId('garage').toTheme(), home: home ?? const DebugLogView()),
+      child: MaterialApp(theme: Presets.byId('garage').toTheme(), home: home ?? const LoggingView(initialTab: 3)),
     ));
     await tester.pumpAndSettle();
     return (l, exporter);
@@ -99,7 +99,8 @@ void main() {
     expect(find.text('Basic · view, export or clear'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('debugMenu:log')));
     await tester.pumpAndSettle();
-    expect(find.byType(DebugLogView), findsOneWidget);
+    expect(find.byType(LoggingView), findsOneWidget);
+    expect(find.text('Data logging & diagnostics'), findsOneWidget);
   });
 
   testWidgets('changing the level updates settings, prefs and the logger', (tester) async {

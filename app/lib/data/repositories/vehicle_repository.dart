@@ -7,6 +7,7 @@ import 'package:obd_core/obd_core.dart';
 
 import '../../ui/core/units.dart';
 import '../../version.dart';
+import '../models/record_set.dart';
 import '../models/terminal_traffic.dart';
 import '../services/drives/drive_io.dart';
 import '../services/log/debug_log.dart';
@@ -886,6 +887,7 @@ class VehicleRepository extends ChangeNotifier {
     final trafficSub = client.session.traffic.listen((e) {
       if (gen != _gen) return;
       traffic.add(e);
+      _recordTraffic(e);
       // Polling fills the buffer in seconds; typed commands must outlive it.
       trimTraffic(traffic);
     });
@@ -1352,6 +1354,7 @@ class VehicleRepository extends ChangeNotifier {
     _dongleClient = null;
     droppedAt = DateTime.now();
     reconnectAttempt = 0;
+    _markAll({...lastOutcome.keys, for (final p in _logPids) p.pid}, ReadOutcome.timeout);
     _conn.warning('link lost: $why');
     _event('link lost: $why');
     // The drive file keeps the plain marker (the viewer labels it).
@@ -1442,7 +1445,21 @@ class VehicleRepository extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  static const _fast = {0x0C, 0x0D, 0x11, 0x04, 0x0B, 0x10, 0x0E, 0x45, 0x49, 0x4C, 0x06, 0x14, 0x44, 0x62, 0x47, 0x5A};
+  static const _fast = fastPids;
+
+  /// (fast, slow) PIDs a poll cycle works through if [logPids] were being
+  /// recorded: the gauges watched, alarms, trip inputs and so on count too.
+  (int, int) pollShapeFor(List<PidDef> logPids) {
+    final keep = _logPids;
+    _logPids = [...keep, ...logPids];
+    try {
+      final set = _pollSet().where((p) => p.pid <= 0xFF).toList();
+      final fast = set.where((p) => _fast.contains(p.pid)).length;
+      return (fast, set.length - fast);
+    } finally {
+      _logPids = keep;
+    }
+  }
 
   List<PidDef> _pollSet() {
     final sup = supported;
@@ -1507,15 +1524,17 @@ class VehicleRepository extends ChangeNotifier {
       final due = <PidDef>[...fast];
       if (slow.isNotEmpty) {
         // Everything slow is read on the first cycle, then 3 per cycle round-robin.
-        final n = cycle == 0 ? slow.length : 3;
+        final n = cycle == 0 ? slow.length : math.max(1, slowPerCycle);
         for (var i = 0; i < n && i < slow.length; i++) {
           due.add(slow[(slowCursor + i) % slow.length]);
         }
         slowCursor = (slowCursor + n) % slow.length;
       }
       try {
+        _cycleTimeouts = 0;
         final r = dongle != null ? await dongle.readPids(due) : await elm!.readPids(due);
         final now = DateTime.now();
+        _markRead([for (final p in due) if (p.pid <= 0xFF) p.pid], r.keys, now);
         for (final e in r.entries) {
           final v = e.value.value;
           values[e.key] = v;
@@ -1525,6 +1544,8 @@ class VehicleRepository extends ChangeNotifier {
         // Computed values (fuel, economy, boost, trip) and alarms.
         for (final e in trip.update(values, now).entries) {
           final v = e.value;
+          lastOkAt[e.key] = now;
+          lastOutcome[e.key] = ReadOutcome.ok;
           values[e.key] = v;
           lows[e.key] = lows[e.key] == null ? v : math.min(v, lows[e.key]!);
           highs[e.key] = highs[e.key] == null ? v : math.max(v, highs[e.key]!);
@@ -1552,7 +1573,7 @@ class VehicleRepository extends ChangeNotifier {
           }
           _lastSpeedAt = now;
         }
-        if (now.difference(lastVolt).inSeconds >= 5) {
+        if (now.difference(lastVolt) >= voltEvery) {
           lastVolt = now;
           voltage = await _readVolts(elm, dongle) ?? voltage;
         }
@@ -1564,7 +1585,12 @@ class VehicleRepository extends ChangeNotifier {
           break;
         }
       } on ElmException catch (e) {
-        if (e.kind == ElmErrorKind.timeout) statTimeouts++;
+        if (e.kind == ElmErrorKind.timeout) {
+          statTimeouts++;
+          _cycleTimeouts++;
+          _linkTimeouts++;
+          _markAll([for (final p in due) p.pid], ReadOutcome.timeout);
+        }
         _conn.finer(() => 'cycle $cycle: $e');
         if (elm != null && elm.session.consecutiveTimeouts >= 3) {
           _conn.info('3 timeouts in a row: closing the link');
@@ -1588,6 +1614,8 @@ class VehicleRepository extends ChangeNotifier {
       _conn.finer(() => 'cycle $cycle: ${due.length} PIDs in $ms ms');
       statCycles++;
       if (ms > slowestMs) slowestMs = ms;
+      _linkCycles++;
+      if (ms > _linkSlowestMs) _linkSlowestMs = ms;
       if (statSw.elapsed >= const Duration(seconds: 10)) {
         _conn.fine('${hz.toStringAsFixed(1)} Hz, $statCycles cycles, $statTimeouts timeouts, slowest $slowestMs ms');
         statSw
@@ -1595,7 +1623,9 @@ class VehicleRepository extends ChangeNotifier {
           ..start();
         statCycles = statTimeouts = slowestMs = 0;
       }
-      _writeLogRow();
+      _writeLogRow(timeouts: _cycleTimeouts);
+      _linkSnapshot();
+      checkAutoStart(speed: values[0x0D]);
       onFrame?.call({
         't': 'frame',
         'at': DateTime.now().millisecondsSinceEpoch,
@@ -1788,25 +1818,53 @@ class VehicleRepository extends ChangeNotifier {
   // ── recording ──
   bool _starting = false;
 
-  Future<void> startLog(List<PidDef> pids, Units u) async {
+  Future<void> startLog(List<PidDef> pids, Units u, {bool system = false}) async {
     if (logging || _starting) return;
     _starting = true;
     try {
-      await _startLog(pids, u);
+      if (benchmarking) {
+        _benchCancel = true;
+        while (benchmarking) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      }
+      await _startLog(pids, u, system);
+      if (readAtStart && logging) {
+        // Read-only: codes + freeze frame, then identity and readiness. Both
+        // land in the drive as snapshots at the moment they're read.
+        unawaited(() async {
+          try {
+            await readCodes();
+            await refreshIdentity();
+          } catch (e) {
+            _rec.warning('read at start failed: $e');
+          }
+        }());
+      }
     } finally {
       _starting = false;
     }
   }
 
-  Future<void> _startLog(List<PidDef> pids, Units u) async {
+  Future<void> _startLog(List<PidDef> pids, Units u, bool system) async {
     units = u;
     _logPids = pids;
+    _system = system;
+    _recCsvQ = csvQualityCols;
+    _recStale = staleAfter;
+    _lastTx = null;
+    _lastLinkSnap = null;
+    _linkCycles = _linkTimeouts = _linkSlowestMs = 0;
+    _quality = QualityTracker(thresholds);
+    markerCount = 0;
+    lastQualityLow = null;
+    lastSummary = null;
     final sink = createLogSink();
     final ts = DateTime.now();
     final base = sessionBaseName(ts);
     final header = [
       'time_s',
-      for (final p in pids) '${p.label} (${u.unit(p)})',
+      for (final p in pids) ...['${p.label} (${u.unit(p)})', if (_recCsvQ) '${p.label} q'],
       'voltage (V)',
       'event',
     ];
@@ -1859,6 +1917,8 @@ class VehicleRepository extends ChangeNotifier {
           ),
           demo: isDemo,
           channels: [for (final p in pids) SessionChannel.forPid(p), SessionChannel.voltage],
+          staleAfterMs: _recStale.inMilliseconds,
+          system: _system,
         ),
       );
       // What was already read this connection goes in at the start.
@@ -1890,23 +1950,55 @@ class VehicleRepository extends ChangeNotifier {
     if (monitors != null) _snap(SnapKind.readiness, encodeReadiness(monitors!));
   }
 
-  void _writeLogRow({String event = ''}) {
+  void _writeLogRow({String event = '', int timeouts = 0}) {
     final sink = _log;
     if (sink == null) return;
     final t = _logSeconds;
     final blank = event.isNotEmpty;
     _rows++;
+    final now = DateTime.now();
+    final q = blank
+        ? const <CellQuality>[]
+        : [
+            for (final p in _logPids)
+              values[p.pid] == null
+                  ? CellQuality.noData
+                  : cellQuality(lastOk: lastOkAt[p.pid], last: lastOutcome[p.pid], now: now, staleAfter: _recStale),
+          ];
+    String cell(int i) {
+      final p = _logPids[i];
+      if (blank || q[i] != CellQuality.fresh) return '';
+      return units.convert(p, values[p.pid]!).toStringAsFixed(units.decimals(p) + 1);
+    }
+
     sink.row([
       t.toStringAsFixed(3),
-      for (final p in _logPids)
-        blank || values[p.pid] == null ? '' : units.convert(p, values[p.pid]!).toStringAsFixed(units.decimals(p) + 1),
+      for (var i = 0; i < _logPids.length; i++) ...[cell(i), if (_recCsvQ) blank ? '' : q[i].csv],
       blank ? '' : voltage?.toStringAsFixed(2) ?? '',
       event,
     ]);
     if (blank) {
       _session?.event(t, event);
-    } else {
-      _session?.sample(t, [for (final p in _logPids) values[p.pid], voltage]);
+      return;
+    }
+    _session?.sample(
+      t,
+      [for (var i = 0; i < _logPids.length; i++) q[i] == CellQuality.fresh ? values[_logPids[i].pid] : null, voltage],
+      // Voltage is read on its own schedule; it isn't marked.
+      quality: [...q, CellQuality.fresh],
+    );
+    final change = _quality?.add(t, q, timeouts: timeouts);
+    if (change != null) {
+      _logEvent(change.event);
+      if (change is QualityLow) {
+        lastQualityLow = change;
+        lastQualityWorst = _quality!.worstChannels([for (final p in _logPids) p.label]);
+        _rec.info(change.event);
+        onQualityLow?.call(change, lastQualityWorst);
+      } else {
+        _rec.info(change.event);
+      }
+      notifyListeners();
     }
   }
 
@@ -1991,6 +2083,185 @@ class VehicleRepository extends ChangeNotifier {
     return b.toString();
   }
 
+  // ── data quality & system data (PROD-040.47) ──
+
+  /// Slow (round-robin) sensors read per poll cycle.
+  int slowPerCycle = 3;
+
+  /// How often battery voltage is read.
+  Duration voltEvery = const Duration(seconds: 5);
+
+  /// A recorded value older than this is stale.
+  Duration staleAfter = const Duration(seconds: 2);
+  QualityThresholds thresholds = const QualityThresholds();
+
+  /// CSV: a quality column after each sensor.
+  bool csvQualityCols = true;
+
+  /// System data recordings: link stats this often.
+  Duration linkEvery = const Duration(seconds: 10);
+
+  /// A low-quality spell started (the UI shows the warning).
+  void Function(QualityLow low, List<String> worst)? onQualityLow;
+
+  /// Last good read and last outcome of each PID this connection.
+  final Map<int, DateTime> lastOkAt = {};
+  final Map<int, ReadOutcome> lastOutcome = {};
+
+  QualityTracker? _quality;
+  QualityLow? lastQualityLow;
+
+  /// Slowest sensors (labels) when [lastQualityLow] started.
+  List<String> lastQualityWorst = const [];
+
+  /// The last recording was made with System data.
+  bool lastWasSystem = false;
+  bool get qualityLow => _quality?.low ?? false;
+
+  /// Quality of the last recording, set when it stops.
+  QualitySummary? lastSummary;
+
+  bool _system = false;
+
+  // Fixed for the recording when it starts: the CSV header and the drive's
+  // staleAfterMs must match every row, whatever Settings does meanwhile.
+  bool _recCsvQ = true;
+  Duration _recStale = const Duration(seconds: 2);
+  DateTime? _lastTx, _lastLinkSnap;
+  var _linkCycles = 0, _linkTimeouts = 0, _linkSlowestMs = 0, _cycleTimeouts = 0;
+
+  /// How trustworthy [pid]'s value is right now.
+  CellQuality qualityOf(int pid) =>
+      cellQuality(lastOk: lastOkAt[pid], last: lastOutcome[pid], now: DateTime.now(), staleAfter: staleAfter);
+
+  void _markRead(Iterable<int> asked, Iterable<int> answered, DateTime now) {
+    final got = answered.toSet();
+    for (final pid in asked) {
+      if (got.contains(pid)) {
+        lastOkAt[pid] = now;
+        lastOutcome[pid] = ReadOutcome.ok;
+      } else {
+        lastOutcome[pid] = ReadOutcome.noData;
+      }
+    }
+  }
+
+  void _markAll(Iterable<int> pids, ReadOutcome o) {
+    for (final pid in pids) {
+      lastOutcome[pid] = o;
+    }
+  }
+
+  /// One adapter message into a System data drive.
+  void _recordTraffic(TrafficEntry e) {
+    final w = _session;
+    if (w == null || !_system || logStarted == null) return;
+    final s = e.at.difference(logStarted!).inMicroseconds / 1e6;
+    if (s < 0) return;
+    switch (e.dir) {
+      case TrafficDir.tx:
+        _lastTx = e.at;
+        w.traffic(s, '>', e.text);
+      case TrafficDir.rx:
+        final tx = _lastTx;
+        w.traffic(s, '<', e.text, ms: tx == null ? null : e.at.difference(tx).inMilliseconds);
+      case TrafficDir.info:
+      case TrafficDir.error:
+        w.traffic(s, '!', e.text);
+    }
+  }
+
+  void _linkSnapshot() {
+    if (!_system || _session == null) return;
+    final now = DateTime.now();
+    final last = _lastLinkSnap ?? logStarted ?? now;
+    if (now.difference(last) < linkEvery) return;
+    _lastLinkSnap = now;
+    _snap('link', {
+      'hz': double.parse(hz.toStringAsFixed(2)),
+      'cycles': _linkCycles,
+      'timeouts': _linkTimeouts,
+      'slowestMs': _linkSlowestMs,
+      if (voltage != null) 'volt': voltage,
+    });
+    _linkCycles = _linkTimeouts = _linkSlowestMs = 0;
+  }
+
+  // ── adapter benchmark (PROD-040.47) ──
+  bool benchmarking = false;
+  bool _benchCancel = false;
+
+  /// "benchmark stopped", "Stop recording first" … for the UI.
+  String? benchmarkNote;
+
+  /// Benchmarks are kept per adapter (never per VIN).
+  String get currentAdapterKey => adapterKey(
+        name: adapterName,
+        kind: transportKind?.name ?? '',
+        version: _dongleClient != null ? 'native' : info?.version ?? '',
+      );
+
+  /// Hold live data and measure how fast this adapter reads 1, 4, 16 …
+  /// sensors. Read-only (Mode 01). Null when it can't run or was stopped.
+  Future<BenchResult?> runBench({required List<int> counts, required Duration perStep, required bool quick}) async {
+    if (logging) {
+      benchmarkNote = 'Stop recording first';
+      notifyListeners();
+      return null;
+    }
+    final elm = _client;
+    final dongle = _dongleClient;
+    if (benchmarking || (elm == null && dongle == null) || state != ConnState.connected || terminalBus) {
+      benchmarkNote = 'Connect to the car first';
+      notifyListeners();
+      return null;
+    }
+    final gen = _gen;
+    final sup = supported;
+    final order = [...fastPids.where(sup.contains), ...sup.where((p) => !fastPids.contains(p)).toList()..sort()];
+    final pids = [for (final id in order) ?pidById[id]];
+    final key = currentAdapterKey;
+    final car = () {
+      final info = decodeVin(vin ?? '');
+      return [
+        if (info.manufacturer.isNotEmpty && info.manufacturer != 'Unknown') info.manufacturer,
+        if (info.modelYear != null) '${info.modelYear}',
+      ].join(' ');
+    }();
+    bool stopped() => _benchCancel || gen != _gen || !_pollLinkUp;
+    benchmarking = true;
+    _benchCancel = false;
+    benchmarkNote = null;
+    notifyListeners();
+    BenchResult? r;
+    try {
+      r = await _held(() => runBenchmark(
+            read: (ps) {
+              if (stopped()) throw const _BenchStopped();
+              return dongle != null ? dongle.readPids(ps) : elm!.readPids(ps);
+            },
+            supportedFast: pids,
+            counts: counts,
+            perStep: perStep,
+            adapterKey: key,
+            car: car,
+            quick: quick,
+            demo: isDemo,
+            cancelled: stopped,
+          ));
+    } catch (e) {
+      r = null;
+      if (!stopped()) _conn.warning('benchmark failed: $e');
+    } finally {
+      benchmarking = false;
+      _benchCancel = false;
+    }
+    benchmarkNote = r == null ? 'benchmark stopped' : null;
+    if (r != null) _conn.info('benchmark: ${r.line}');
+    notifyListeners();
+    return r;
+  }
+
   // ── forgotten-recording guard ──
   // A recording left running (Warwick, 2026-12-01: "was definitely NOT meant
   // to be left on all night") stops on its own once the drive is over.
@@ -2007,6 +2278,55 @@ class VehicleRepository extends ChangeNotifier {
   Duration demoOffScreenStop = const Duration(minutes: 10);
 
   Duration autoStopCheckEvery = const Duration(seconds: 10);
+
+  /// Settings → Recording → Stop after (null = off). Checked with the guard.
+  Duration? stopAfter;
+
+  /// Read fresh codes, freeze frame and readiness when a recording starts.
+  bool readAtStart = false;
+
+  /// Start recording when the car moves; [onAutoStart] does the starting.
+  bool startWhenMoving = false;
+  Future<void> Function()? onAutoStart;
+
+  /// After a stop, the car must be still this long before moving starts
+  /// another recording (so stopping mid-drive doesn't restart at once).
+  Duration stillToRearm = const Duration(seconds: 30);
+  bool _armed = true;
+  DateTime? _stillSince;
+
+  /// Markers dropped in this recording.
+  int markerCount = 0;
+
+  /// A numbered marker ("marker 3") in the drive and CSV, now.
+  void addMarker() {
+    if (!logging) return;
+    markerCount++;
+    _writeLogRow(event: 'marker $markerCount');
+    _rec.info('marker $markerCount');
+    notifyListeners();
+  }
+
+  /// Called with each speed reading: start a recording when the car moves.
+  void checkAutoStart({required double? speed}) {
+    final now = DateTime.now();
+    final moving = speed != null && speed > 0.5;
+    if (logging || _starting) {
+      _armed = false;
+      _stillSince = null;
+      return;
+    }
+    if (!moving) {
+      final since = _stillSince ??= now;
+      if (!_armed && now.difference(since) >= stillToRearm) _armed = true;
+      return;
+    }
+    _stillSince = null;
+    if (!startWhenMoving || !_armed || onAutoStart == null || benchmarking || state != ConnState.connected) return;
+    _armed = false;
+    _rec.info('starting: the car moved');
+    unawaited(onAutoStart!());
+  }
 
   Timer? _guard;
   DateTime? _quietSince;
@@ -2045,6 +2365,12 @@ class VehicleRepository extends ChangeNotifier {
   }
 
   void _checkGuard() {
+    final limit = stopAfter;
+    final started = logStarted;
+    if (logging && limit != null && started != null && DateTime.now().difference(started) >= limit) {
+      unawaited(_autoStop('Stop after is set to ${_span(limit)}', 'time'));
+      return;
+    }
     if (!logging || !autoStopRecording) {
       _quietSince = null;
       return;
@@ -2084,6 +2410,9 @@ class VehicleRepository extends ChangeNotifier {
 
   /// Stop recording; returns the CSV path ([sessionPath] has the drive file).
   Future<String?> stopLog() async {
+    // Nothing recording (a second Stop): keep what the last drive was, so
+    // sharing it still warns when it holds System data.
+    if (_log == null && _session == null) return logPath;
     _guard?.cancel();
     _guard = null;
     _quietSince = null;
@@ -2093,10 +2422,15 @@ class VehicleRepository extends ChangeNotifier {
       _rec.info('stop: $_rows rows in ${t.toStringAsFixed(1)} s');
       _event('recording stopped: $_rows rows in ${t.toStringAsFixed(1)} s');
     }
+    final summary = _quality?.summary([for (final p in _logPids) p.pid.toRadixString(16).padLeft(2, '0').toUpperCase()]);
+    lastSummary = summary;
+    _quality = null;
     _log = null;
     _logPids = [];
     final path = await sink?.close();
-    _session?.end(t);
+    _session?.end(t, summary);
+    lastWasSystem = _system;
+    _system = false;
     _session = null;
     final ss = _sessionSink;
     _sessionSink = null;
@@ -2118,3 +2452,7 @@ class VehicleRepository extends ChangeNotifier {
 
 /// Stable key of a pack live row: its id, else module + DID + name.
 String packLiveKey(BrandLivePid p) => p.id ?? '${p.tx ?? 0}:${p.did}:${p.name}';
+
+class _BenchStopped implements Exception {
+  const _BenchStopped();
+}

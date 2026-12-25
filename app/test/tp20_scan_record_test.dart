@@ -16,9 +16,9 @@ import 'package:revline/data/services/log/debug_log.dart';
 import 'package:revline/data/services/log/scan_recorder.dart';
 import 'package:revline/data/services/storage/data_folder.dart';
 import 'package:revline/main.dart';
-import 'package:revline/ui/features/debuglog/debug_log_view.dart';
 import 'package:revline/ui/features/debuglog/debug_menu_view.dart';
 import 'package:revline/ui/features/debuglog/tp20_scan_view.dart';
+import 'package:revline/ui/features/logging/logging_view.dart';
 import 'package:revline/ui/features/terminal/terminal_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -353,17 +353,20 @@ void main() {
       final ctx = tester.element(find.byType(NavigationBar));
       openDebugMenu(ctx);
       await tester.pumpAndSettle();
-      for (final k in ['debugMenu:log', 'debugMenu:diagnostics', 'debugMenu:tp20', 'debugMenu:terminal', 'debugMenu:transcripts', 'debugMenu:autoStop']) {
+      for (final k in ['debugMenu:log', 'debugMenu:diagnostics', 'debugMenu:tp20', 'debugMenu:terminal', 'debugMenu:transcripts', 'debugMenu:recording']) {
         await tester.scrollUntilVisible(find.byKey(ValueKey(k)), 200, scrollable: find.byType(Scrollable).first);
         expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
       }
-      // Recording setting works from here.
-      final settings = Provider.of<SettingsRepository>(ctx, listen: false);
-      await tester.ensureVisible(find.byKey(const ValueKey('debugMenu:autoStop')));
+      // Recording settings live on their own page (PROD-040.30), not twice.
+      expect(find.byKey(const ValueKey('debugMenu:autoStop')), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('debugMenu:recording')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('debugMenu:autoStop')));
+      await tester.tap(find.byKey(const ValueKey('debugMenu:recording')));
       await tester.pumpAndSettle();
-      expect(settings.autoStopRecording, isFalse);
+      expect(find.byType(LoggingView), findsOneWidget);
+      expect(find.byKey(const ValueKey('rec:default:gauges')), findsOneWidget, reason: 'opens on Recording');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.byKey(const ValueKey('debugMenu:diagnostics')));
       await tester.pumpAndSettle();
@@ -383,7 +386,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('debugMenu:log')));
       await tester.pumpAndSettle();
-      expect(find.byType(DebugLogView), findsOneWidget);
+      expect(find.byType(LoggingView), findsOneWidget);
+      expect(find.byKey(const ValueKey('debug:level:verbose')), findsOneWidget, reason: 'opens on Debug log');
     });
 
     testWidgets('TP2.0 scan page: start needs a connected car', (tester) async {

@@ -11,6 +11,7 @@ import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
 import '../storage/deliver.dart' show formatBytes;
 import '../terminal/terminal_view.dart';
+import '../logging/logging_view.dart';
 import 'debug_log_view.dart';
 import 'log_file_view.dart';
 import 'tp20_scan_view.dart';
@@ -29,8 +30,8 @@ Future<void> openTerminal(BuildContext context) => Navigator.of(context).push(
 
 /// Settings → Debugging & logging (PROD-040.19): everything for finding out
 /// what happened — the debug log, the diagnostics text, the TP2.0
-/// verification scan, the terminal and its transcripts, and the recording
-/// settings. Each lives only here (moved from Settings → Data, Behaviour and
+/// verification scan, the terminal and its transcripts, and the way to the
+/// recording settings. Each lives only here (moved from Settings → Data, Behaviour and
 /// More, Warwick 2026-12-13: "Move, no duplicates").
 class DebugMenuView extends StatefulWidget {
   const DebugMenuView({super.key});
@@ -103,16 +104,10 @@ class _DebugMenuViewState extends State<DebugMenuView> {
         const SectionLabel('Recording'),
         RevCard(
           padding: const EdgeInsets.symmetric(vertical: 4),
-          child: SwitchListTile(
-            key: const ValueKey('debugMenu:autoStop'),
-            title: Text('Stop recording when the engine is off', style: TextStyle(color: t.text)),
-            subtitle: Text(
-                'After 5 minutes with the engine off and not moving, or the car not answering. '
-                'Demo car: after 10 minutes with Revline off screen.',
-                style: TextStyle(color: t.muted)),
-            value: s.autoStopRecording,
-            onChanged: s.setAutoStopRecording,
-          ),
+          // What Record records, data quality, the adapter benchmark, auto-stop
+          // and the extras live on one page (PROD-040.30), not here as well.
+          child: row('debugMenu:recording', Icons.fiber_manual_record_outlined, 'Recording & data quality',
+              'Record sets, quality, adapter benchmark, auto-stop, extras', () => openLoggingView(context)),
         ),
       ]),
     );

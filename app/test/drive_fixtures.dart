@@ -110,3 +110,28 @@ const oldCsv = 'time_s,RPM (rpm),Speed (km/h),Coolant temp (°C),voltage (V),eve
     '0.250,900.0,5.0,71.0,12.40,\n'
     '0.500,,,,,link lost\n'
     '4.100,950.0,6.2,72.0,12.39,\n';
+
+/// A format-2 drive: quality marks, a summary, and System data if asked.
+String qualityDrive({bool system = false, double fresh = .92, DateTime? started}) {
+  final lines = <String>[];
+  final w = SessionWriter(
+    lines.add,
+    SessionHeader(
+      started: started ?? DateTime(2026, 12, 12, 9),
+      channels: [SessionChannel.forPid(pidById[0x0C]!), SessionChannel.voltage],
+      staleAfterMs: 2000,
+      system: system,
+    ),
+  );
+  for (var i = 0; i < 40; i++) {
+    w.sample(i * 0.25, [800.0 + i, 13.9], quality: [i % 10 == 0 ? CellQuality.stale : CellQuality.fresh, CellQuality.fresh]);
+    if (system) {
+      w.traffic(i * 0.25, '>', '010C');
+      w.traffic(i * 0.25 + 0.03, '<', '41 0C 0C 80', ms: 30);
+    }
+  }
+  if (system) w.snapshot(5, 'link', {'hz': 4.0, 'cycles': 20, 'timeouts': 1, 'slowestMs': 300});
+  w.end(10, QualitySummary(fresh: fresh, lowSpells: 1, lowSeconds: 3, worst: '0C'));
+  return lines.join('\n');
+}
+

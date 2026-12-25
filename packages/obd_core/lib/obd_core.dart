@@ -37,6 +37,8 @@ export 'src/pids/pid_table.dart';
 export 'src/serial/demo_serial_link.dart';
 export 'src/serial/serial_link.dart';
 export 'src/session/drive_session.dart';
+export 'src/session/quality.dart';
+export 'src/session/benchmark.dart';
 export 'src/simulator/simulator_models.dart';
 export 'src/simulator/vehicle_simulator.dart';
 export 'src/tp20/can_port.dart';

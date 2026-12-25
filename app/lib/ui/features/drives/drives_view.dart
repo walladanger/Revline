@@ -3,12 +3,14 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../data/repositories/drive_library.dart';
 import '../../../data/services/drives/drive_io.dart';
 import '../../core/tokens.dart';
 import '../../core/widgets/surfaces.dart';
+import '../../../data/repositories/settings_repository.dart';
+import 'quality_badge.dart';
+import 'share_drive.dart';
 import 'drive_chart.dart' show formatElapsed;
 import 'drive_viewer.dart';
 import '../storage/storage_view.dart' show openStorage;
@@ -342,6 +344,11 @@ class _DriveTile extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 4),
                 child: Icon(Icons.compare_arrows_rounded, size: 18, color: t.accent2),
               ),
+            if (s.quality != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: QualityBadge(q: s.quality, greenPct: context.select<SettingsRepository, int>((x) => x.greenPct)),
+              ),
             if ((s.codeCount ?? 0) > 0)
               Padding(
                 padding: const EdgeInsets.only(left: 4),
@@ -385,7 +392,7 @@ class _DriveTile extends StatelessWidget {
       case 'show':
         await revealInFolder(e.path);
       case 'share':
-        await SharePlus.instance.share(ShareParams(files: [XFile(e.path)]));
+        if (context.mounted) await shareDrive(context, e.path, system: e.summary.system);
     }
   }
 }
