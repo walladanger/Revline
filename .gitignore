@@ -22,3 +22,10 @@ app/test/shots_private/
 *.p12
 
 __pycache__/
+
+# Local build artifacts and release files (never commit; see docs/engineering/REPOSITORY_AUDIT.md)
+/Revline-android/
+/Revline-*.apk
+/revline-*.zip
+/revline-*.pack
+__pycache__/
