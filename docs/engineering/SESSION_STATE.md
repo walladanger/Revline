@@ -6,6 +6,6 @@
 - User checkout D:\GitHub\Revline: branch feature/adapter-catalog-pids-recalls @ 69c2916 (current with origin), untracked artifacts left in place (now gitignored on the records branch; on this branch they still show as untracked until merge).
 - Records worktree: AGENTS.md + docs/engineering/* + 2 preserved research docs + .gitignore hygiene — commit pending at time of writing (see git log after resume; if uncommitted, commit message: "docs: preserve research notes, gitignore hygiene, AGENTS.md + engineering records").
 
-**Next executable action:** finish/verify the records commit; `git push -u origin eng/docs-2026-12-25`; `gh pr create` — pending B-01.
+**Next executable action:** B-01 resolved 2026-12-25 (gh authenticated). Records branch pushed and PR opened against `main` — merge is the owner's call. Remaining queue items are owner decisions / optional work (W-04..W-06 in WORK_QUEUE.md).
 **Do not redo:** audit, sync, scans, workflow review (evidence in REPOSITORY_AUDIT.md).
 **Caution:** other worktrees under C:\Users\Warwick\OpenBot\Shared\ belong to other agents/sessions — do not modify.

@@ -1,8 +1,8 @@
 # BLOCKERS — Revline
 
-## B-01 · GitHub auth absent host-wide (shared)
+## B-01 · GitHub auth absent host-wide (shared) — RESOLVED 2026-12-25
 
-Records branch committed locally; push + PR need one-time `gh auth login --hostname github.com --git-protocol https --web --scopes repo,workflow`. Reads (fetch, PR/run status) work anonymously — used throughout this audit.
+Resolved: `gh auth status` now shows an active github.com login (account `walladanger`, token scopes include `repo` and `workflow`). Push and PR proceeded without further action.
 
 ## No other blockers
 
