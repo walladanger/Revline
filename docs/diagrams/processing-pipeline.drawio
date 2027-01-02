@@ -1,0 +1,56 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="Revline project-documenter" version="24.0.0">
+  <diagram id="pipeline" name="Processing Pipeline">
+    <mxGraphModel dx="1200" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Revline — Live-Data Processing Pipeline (C4 Container)" style="text;html=1;fontSize=20;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="234" y="20" width="700" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p1" value="&lt;b&gt;1 · Transport&lt;/b&gt;&lt;br&gt;ObdTransport implementations:&lt;br&gt;BLE · Classic SPP · Wi-Fi TCP · USB OTG ·&lt;br&gt;desktop serial (serial_ffi) · Demo&lt;br&gt;&lt;i&gt;app/lib/data/services + packages/obd_core/src/transport.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="334" y="70" width="500" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p2" value="&lt;b&gt;2 · Adapter session&lt;/b&gt;&lt;br&gt;ElmSession: ATZ/ATE0/ATL0/ATS0/ATH1/AT1/SP0 init,&lt;br&gt;protocol auto-detect (ATSP0), @1, VIN, RV,&lt;br&gt;ISO-TP (ISO 15765-4) frame parser&lt;br&gt;&lt;i&gt;packages/obd_core/src/elm/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="334" y="200" width="500" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p3" value="&lt;b&gt;3 · OBD client&lt;/b&gt;&lt;br&gt;ObdClient: supported-PID discovery (00/20/40… chain),&lt;br&gt;batched multi-PID polling, mode 01/02/03/04/05/06/07/09/0A,&lt;br&gt;DTC decode, freeze frame, readiness&lt;br&gt;&lt;i&gt;packages/obd_core/src/obd_client.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="334" y="340" width="500" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p4" value="&lt;b&gt;4 · Computation&lt;/b&gt;&lt;br&gt;PID formula table (SAE J1979 scalings) → PidReading,&lt;br&gt;LiveFrame (cycle Hz) · trip computer · alarms ·&lt;br&gt;Care schedule maths · VIN decode&lt;br&gt;&lt;i&gt;packages/obd_core/src/{pids,computed,care,vehicle}/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="334" y="480" width="500" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p5" value="&lt;b&gt;5 · App state&lt;/b&gt;&lt;br&gt;VehicleRepository (connection + polling + recording),&lt;br&gt;GarageRepository · CareRepository · DriveLibrary ·&lt;br&gt;SettingsRepository (MVVM, provider/ChangeNotifier)&lt;br&gt;&lt;i&gt;app/lib/data/repositories/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="334" y="610" width="500" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p6" value="&lt;b&gt;6 · Presentation &amp; persistence&lt;/b&gt;&lt;br&gt;Gauges/dash (CustomPainter, style presets) · Codes · Garage · Care ·&lt;br&gt;.revline drive files + CSV export · debug log · LAN Link stream" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="334" y="740" width="500" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="side1" value="&lt;b&gt;Deep-dive paths&lt;/b&gt;&lt;br&gt;UDS module scan (generic 7E0–7E7, brand packs)&lt;br&gt;K-line scan (ISO 14230 fast init + 5-baud fallback)&lt;br&gt;TP2.0 / KWP2000 · Mode 05/06 monitors" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="900" y="340" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="side2" value="&lt;b&gt;Data packs&lt;/b&gt;&lt;br&gt;DTC text, models, service guides,&lt;br&gt;UDS profile, live DIDs,&lt;br&gt;VIN matching" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="900" y="490" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="f1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#6c8ebf;strokeWidth=2;" edge="1" parent="1" source="p1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="p2" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="p3" target="p4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="p4" target="p5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=2;" edge="1" parent="1" source="p5" target="p6"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f3b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=2;dashed=1;" edge="1" parent="1" source="p3" target="side1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f4b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=2;dashed=1;" edge="1" parent="1" source="side2" target="p4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="lbl1" value="bytes in / bytes out" style="text;html=1;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="600" y="170" width="120" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl2" value="AT commands + OBD requests" style="text;html=1;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="590" y="310" width="170" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl3" value="LiveFrame" style="text;html=1;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="600" y="450" width="80" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl4" value="notifyListeners → rebuild" style="text;html=1;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="585" y="580" width="150" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
