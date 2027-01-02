@@ -1,11 +1,9 @@
----
-title: Revline — Project Summary
-date: 2027-01-02
-version: "1.0"
-audience: Engineering Team, Architects, Stakeholders
----
-
 # Revline — Project Summary
+
+> **Version** 1.0 · **Date** 2027-01-02 · **Audience** engineering team, architects, stakeholders
+>
+> (No YAML front matter in this file on purpose: GitHub Pages does not serve
+> Markdown files that start with a `---` front-matter block.)
 
 ## 1. Executive Summary
 
