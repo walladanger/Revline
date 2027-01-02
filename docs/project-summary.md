@@ -1,7 +1,7 @@
 ---
 title: Revline — Project Summary
 date: 2027-01-02
-version: "1.0"
+version: "1.1"
 audience: Engineering Team, Architects, Stakeholders
 ---
 
@@ -9,7 +9,7 @@ audience: Engineering Team, Architects, Stakeholders
 
 ## 1. Executive Summary
 
-Revline is a local-first OBD super app for cars: a single Flutter codebase that runs on Android, iOS, Windows, macOS and Linux and talks to common ELM327-family adapters over Bluetooth LE, Bluetooth Classic, Wi-Fi, USB and a built-in demo ECU. It combines live gauges, trouble codes, a multi-car garage, an odometer-driven service ("Care") schedule, drive recording to `.revline` files, a phone-to-desktop LAN link, raw AT/OBD terminal access, read-only UDS/K-line/TP2.0 module scans and per-make data packs. The protocol core (`packages/obd_core`) is pure Dart and transport-agnostic, built clean-room from SAE J1979 formulas and the ELM327 datasheet; the app layer is MVVM with `provider`. There is no cloud component — everything stays on the device or the local network.
+Revline is a local-first OBD super app for cars: a single Flutter codebase that runs on Android, iOS, Windows, macOS and Linux and talks to common ELM327-family adapters over Bluetooth LE, Bluetooth Classic, Wi-Fi, USB and a built-in demo ECU. It combines live gauges, trouble codes, a multi-car garage, an odometer-driven service ("Care") schedule, drive recording to `.revline` files with live quality tracking and benchmarks, a phone-to-desktop LAN link, a raw AT/OBD terminal with a CAN-trace workspace, read-only UDS/K-line/TP2.0 module scans, per-make data packs and a full vehicle simulator for hardware-free development. The protocol core (`packages/obd_core`) is pure Dart and transport-agnostic, built clean-room from SAE J1979 formulas and the ELM327 datasheet; the app layer is MVVM with `provider`. There is no cloud component — everything stays on the device or the local network.
 
 ## 2. Architecture Overview
 
@@ -21,7 +21,7 @@ The system has three moving parts:
 - **The Revline app.** One Flutter codebase produces the phone/tablet experience (connect, live data, codes, garage, care, recording) and the desktop experience (Drives library, charts, compare, remote dash). Both builds embed the same `obd_core` protocol engine.
 - **Data packs and local storage.** Per-make data packs (DTC text, service guides, UDS profiles) are installed by link or file and matched by VIN. Recorded drives, CSV exports, the debug log and settings live in local storage; by design there is no cloud sync.
 
-A **Demo ECU** — an ELM327, K-line and TP2.0 simulator inside `obd_core` — lets the whole app run with no hardware, which is also how the automated test suite exercises the protocol stack.
+Two simulation layers let the whole app run with no hardware: the **Demo ECU** (`DemoElm327`, K-line and TP2.0 simulators inside `obd_core`) and the newer **Vehicle Simulator** (`src/simulator/`) — profile-driven virtual cars with scripted scenarios and fault injection (timeouts, malformed frames, disconnects, unsupported commands) exposed through `InProcessSimulatorTransport` and a desktop simulator workspace. Both also power the automated test suite, which exercises the protocol stack end to end without an adapter.
 
 Key design decisions:
 
@@ -40,7 +40,7 @@ Key design decisions:
 A live-data reading travels six stages:
 
 1. **Transport** — an `ObdTransport` implementation moves bytes. Implementations: `universal_ble` (BLE), `flutter_classic_bluetooth` (Classic SPP), Wi-Fi TCP with discovery, Android USB OTG (`usb-serial-for-android`), desktop serial via `serial_ffi` (Windows COM, Linux tty, macOS `cu.*`), and `DemoTransport`. The protocol layer only ever sees bytes in and bytes out.
-2. **Adapter session** — `ElmSession` (`packages/obd_core/src/elm/`) runs the init sequence (`ATZ E0 L0 S1 H1 AT1 SP0` → `AT I`, `AT @1`, `AT RV`), auto-detects the protocol (`AT SP0`), and reassembles ISO 15765-4 (ISO-TP) multi-frame CAN responses.
+2. **Adapter session** — `ElmSession` (`packages/obd_core/src/elm/`) runs the init sequence (`ATZ E0 L0 S1 H1 AT1 SP0` → `AT I`, `AT @1`, `AT RV`), auto-detects the protocol (`AT SP0`), and reassembles ISO 15765-4 (ISO-TP) multi-frame CAN responses. The connection is tracked as ordered **handshake stages** (`src/handshake/connection_stages.dart`) so the connect screen can show exactly which step is running, passed or retrying, with tx/rx evidence lines.
 3. **OBD client** — `ObdClient` (`packages/obd_core/src/obd_client.dart`) discovers supported PIDs with the `00/20/40…` chain, batch-polls PIDs (multi-PID requests when the adapter supports them), and implements OBD modes 01/02/03/04/05/06/07/09/0A including DTC decode, freeze frame and readiness monitors.
 4. **Computation** — the PID table applies SAE J1979 scalings to produce `PidReading`s grouped into a `LiveFrame` with its cycle time (the displayed Hz). Trip computer, alarms and Care maths run on these readings; VIN decoding turns mode 09 output into maker/year/region plus a check digit.
 5. **App state** — `VehicleRepository` owns the connection, polling loop and recording; `GarageRepository`, `CareRepository`, `DriveLibrary`, `LinkRepository`, `PackRepository` and `SettingsRepository` hold the rest of the state. All are `ChangeNotifier`s.
@@ -70,6 +70,11 @@ Off the main path, the deep-dive scanners plug into stage 3: the generic UDS mod
 | Computed values | `src/computed/`, `src/care/`, `src/vehicle/` | Trip computer, alarms, service schedule maths, VIN decode |
 | Native dongle | `src/dongle/` | Binary-framed dongle protocol, session client, pack loader, VAG UDS |
 | Demo ECU | `src/demo/` | `DemoElm`, K-line and TP2.0 simulators for hardware-free runs and tests |
+| Vehicle simulator | `src/simulator/` | `VehicleSimulator`, `SimVehicleProfile`, `SimScenario` scripts and `SimFault` injection (timeout, malformed, noData, disconnect…) over `InProcessSimulatorTransport` |
+| Quality & benchmarks | `src/session/quality.dart`, `benchmark.dart` | `QualityTracker` grades recorded reads (`CellQuality`), `BenchStep`/`BenchResult` measure adapter speed |
+| CAN trace | `src/can/can_trace.dart` | `CanTraceSummary`/`CanTraceChannel` capture and channel stats for the terminal's CAN workspace |
+| Handshake stages | `src/handshake/` | `HandshakeAttemptTracker` models the connect sequence as observable stages with evidence |
+| Brand live data | `src/uds/brand_live.dart` | `BrandLiveReading` — pack-driven manufacturer live PIDs with scaling |
 | Logging | `src/log/` | `RevLog` with redaction helpers |
 
 ### `packages/serial_ffi` — desktop serial (pure Dart, `dart:ffi`)
@@ -83,7 +88,8 @@ Off the main path, the deep-dive scanners plug into stage 3: the generic UDS mod
 | `data/repositories/` | `vehicle_repository.dart`, `garage_repository.dart`, `care_repository.dart`, `drive_library.dart`, `link_repository.dart`, `pack_repository.dart`, `settings_repository.dart` | Stateful app logic as `ChangeNotifier`s; `VehicleRepository` owns connection + polling + recording |
 | `data/services/` | `ble_transport.dart`, `classic_transport.dart`, `usb_otg.dart`, storage/data-folder, debug log, exporters, pack IO, reminders | Platform integrations behind small interfaces with `*_io.dart` / `*_stub.dart` conditional imports |
 | `ui/core/` | `tokens.dart`, `gauges.dart`, `glass_bars.dart`, `surfaces.dart` | Design system: five style presets (Garage, Telemetry, Workshop, Glass, Studio) as a `ThemeExtension`; all gauges/charts are `CustomPainter` |
-| `ui/features/` | live, hud, dash, codes, vehicle (garage), care, drives, terminal, link, service, packs, settings, storage, debuglog | One folder per screen; the shell's nav sections map 1:1 to these |
+| `ui/features/` | live, dash, codes, vehicle (garage + car catalogue with traced drawings), care, drives, terminal (CAN workspace/trace), link, service, packs (pack live view), settings, storage, debuglog, logging (debug/benchmark/quality/recording tabs), simulator, record | One folder per screen; the shell's nav sections map 1:1 to these |
+| `data/cars/` | car catalogue, lookup, car shapes, traced drawings | Per-model outlines/photos rendered with `CustomPainter`; drawings are generated tool-side (`tools/car_trace/`) and checked in as data |
 | `ui/shell.dart` | — | Navigation shell with sections: Live, Codes, Vehicle, Service, Care, Drives, Dash, Terminal, Link, Settings, More |
 | `main.dart` | — | Dependency wiring: repositories, transports, debug log from first line, licence collection |
 
@@ -187,8 +193,9 @@ Revline/
 ├── packages/
 │   ├── obd_core/                 # pure-Dart protocol core (transport-agnostic)
 │   │   ├── lib/src/              # elm, obd_client, uds, kline, tp20, packs, session,
-│   │   │                         # pids, dtc, computed, care, vehicle, dongle, demo, log
-│   │   └── test/                 # 460+ tests incl. demo-ELM end-to-end
+│   │   │                         # pids, dtc, computed, care, vehicle, dongle, demo,
+│   │   │                         # simulator, can, handshake, log
+│   │   └── test/                 # 616 tests (47 files) incl. demo-ELM end-to-end
 │   └── serial_ffi/               # dart:ffi serial ports (Windows/Linux/macOS)
 ├── docs/
 │   ├── SPEC.md                   # product spec (goals, requirements, design system)
@@ -197,8 +204,8 @@ Revline/
 │   ├── engineering/              # audit, work queue, blockers, session state
 │   ├── research/                 # protocol and ecosystem research notes
 │   └── diagrams/                 # architecture diagrams (draw.io + PNG)
-├── tools/                        # signing key generator, helper scripts
-├── .github/workflows/            # builds.yml, create-apk.yml, bluetooth-checks.yml
+├── tools/                        # signing key generator, pack builder, versioner, car trace, helpers
+├── .github/workflows/            # builds.yml, create-apk.yml, bluetooth-checks.yml, car-drawings.yml, defender-diagnostic.yml
 ├── AGENTS.md                     # production operating standard + live task tracker
 └── README.md
 ```
