@@ -1,0 +1,102 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="Revline project-documenter" version="24.0.0">
+  <diagram id="components" name="Component Relationships">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Revline — Component Relationships (C4 Component)" style="text;html=1;fontSize=20;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="350" y="20" width="700" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="gCore" value="packages/obd_core — protocol core (pure Dart)" style="swimlane;horizontal=1;startSize=28;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="70" width="700" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="cTransport" value="ObdTransport&lt;br&gt;(interface)&lt;br&gt;&lt;i&gt;transport.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" vertex="1" parent="gCore">
+          <mxGeometry x="30" y="50" width="180" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cDemo" value="DemoElm / KlineSim / Tp20Sim&lt;br&gt;&lt;i&gt;demo/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="gCore">
+          <mxGeometry x="30" y="150" width="180" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cElm" value="ElmSession + Protocols&lt;br&gt;AT layer, ISO-TP parser&lt;br&gt;&lt;i&gt;elm/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" vertex="1" parent="gCore">
+          <mxGeometry x="270" y="50" width="190" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cClient" value="ObdClient&lt;br&gt;modes 01–0A, discovery&lt;br&gt;&lt;i&gt;obd_client.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" vertex="1" parent="gCore">
+          <mxGeometry x="510" y="50" width="160" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cPids" value="PidDef table (J1979)&lt;br&gt;&lt;i&gt;pids/pid_table.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="gCore">
+          <mxGeometry x="270" y="160" width="190" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="cDtc" value="Dtc + descriptions&lt;br&gt;&lt;i&gt;dtc.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="gCore">
+          <mxGeometry x="510" y="160" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="cUds" value="UDS: generic_scan, module_scan,&lt;br&gt;brand_pack, uds_services,&lt;br&gt;service_function &lt;i&gt;uds/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;" vertex="1" parent="gCore">
+          <mxGeometry x="30" y="250" width="220" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cKline" value="K-line: KLinePort,&lt;br&gt;kline_scan, kline_sessions&lt;br&gt;&lt;i&gt;kline/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="gCore">
+          <mxGeometry x="280" y="250" width="180" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cTp20" value="TP2.0 / KWP2000:&lt;br&gt;can_port, elm_can_port,&lt;br&gt;kwp2000 &lt;i&gt;tp20/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="gCore">
+          <mxGeometry x="490" y="250" width="180" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cMonitors" value="Mode 05/06 monitors,&lt;br&gt;UAS scaling &lt;i&gt;monitors/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="gCore">
+          <mxGeometry x="510" y="350" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cPacks" value="DataPack + pack screens,&lt;br&gt;UdsProfile.fromScan &lt;i&gt;packs/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;" vertex="1" parent="gCore">
+          <mxGeometry x="30" y="360" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cSession" value="DriveSession (.revline JSONL)&lt;br&gt;&lt;i&gt;session/drive_session.dart&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;" vertex="1" parent="gCore">
+          <mxGeometry x="280" y="360" width="180" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cComputed" value="TripComputer · Alarms ·&lt;br&gt;ServiceSchedule · Vin decode&lt;br&gt;&lt;i&gt;computed/ care/ vehicle/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="gCore">
+          <mxGeometry x="30" y="460" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cDongle" value="Native dongle: framing,&lt;br&gt;DongleSession/Client, VAG UDS&lt;br&gt;&lt;i&gt;dongle/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="gCore">
+          <mxGeometry x="280" y="460" width="180" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cLog" value="RevLog + redaction&lt;br&gt;&lt;i&gt;log/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="gCore">
+          <mxGeometry x="490" y="460" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="gSerial" value="packages/serial_ffi" style="swimlane;horizontal=1;startSize=28;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="670" width="380" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="cSerial" value="FfiSerialLink → WindowsPort (COM) ·&lt;br&gt;PosixPort (Linux tty / macOS cu.*) ·&lt;br&gt;port listing (dart:ffi)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" vertex="1" parent="gSerial">
+          <mxGeometry x="30" y="45" width="320" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="gApp" value="app/ — Flutter (MVVM + provider)" style="swimlane;horizontal=1;startSize=28;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="820" y="70" width="520" height="750" as="geometry" />
+        </mxCell>
+        <mxCell id="cRepo" value="Repositories (ChangeNotifier)&lt;br&gt;VehicleRepository · GarageRepository ·&lt;br&gt;CareRepository · DriveLibrary · LinkRepository ·&lt;br&gt;PackRepository · SettingsRepository&lt;br&gt;&lt;i&gt;data/repositories/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" vertex="1" parent="gApp">
+          <mxGeometry x="40" y="50" width="440" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cServices" value="Platform services&lt;br&gt;ble_transport · classic_transport · usb_otg ·&lt;br&gt;storage/data_folder · debug log · export ·&lt;br&gt;pack IO · reminder (notifications)&lt;br&gt;&lt;i&gt;data/services/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" vertex="1" parent="gApp">
+          <mxGeometry x="40" y="170" width="440" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cShell" value="Shell + design system&lt;br&gt;tokens (5 style presets) · nav sections&lt;br&gt;Live · Codes · Vehicle · Service · Care ·&lt;br&gt;Drives · Dash · Terminal · Link · Settings&lt;br&gt;&lt;i&gt;ui/shell.dart · ui/core/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;" vertex="1" parent="gApp">
+          <mxGeometry x="40" y="290" width="440" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cFeatures" value="Feature views (CustomPainter gauges)&lt;br&gt;live/hud · dash skins · codes + module scan ·&lt;br&gt;garage panels · care · drives viewer/charts ·&lt;br&gt;terminal · link (QR/WebSocket) · service · packs&lt;br&gt;&lt;i&gt;ui/features/&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;" vertex="1" parent="gApp">
+          <mxGeometry x="40" y="410" width="440" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="cMain" value="main.dart — DI wiring: repositories,&lt;br&gt;transports, debug log, licences" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="gApp">
+          <mxGeometry x="40" y="530" width="440" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_elm" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="cTransport" target="cElm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_elm_cli" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="cElm" target="cClient"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_demo_t" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#6c8ebf;strokeWidth=2;dashed=1;" edge="1" parent="1" source="cDemo" target="cTransport"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_serial_t" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#6c8ebf;strokeWidth=2;" edge="1" parent="1" source="cSerial" target="cTransport">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="165" y="660" /></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cli_repo" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="cClient" target="cRepo">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="720" y="155" /></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_repo_shell" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=2;" edge="1" parent="1" source="cRepo" target="cShell"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_shell_feat" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=2;" edge="1" parent="1" source="cShell" target="cFeatures"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_svc_repo" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="cServices" target="cRepo"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_main_repo" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#b85450;strokeWidth=2;dashed=1;" edge="1" parent="1" source="cMain" target="cRepo"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

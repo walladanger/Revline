@@ -1,0 +1,52 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="Revline project-documenter" version="24.0.0">
+  <diagram id="deploy" name="Build &amp; Deployment">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Revline — Build &amp; Release Pipeline" style="text;html=1;fontSize=20;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="284" y="20" width="600" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="dev" value="&lt;b&gt;Developer / agent&lt;/b&gt;&lt;br&gt;dart test (obd_core, serial_ffi)&lt;br&gt;flutter test (app) · analyze" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="80" y="90" width="260" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="gh" value="&lt;b&gt;GitHub — Builds workflow&lt;/b&gt;&lt;br&gt;.github/workflows/builds.yml&lt;br&gt;manual dispatch (workflow_dispatch)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="450" y="90" width="280" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="win" value="Windows runner&lt;br&gt;flutter build windows → zip" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="820" y="60" width="240" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="lin" value="Linux runner&lt;br&gt;flutter build linux → tar.gz" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="820" y="130" width="240" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="and" value="Android runner&lt;br&gt;flutter build apk" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="820" y="200" width="240" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="mac" value="macOS runner (optional)&lt;br&gt;flutter build macos → zipped .app" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="820" y="270" width="240" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="sign" value="&lt;b&gt;APK signing&lt;/b&gt;&lt;br&gt;tools/make-signing-key.cmd (once)&lt;br&gt;secrets: keystore + REVLINE_CERT_SHA256&lt;br&gt;signed &amp; verified against the cert hash" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="450" y="250" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="rel" value="&lt;b&gt;Release artifacts&lt;/b&gt;&lt;br&gt;GitHub Releases / workflow artifacts&lt;br&gt;APK · Windows zip · Linux tar.gz · macOS .app" style="shape=cylinder3;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="450" y="420" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="user" value="&lt;b&gt;Users&lt;/b&gt;&lt;br&gt;install/update over the permanent&lt;br&gt;release key — data preserved" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="80" y="430" width="260" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="f1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="dev" target="gh"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;" edge="1" parent="1" source="gh" target="win"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;" edge="1" parent="1" source="gh" target="lin"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;" edge="1" parent="1" source="gh" target="and"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#666666;strokeWidth=2;dashed=1;" edge="1" parent="1" source="gh" target="mac"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d79b00;strokeWidth=2;" edge="1" parent="1" source="and" target="sign">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="770" y="225" /><mxPoint x="770" y="300" /></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#d6b656;strokeWidth=2;" edge="1" parent="1" source="sign" target="rel"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="f8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#6c8ebf;strokeWidth=2;" edge="1" parent="1" source="rel" target="user"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
